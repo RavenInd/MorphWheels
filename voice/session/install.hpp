@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "system.hpp"
+#include <wincrypt.h>
 namespace setup {
 using trial::journal;
 using trial::classId;
@@ -74,6 +75,25 @@ wstring directory(){
  wstring base(raw);CoTaskMemFree(raw);return base+L"\\MorphWheels Microphone 021";
 }
 wstring library(){return directory()+L"\\MorphWheelsCheck.dll";}
+// Only hashes shipped with the helper may authorize a previous binary.
+// Never treat a value from the registry as proof of ownership by itself.
+constexpr auto legacyDigest=L"ed48f6d35052273def14b49c9124833287bf67e89ca434636f4e8409ccfb8dca";
+wstring fingerprint(const BYTE* bytes,DWORD len){
+ BYTE out[32];DWORD n=sizeof(out);
+ if(!CryptHashCertificate2(L"SHA256",0,nullptr,bytes,len,out,&n)||n!=sizeof(out))error(L"Проверка версии DLL");
+ wstring result;
+ for(auto b:out){result+=L"0123456789abcdef"[b>>4];result+=L"0123456789abcdef"[b&15];}
+ return result;
+}
+vector<BYTE> readImage(const wstring& path){
+ Handle h;h.h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+ if(h.h==INVALID_HANDLE_VALUE)error(L"Чтение DLL");
+ DWORD size=GetFileSize(h.h,nullptr),n=0;
+ expect(size>4096&&size<=8*1024*1024,L"Неизвестный размер DLL.");
+ vector<BYTE> bytes(size);
+ expect(ReadFile(h.h,bytes.data(),size,&n,nullptr)&&n==size,L"Не удалось прочитать DLL.");
+ return bytes;
+}
 struct Embedded{
  DWORD size=0;const BYTE* data=nullptr;
  Embedded(){
@@ -87,6 +107,7 @@ struct Embedded{
   DWORD n=0;vector<BYTE> buf(size);
   return GetFileSize(h.h,nullptr)==size&&ReadFile(h.h,buf.data(),size,&n,nullptr)&&n==size&&!memcmp(buf.data(),data,n);
  }
+ wstring digest()const{return fingerprint(data,size);}
  void write(const wstring& path){
   Handle f;f.h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
   if(f.h==INVALID_HANDLE_VALUE)error(L"Создание DLL");
@@ -96,6 +117,22 @@ struct Embedded{
   }
  }
 };
+bool filePresent(const wstring& path){
+ auto attr=GetFileAttributesW(path.c_str());
+ if(attr==INVALID_FILE_ATTRIBUTES){
+  auto e=GetLastError();
+  if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return false;
+  error(L"Проверка пути эффекта",e);
+ }
+ expect(!(attr&FILE_ATTRIBUTE_REPARSE_POINT),L"Неожиданная ссылка в пути эффекта.");
+ return true;
+}
+void checkImage(Key& j,const wstring& path){
+ auto b=readImage(path);
+ auto hash=fingerprint(b.data(),DWORD(b.size()));
+ expect(hash==legacyDigest||hash==Embedded().digest(),L"Неизвестная DLL. Восстанови файлы через исходный установщик.");
+ expect(!j.has(L"ImageSHA256")||j.eq(L"ImageSHA256",hash),L"Файл эффекта отличается от установленной версии.");
+}
 void registerPlugin(const wstring& file){
  Key cls,proc,meta;cls.create(com);
  cls.str(L"",L"MorphWheels Microphone 0.21");proc.create(factory);
@@ -105,6 +142,27 @@ void registerPlugin(const wstring& file){
  meta.num(L"Flags",15);meta.num(L"MaxInstances",0xffffffff);
  for(auto v:{L"MinInputConnections",L"MaxInputConnections",L"MinOutputConnections",L"MaxOutputConnections",L"NumAPOInterfaces"})meta.num(v,1);
  meta.str(L"APOInterface0",L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}");
+}
+bool committed(Key& j){return j.has(L"Installed")&&j.get(L"Installed")==1;}
+void checkRegistration(){
+ Key cls,proc,meta;
+ if(cls.open(com))expect(!cls.has(L"")||cls.eq(L"",L"MorphWheels Microphone 0.21"),L"Регистрация COM изменена.");
+ if(proc.open(factory)){
+  expect(!proc.has(L"")||proc.eq(L"",library()),L"Изменён путь COM. Чужой файл не удалён.");
+  expect(!proc.has(L"ThreadingModel")||proc.eq(L"ThreadingModel",L"Both"),L"Регистрация COM изменена.");
+ }
+ if(meta.open(apo)){
+  expect(!meta.has(L"FriendlyName")||meta.eq(L"FriendlyName",L"MorphWheels Microphone 0.21"),L"Регистрация APO изменена.");
+  expect(!meta.has(L"APOInterface0")||meta.eq(L"APOInterface0",L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}"),L"Интерфейс APO изменён.");
+ }
+}
+void preflightRemoval(Key& j,const wstring& fx){
+ expect(!j.has(L"EffectABI")||j.get(L"EffectABI")==trial::abi,L"Для удаления нужна совместимая версия MorphWheels.");
+ if(filePresent(directory())&&filePresent(library()))checkImage(j,library());
+ checkRegistration();
+ Key k;
+ if(k.open(fx,KEY_SET_VALUE|KEY_QUERY_VALUE))
+  expect(!k.has(effect)||k.eq(effect,classId),L"Привязка входа изменена. Проверь эффект другого производителя.");
 }
 struct Install {
  bool ours=false;
@@ -123,7 +181,8 @@ struct Install {
   Key j;j.create(journal);
   try{
    j.str(L"Endpoint",id);j.str(L"Token",token);j.num(L"Plans",mask);j.num(L"Cycle",0);
-   j.str(L"Account",account);j.str(L"Owner",classId);j.flush();
+   j.str(L"Account",account);j.str(L"Owner",classId);
+   j.num(L"EffectABI",trial::abi);j.str(L"ImageSHA256",Embedded().digest());j.flush();
   }catch(...){drop(journal);throw;}
   ours=true;
   if(!hasFx)k.create(fx);
@@ -156,6 +215,19 @@ void rollback(Key& j,Svc& svc,wstring& log){
  expect(!RegGetValueW(j.k,nullptr,L"Endpoint",RRF_RT_REG_SZ,nullptr,id,&n)&&trial::guidString(id),L"Неверная запись микрофона.");
  auto fx=cap+id+L"\\FxProperties";auto mask=j.get(L"Plans");
  auto file=library();bool removeEmpty=false;
+ // A completed 0.21.1 journal may still contain ResumeAura=1 from days ago.
+ // Failures before this transition must leave both the binding and SCM alone.
+ preflightRemoval(j,fx);
+ if(committed(j)){
+  svc.pre();
+  if(j.has(L"ResumeAura"))j.num(L"ResumeAura",0);
+  j.num(L"Installed",0);j.flush();
+ }
+ if(j.get(L"Cycle")){
+  // A stopped service may be the result of an interrupted previous cycle.
+  svc.prepareRollback(j,log);
+ }
+
  {
   Key f;
   if(f.open(fx,KEY_SET_VALUE|KEY_QUERY_VALUE)){
@@ -179,14 +251,11 @@ void rollback(Key& j,Svc& svc,wstring& log){
   j.num(L"Cycle",0);j.flush();
  }
  svc.restore(j,log);
- Key proc;
- if(proc.open(factory))expect(!proc.has(L"")||proc.eq(L"",file),L"Внешнее изменение COM. Чужой файл не удалён.");
+ preflightRemoval(j,fx);
  drop(factory);drop(com);drop(apo);
- DWORD attr=GetFileAttributesW(directory().c_str());
- if(attr!=INVALID_FILE_ATTRIBUTES){
-  expect(!(attr&FILE_ATTRIBUTE_REPARSE_POINT),L"Неожиданная ссылка в пути DLL.");
-  if(GetFileAttributesW(file.c_str())!=INVALID_FILE_ATTRIBUTES){
-   expect(Embedded().matches(file),L"Файл отличается от версии теста. Удаление отменено.");
+ if(filePresent(directory())){
+  if(filePresent(file)){
+   checkImage(j,file);
    bool gone=false;
    for(int i=0;i<12&&!gone;i++){gone=DeleteFileW(file.c_str());if(!gone)Sleep(200);}
    if(!gone)error(L"Удаление DLL. Повтори восстановление после перезагрузки.");
@@ -201,7 +270,7 @@ void undo(Svc& svc,wstring& log){
  try{rollback(j,svc,log);}
  catch(...){
   // A registry or file failure must not prevent a best-effort service restart.
-  try{svc.restore(j,log);}
+  try{if(!committed(j))svc.restore(j,log);}
   catch(const Problem& e){log+=L"Службы · "+e.message+L"\r\n";}
   catch(...){log+=L"Не удалось проверить состояние служб. Повтори восстановление.\r\n";}
   throw;

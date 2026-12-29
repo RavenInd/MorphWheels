@@ -236,6 +236,20 @@ wstring value(const wchar_t* name){
  expect(RegGetValueW(HKEY_LOCAL_MACHINE,journal,name,RRF_RT_REG_SZ|RRF_SUBKEY_WOW6464KEY,nullptr,data,&size)==ERROR_SUCCESS,L"Не удалось прочитать настройку микрофона.");
  return data;
 }
+// Called only by the installer, without opening a live capture stream.
+void inspectInstall(Bridge& br){
+ Key j,proc,meta,fx;
+ expect(j.open(journal)&&committed(j)&&j.eq(L"Owner",classId)&&j.eq(L"Account",br.account),L"Профиль требует настройки.");
+ auto id=value(L"Endpoint");
+ expect(trial::guidString(id.c_str())&&trial::guidString(value(L"Token").c_str()),L"Профиль повреждён.");
+ expect(!j.has(L"EffectABI")||j.get(L"EffectABI")==trial::abi,L"Требуется обновление эффекта.");
+ expect(filePresent(directory())&&filePresent(library()),L"Файл эффекта отсутствует.");
+ checkImage(j,library());
+ expect(Embedded().matches(library()),L"Требуется обновить эффект.");
+ checkRegistration();
+ expect(proc.open(factory)&&proc.eq(L"",library())&&meta.open(apo)&&meta.has(L"APOInterface0")&&
+        fx.open(cap+id+L"\\FxProperties")&&fx.eq(effect,classId),L"Требуется восстановить регистрацию.");
+}
 Device installedInput(Bridge& br){
  Key k;
  expect(k.open(journal)&&k.eq(L"Owner",classId)&&k.has(L"Installed")&&k.get(L"Installed")==1&&
@@ -333,6 +347,12 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   if(n==4&&mode==L"start"){
    bridge.open(pid,nonce);
    mw::playback(bridge);
+   return 0;
+  }
+  if(n==3&&mode==L"inspect"){
+   bridge.identify(pid);
+   Apartment apartment;
+   mw::inspectInstall(bridge);
    return 0;
   }
   // Explicit, read-only check. Never run it as a side effect of connecting.

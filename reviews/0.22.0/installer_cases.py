@@ -1,7 +1,7 @@
-"""Characterize cross-install transitions against the real installer functions.
+"""Verify cross-install transitions against the real installer functions.
 
 Run from any directory. This reuses the in-memory harness from recovery.py.
-The assertions pin the observations on 0.21.1 (tree 292aa6e) and must be changed after fixes.
+Regression checks for the 0.21.1 review.
 No Windows calls are made.
 """
 from pathlib import Path
@@ -42,19 +42,41 @@ int main(){
  install(true);assert(removeEffect());assert(audio&&lighting&&!dll&&!reg.count(journal));
  cout<<"control: normal matching install/remove succeeded"<<endl;
  install(false);binaryMismatch=true;
- assert(!removeEffect()&&dll&&reg[journal][L"Installed"]==L"1");
- assert(!reg.count(apo)&&!reg.count(factory)&&!reg[path].count(effect));
- cout<<"U1 binaryMismatch: removal failed AFTER unbind and COM deletion, DLL and Installed=1 remain"<<endl;
+ auto snapshot=reg;auto stops=audioStops;
+ assert(!removeEffect()&&dll&&reg==snapshot&&audioStops==stops);
+ binaryMismatch=false;assert(removeEffect());
+ install(true);lighting=false;reg[journal][L"ResumeAura"]=L"1"; // legacy 0.21.1
+ reg[factory][L""]=L"foreign";snapshot=reg;
+ assert(!removeEffect()&&reg==snapshot&&!lighting&&dll);
+ install(false);reg[path][effect]=L"vendor";snapshot=reg;
+ assert(!removeEffect()&&reg==snapshot&&dll);
+ install(false);reg[apo][L"FriendlyName"]=L"foreign";snapshot=reg;
+ assert(!removeEffect()&&reg==snapshot&&dll);
+ cout<<"U1: changed DLL, COM, APO or SFX leaves existing installation intact"<<endl;
  install(false);lighting=true;
- assert(!removeEffect()&&audio&&lighting&&dll&&!reg[path].count(effect)&&reg.count(apo));
- cout<<"U2 off->on: uninstall failed after unbind despite current consent"<<endl;
- install(true);lighting=false;
+ assert(removeEffect()&&audio&&lighting&&!dll&&!reg.count(journal));
+ assert(rgbStops==1&&rgbStarts==1);
+ install(true);lighting=false;reg[journal][L"ResumeAura"]=L"1";
  auto n=rgbStarts;
- assert(removeEffect()&&lighting&&rgbStarts==n+1);
- cout<<"U2 on->off: uninstall restarted a service stopped before removal"<<endl;
- install(false);scenario=8;
- assert(!removeEffect()&&audio&&dll&&!reg[path].count(effect)&&reg.count(apo));
- cout<<"U2 new dependent: unbound before reporting unsupported dependency"<<endl;
+ assert(removeEffect()&&!lighting&&rgbStarts==n);
+ install(false);scenario=8;snapshot=reg;stops=audioStops;
+ assert(!removeEffect()&&audio&&dll&&reg==snapshot&&audioStops==stops);
+ scenario=0;lighting=true;Svc denied(false);
+ try{undo(denied,logbook);assert(false);}catch(int){}catch(const Problem&){}
+ assert(reg==snapshot&&lighting&&!rgbStops);
+ install(true);audio=false;lighting=false;reg[journal][L"ResumeAura"]=L"1";snapshot=reg;
+ assert(!removeEffect()&&reg==snapshot&&!audio&&!lighting);
+ cout<<"U2: current service state, dependencies and consent respected"<<endl;
+ for(int cut=1;cut<=48;cut++){
+  install(false);lighting=true;fault=step+cut;
+  if(!removeEffect()){
+   if(reg.count(journal)&&reg[journal][L"Installed"]==L"1")
+    assert(reg[path].count(effect)&&reg.count(factory)&&reg.count(apo)&&dll);
+   fault=0;assert(removeEffect());
+  }
+  assert(audio&&lighting&&!dll&&!reg.count(journal)&&!reg.count(apo)&&!reg[path].count(effect));
+ }
+ cout<<"U1/U2: 48 interrupted removal and retry cases passed"<<endl;
  install(false);assert(removeEffect());scenario=0;
  Install next;Svc svc(false);
  // An exception in the next begin() after undo() is equivalent to failing

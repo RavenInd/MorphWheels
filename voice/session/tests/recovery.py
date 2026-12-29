@@ -20,7 +20,7 @@ using HKEY=wstring;
 constexpr int KEY_QUERY_VALUE=1,KEY_SET_VALUE=2,REG_MULTI_SZ=3,RRF_RT_REG_SZ=4,
   FILE_ATTRIBUTE_REPARSE_POINT=5,LOAD_LIBRARY_SEARCH_SYSTEM32=6;
 constexpr unsigned INVALID_FILE_ATTRIBUTES=~0u;
-namespace trial {const wchar_t *journal=L"state",*classId=L"class";
+namespace trial {constexpr unsigned abi=0x4D574121;const wchar_t *journal=L"state",*classId=L"class";
  bool guidString(const wchar_t* p){return wcslen(p)>0;}}
 namespace setup {
 using Table=map<wstring,wstring>;
@@ -51,8 +51,13 @@ wstring directory(){return L"dir";}
 wstring library(){return L"dll";}
 struct Embedded{
  void write(wstring){point();dll=true;}
+ wstring digest(){return L"known";}
  bool matches(wstring){return dll;}
 };
+bool filePresent(wstring s){return s==L"dir"?folder:dll;}
+void checkImage(Key& j,wstring path){
+ expect(Embedded().matches(path)&&(!j.has(L"ImageSHA256")||j.eq(L"ImageSHA256",L"known")),L"unknown image");
+}
 int test(){return 0;}
 HMODULE LoadLibraryExW(const wchar_t*,void*,int){point();return (void*)1;}
 auto GetProcAddress(void*,const char*){return test;}
@@ -75,7 +80,7 @@ m+=r'''
 using namespace setup;
 int main(){
  int total=0;
- for(scenario=0;scenario<17;scenario++)for(fault=0;fault<112;fault++){
+ for(scenario=0;scenario<17;scenario++)for(fault=0;fault<144;fault++){
   wstring id=L"dev",base=cap+id,path=base+L"\\FxProperties",log;
   reg.clear();reg[base]={};step=0;audio=true;folder=dll=false;
   lighting=scenario>=6;spontaneous=scenario==14;bool initiallyOn=lighting;
@@ -92,7 +97,7 @@ int main(){
   try{i.begin(id,L"token",service,log,L"S-1-5-21-1-1-1-1001");installed=true;
    if(scenario==16){
     Key j;assert(j.open(trial::journal));service.restore(j,log);
-    assert(lighting&&audio&&j.get(L"ResumeAura")==1&&j.get(L"Cycle")==1);
+    assert(lighting&&audio&&j.get(L"ResumeAura")==0&&j.get(L"Cycle")==1);
    }
   }catch(const Problem&){}catch(int){}
   if(!shouldWork)assert(!installed&&!i.ours&&!audioStops&&!rgbStops&&!rgbStarts);

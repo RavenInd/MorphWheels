@@ -136,9 +136,8 @@ func installation(remove bool, flags string) error {
 			steamSetupNotice(err.Error() + "\n\nПриложение установлено. Повтори настройку Steam через «Дополнительно → Настройки». Если стояла 0.9.7, сохрани её до проверки параметров запуска Dota.")
 		}
 	}
-	// The 0.21 microphone effect and its ABI are unchanged. Reuse an
-	// installation owned by this Windows account without a second UAC dialog.
-	if withMic && configuredMic() == "" {
+	// Skip elevation only for an intact binding with the same effect binary.
+	if withMic && !reusableMic() {
 		if e := setupMicEffect("install"); e != nil {
 			fatalNotice(e.Error() + ". Клиент установлен. Повторить можно через «Пуск → Настройка микрофона MorphWheels».")
 		}

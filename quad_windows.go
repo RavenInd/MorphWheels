@@ -107,6 +107,22 @@ func quadProcess(nonce string) (windows.Handle, error) {
 	return h, err
 }
 
+// A profile label does not prove that the current APO is still installed.
+func reusableMic() bool {
+	if configuredMic() == "" {
+		return false
+	}
+	path, err := micProgram()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "inspect", strconv.Itoa(os.Getpid()))
+	cmd.Dir = filepath.Dir(path)
+	return cmd.Run() == nil
+}
+
 // This optional check never handles PCM in Go and cannot change the binding.
 func checkInstalledEffect(ctx context.Context) error {
 	path, err := micProgram()

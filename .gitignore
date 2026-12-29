@@ -1,4 +1,7 @@
 /dist/
+/voice/session/MorphSession.exe
+/voice/session/MorphWheelsCheck.dll
+/voice/session/ui.res
 /morphwheels
 *.log
 *.dmp

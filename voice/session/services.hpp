@@ -118,6 +118,12 @@ struct Svc {
   log+=L"ASUS AURA SYNC · временно остановлена по подтверждению.\r\n";
  }
  void resume(){start(audio,L"Windows Audio");}
+ template<class Journal> void prepareRollback(Journal& j,wstring& log){
+  // Only an in-progress operation can reach here with Windows Audio stopped.
+  if(query(audio,L"Windows Audio").dwCurrentState!=SERVICE_RUNNING)resume();
+  pre();
+  pauseAura(j,log);
+ }
  template<class Journal> void cycle(Journal& j,wstring& log){
   auto state=query(audio,L"Windows Audio").dwCurrentState;
   if(state==SERVICE_START_PENDING){wait(audio,SERVICE_RUNNING,L"Windows Audio");state=SERVICE_RUNNING;}
@@ -136,7 +142,7 @@ struct Svc {
   if(!needed)return;
   openAura();start(rgb,L"ASUS AURA SYNC");
   log+=L"ASUS AURA SYNC · работа службы подтверждена.\r\n";
-  // Keep the original running state across retry if removing the SFX still needs an audio restart.
-  if(!j.get(L"Cycle")){j.num(L"ResumeAura",0);j.flush();}
+  // The short-lived service obligation ends here, independently of the SFX.
+  j.num(L"ResumeAura",0);j.flush();
  }
 };
