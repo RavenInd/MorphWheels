@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p ../../dist
-out=../../dist/MorphWheels-Isolation-0.22.0-A3.2.exe
+out=../../dist/MorphWheels-Isolation-0.22.0-A3.3.exe
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 x86_64-w64-mingw32-windres --preprocessor=x86_64-w64-mingw32-cpp-posix -I../session resource.rc -O coff -o "$temp/isolation.res"

@@ -3,7 +3,7 @@
 #include "capture.hpp"
 namespace iso {
 constexpr wchar_t title[]=L"MorphWheels · Изоляция микрофона";
-constexpr wchar_t build[]=L"MorphWheels Isolation 0.22.0 · A3.2 · Windows x64";
+constexpr wchar_t build[]=L"MorphWheels Isolation 0.22.0 · A3.3 · Windows x64";
 constexpr wchar_t expected[]=L"d9dec38c57a285e99c8068fecf95c8d52b9fb8d70597d4b3cc2cceb70974fe04";
 const wchar_t* name(Test kind){
  switch(kind){
@@ -89,6 +89,7 @@ wstring row(const wchar_t* tag,const Stats& r){
   L" · пик "+number(r.hits.peak)+L"/1000 · окна "+number(r.hits.covered)+L" мс";
  if(r.hits.covered)line+=L" ["+number(r.hits.first)+L"…"+number(r.hits.end)+L"]";
  if(r.hits.briefAt>=0)line+=L" · 1 мс "+number(r.hits.brief)+L"/1000 на "+interval(Ticks(r.hits.briefAt)*ms/24)+L" мс";
+ if(r.continuous()&&!r.nonzero)return line+L" · цифровая тишина\r\n";
  return line+(r.valid()?L"\r\n":L" · недостаточно данных\r\n");
 }
 struct Trend{

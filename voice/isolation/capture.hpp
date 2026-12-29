@@ -3,38 +3,27 @@
 #include "../session/system.hpp"
 #include "../session/game_logic.hpp"
 #include "../session/box.hpp"
-#include "measure.hpp"
+#include "stats.hpp"
 using namespace setup;
 #include "../session/watch.hpp"
 #include "../session/transfer.hpp"
 namespace iso {
-using Ticks=long long;
 inline Ticks now(){
  LARGE_INTEGER t,f;
  QueryPerformanceCounter(&t);QueryPerformanceFrequency(&f);
  return t.QuadPart/f.QuadPart*10000000+(t.QuadPart%f.QuadPart)*10000000/f.QuadPart;
 }
-constexpr Ticks ms=10000;
 struct ClockResolution{
  bool active=timeBeginPeriod(1)==TIMERR_NOERROR;
  ~ClockResolution(){if(active)timeEndPeriod(1);}
-};
-struct Stats{
- Matches hits;
- unsigned rate=0,channels=0,frames=0,packets=0,silent=0,nonzero=0,lost=0,badTime=0;
- bool comm=false;
- Ticks request=0,start=0,first=0,last=0;
- bool valid()const{
-  return packets>=5&&frames>=rate/10&&silent<packets&&nonzero&&!lost&&!badTime&&first&&last>first&&
-         first>=start-100*ms&&first<=start+100*ms;
- }
 };
 // Only synchronization, endpoint identity and aggregate numbers cross
 // the process boundary. PCM stays private to each receiver.
 struct Channel{
  ma::Word ready,begin,opened,stop,done,failed;
+ ma::Word livePackets,soundPackets;
  wchar_t id[40]{},errorText[256]{};
- bool comm=false,pulses=false;
+ bool comm=false,pulses=false,usbListen=false;
  Stats stats;
 };
 struct Samples{
@@ -62,11 +51,16 @@ void capture(Channel& c,HANDLE parent){
    const auto fmt=stream.fmt;
    r.rate=fmt.rate;r.channels=fmt.channels;r.comm=stream.voiceMode;
    expect(fmt.rate>=32000&&fmt.rate<=192000,L"Для анализа нужен формат 32–192 кГц.");
-   samples.data.reserve(fmt.rate*6);
+   // USB monitoring uses one continuous capture. Keep the first packets
+   // even if a device delivers digital silence for several seconds.
+   const size_t limit=size_t(fmt.rate)*(c.usbListen?usbListenMs/1000+2:6);
+   samples.data.reserve(limit);
    ComPtr<IAudioCaptureClient> client;
    check(stream.client->GetService(IID_PPV_ARGS(client.GetAddressOf())),L"Получение пакетов WASAPI");
    stream.start();
-   r.start=now();c.opened=1;
+   r.start=now();
+   if(c.usbListen)deadline=r.start+(usbListenMs+2000)*ms;
+   c.opened=1;
    UINT64 expected=0;
    for(;;){
     expect(now()<deadline,L"Превышено время записи теста.");
@@ -81,7 +75,7 @@ void capture(Channel& c,HANDLE parent){
     if(hr==AUDCLNT_S_BUFFER_EMPTY)continue;
     check(hr,L"Чтение пакета");
     bool quiet=(flags&AUDCLNT_BUFFERFLAGS_SILENT)!=0;
-    if((!raw&&!quiet)||!n||n>stream.capacity||samples.data.size()+n>fmt.rate*6){
+    if((!raw&&!quiet)||!n||n>stream.capacity||samples.data.size()+n>limit){
      client->ReleaseBuffer(n);throw Problem{L"Недопустимый размер пакета."};
     }
     if(r.packets&&(pos!=expected||(flags&AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)))++r.lost;
@@ -90,17 +84,23 @@ void capture(Channel& c,HANDLE parent){
     else if(std::abs(Ticks(stamp)-r.last)>5*ms)++r.badTime;
     expected=pos+n;r.last=Ticks(stamp)+Ticks(n)*10000000/r.rate;
     ++r.packets;r.frames+=n;r.silent+=quiet;
+    const unsigned before=r.nonzero;
     for(UINT32 i=0;i<n;++i){
      double sum=0;
      if(!quiet)for(unsigned j=0;j<fmt.channels;++j)sum+=fmt.read(raw+(i*fmt.channels+j)*fmt.bytes);
-     if(std::abs(sum)>1e-8)++r.nonzero;
+     r.sample(r.frames-n+i,sum);
      samples.data.push_back(float(sum/fmt.channels));
     }
     check(client->ReleaseBuffer(n),L"Завершение пакета");
+    if(before!=r.nonzero)++r.activePackets;
+    if(c.usbListen){
+     c.soundPackets.store(r.activePackets);
+     c.livePackets.store(r.packets);
+    }
    }
    stream.verifyVolume();
   }
-  r.hits=detect(samples.data,r.rate,c.pulses);
+  if(r.nonzero)r.hits=detect(samples.data,r.rate,c.pulses);
  }catch(const Problem& e){
   wcsncpy(c.errorText,e.message.c_str(),255);c.failed=1;
  }catch(...){c.failed=1;}
@@ -137,7 +137,7 @@ struct Receiver{
  View view;
  DWORD pid=GetCurrentProcessId();
  std::thread thread;
- Receiver(const wstring& id,bool child,bool comm,bool pulses=false){
+ Receiver(const wstring& id,bool child,bool comm,bool pulses=false,bool usbListen=false){
   expect(trial::guidString(id.c_str()),L"Некорректный вход.");
   if(!child){
    wcscpy(c->id,id.c_str());
@@ -148,7 +148,7 @@ struct Receiver{
   storage.h=CreateFileMappingW(INVALID_HANDLE_VALUE,&sa,PAGE_READWRITE,0,sizeof(Channel),nullptr);
   if(!storage.h)error(L"Создание буфера результатов");
   view.map(storage.h);
-  c=new(view.c) Channel{};c->comm=comm;c->pulses=pulses;wcscpy(c->id,id.c_str());
+  c=new(view.c) Channel{};c->comm=comm;c->pulses=pulses;c->usbListen=usbListen;wcscpy(c->id,id.c_str());
   Handle owner;
   owner.h=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,TRUE,GetCurrentProcessId());
   if(!owner.h)error(L"Доступ к процессу теста");
@@ -175,12 +175,12 @@ struct Receiver{
   if(process.h&&!c->done.load()&&WaitForSingleObject(process.h,0)!=WAIT_TIMEOUT)
    throw Problem{L"Второй процесс завершился. Оставь окно теста активным."};
  }
- void waitFor(ma::Word& flag){
-  auto until=now()+4000*ms;
+ void waitFor(ma::Word& flag,unsigned timeout=4000){
+  auto until=now()+timeout*ms;
   while(!flag.load()&&now()<until){verify();Sleep(2);}
   verify();expect(flag.load()!=0,L"Нет ответа процесса записи.");
  }
- Stats result(){waitFor(c->done);return c->stats;}
+ Stats result(){waitFor(c->done,c->usbListen?12000:4000);return c->stats;}
  ~Receiver(){
   c->stop=1;
   if(thread.joinable())thread.join();

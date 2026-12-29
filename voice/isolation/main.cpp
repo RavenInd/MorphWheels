@@ -11,7 +11,7 @@ struct Outcome{
 wstring save(const wstring& report){
  SYSTEMTIME t{};GetLocalTime(&t);
  wchar_t file[128]{};
- swprintf(file,128,L"MorphWheels-A3.2-%04u%02u%02u-%02u%02u%02u-%03u.txt",
+ swprintf(file,128,L"MorphWheels-A3.3-%04u%02u%02u-%02u%02u%02u-%03u.txt",
           t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds);
  auto path=imagePath();
  auto dir=path.substr(0,path.rfind(L'\\')+1);
@@ -109,20 +109,20 @@ void runAll(HWND window,const std::atomic_bool& cancel,Outcome& result,const std
  PostMessageW(window,finished,0,0);
 }
 void runUsb(HWND window,const std::atomic_bool& cancel,Outcome& result,const Outcome& previous){
- wstring log;auto verdict=Verdict::Uncertain;
+ wstring log;UsbReport report;auto verdict=Verdict::Uncertain;
  try{
   Apartment apartment;ClockResolution resolution;
   auto d=resolve(log);
   result.endpoint=d.id;
   Trial t{d,cancel,log};
-  verdict=usb(t,[&](UsbStage stage){PostMessageW(window,usbProgress,WPARAM(stage),0);});
+  verdict=usb(t,[&](UsbStage stage,unsigned left=0){PostMessageW(window,usbProgress,WPARAM(stage),left);},report);
  }catch(const Problem& e){log+=L"\r\nОстановка USB · "+e.message+L"\r\n";}
  catch(...){log+=L"\r\nНепредвиденная ошибка USB.\r\n";}
  result.halt=verdict==Verdict::Leak||verdict==Verdict::Blocked;
  if(cancel.load()&&!result.halt)verdict=Verdict::Uncertain;
- result.done=verdict==Verdict::Clear?6:0;
- result.heading=verdict==Verdict::Clear?L"USB · восстановление проверено":wstring(L"USB · ")+summary(verdict);
- result.report=wstring(build)+L"\r\n"+result.heading+L"\r\n"+log;
+ result.done=verdict==Verdict::Clear?unsigned(UsbStage::Done):0;
+ result.heading=report.heading(verdict);
+ result.report=wstring(build)+L"\r\n"+result.heading+L"\r\n"+report.text()+log;
  if(!result.endpoint.empty()&&result.endpoint==previous.endpoint)
   result.report+=L"\r\n—— Основной прогон того же входа ——\r\n"+previous.report;
  try{result.path=save(result.report);}catch(...){}
@@ -164,9 +164,9 @@ struct Screen{
      window,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
    SendMessageW(c,WM_SETFONT,WPARAM(f?f:normal),TRUE);return c;
   };
-  control(L"STATIC",L"MorphWheels    /    Изоляция A3.2    /    Windows x64",0,24,15,610,21,0,small);
+  control(L"STATIC",L"MorphWheels    /    Изоляция A3.3    /    Windows x64",0,24,15,610,21,0,small);
   header=control(L"STATIC",L"Проверка изоляции микрофона",0,24,41,618,36,0,large);
-  sub=control(L"STATIC",L"16 основных проверок и 100 подключений · примерно 3–5 минут",0,24,83,610,25);
+  sub=control(L"STATIC",L"USB можно проверить сразу. Полный тест занимает около 3–5 минут.",0,24,83,610,25);
   meter=control(PROGRESS_CLASSW,L"",PBS_SMOOTH,24,117,610,8);
   output=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP|WS_BORDER,24,143,610,218);
   SendMessageW(output,EM_SETLIMITTEXT,300000,0);
@@ -178,17 +178,17 @@ struct Screen{
    instructions+=L"Микрофон · "+d.name.substr(0,140)+L"\r\n\r\n";
   }catch(const Problem& e){instructions+=e.message+L"\r\n\r\n";}
   instructions+=L"1. Закрой MorphWheels через трей, Dota и программы записи. Оставь микрофон включённым.\r\n\r\n"
-   L"2. Нажми «Начать тест». Не переключай окна и не говори. Тест проверит передачу в двух процессах и метки от 1 до 5 мс.\r\n\r\n"
-   L"3. По желанию нажми «Проверить USB» после теста. Отключай микрофон только по подсказке. Результаты сохранятся в одном отчёте.";
+   L"2. Для проверки переподключения сразу нажми «Проверить USB». Дождись подсказок. Не переключай окна.\r\n\r\n"
+   L"3. После подключения программа до 15 секунд ждёт звук и отдельно проверяет эффект. Скопируй отчёт или пришли созданный TXT.";
   SetWindowTextW(output,instructions.c_str());
-  stress=control(L"BUTTON",L"Добавить 100 случайных подключений",BS_AUTOCHECKBOX|WS_TABSTOP,24,366,610,26,stressButton);
+  stress=control(L"BUTTON",L"100 случайных подключений только для полного теста",BS_AUTOCHECKBOX|WS_TABSTOP,24,366,610,26,stressButton);
   SendMessageW(stress,BM_SETCHECK,BST_CHECKED,0);
   hint=control(L"STATIC",L"TXT сохранится рядом с программой или на рабочем столе. В нём имя входа и результаты. Звук остаётся в памяти. Автоотправки нет.",SS_NOPREFIX,24,397,610,49,0,small);
-  run=control(L"BUTTON",L"Начать тест",BS_DEFPUSHBUTTON|WS_TABSTOP,24,453,146,38,runButton);
-  usbButtonView=control(L"BUTTON",L"Проверить USB",WS_TABSTOP,180,453,145,38,usbButton);
+  run=control(L"BUTTON",L"Тест изоляции",BS_PUSHBUTTON|WS_TABSTOP,24,453,146,38,runButton);
+  usbButtonView=control(L"BUTTON",L"Проверить USB",BS_DEFPUSHBUTTON|WS_TABSTOP,180,453,145,38,usbButton);
   copy=control(L"BUTTON",L"Скопировать отчёт",WS_TABSTOP,335,453,166,38,copyButton);
   exit=control(L"BUTTON",L"Закрыть",WS_TABSTOP,511,453,123,38,closeButton);
-  EnableWindow(copy,FALSE);SetFocus(run);
+  EnableWindow(copy,FALSE);SetFocus(usbButtonView);
  }
  void begin(bool usbMode=false){
   if(busy)return;
@@ -205,14 +205,14 @@ struct Screen{
   SetWindowTextW(hint,L"Не переключай окна. Для остановки нажми Esc.");
   auto seed=unsigned(now())^GetCurrentProcessId();
   plans=schedule(seed,SendMessageW(stress,BM_GETCHECK,0,0)==BST_CHECKED);
-  SendMessageW(meter,PBM_SETRANGE32,0,usbMode?6:plans.size());
+  SendMessageW(meter,PBM_SETRANGE32,0,usbMode?unsigned(UsbStage::Done):plans.size());
   SendMessageW(meter,PBM_SETPOS,0,0);
   try{
    if(usbMode)worker=std::thread(runUsb,window,std::cref(cancel),std::ref(result),std::cref(previous));
    else worker=std::thread(runAll,window,std::cref(cancel),std::ref(result),std::cref(plans),seed);
   }catch(...){result.heading=L"Не удалось начать тест";finish();}
  }
- void advance(UsbStage stage){
+ void advance(UsbStage stage,unsigned left){
   if(cancel.load())return;
   SendMessageW(meter,PBM_SETPOS,WPARAM(stage),0);
   auto show=[&](const wchar_t* msg,const wchar_t* help){
@@ -223,8 +223,15 @@ struct Screen{
    case UsbStage::Unplug:show(L"Отключи микрофон сейчас",L"Вынь USB-кабель в течение 10 секунд. Пока не подключай обратно.");break;
    case UsbStage::Checking:show(L"Проверяем отключение",L"Подожди подтверждения Windows.");break;
    case UsbStage::Reconnect:show(L"Подключи микрофон обратно",L"Используй тот же порт. Ждём прежний вход до 60 секунд.");break;
-   case UsbStage::Dry:show(L"Вход восстановлен",L"Ищем остатки сигнала до начала новой передачи.");break;
-   case UsbStage::Repeat:show(L"Повторная проверка",L"Проверяем подмешивание и изоляцию после подключения.");break;
+   case UsbStage::Dry:show(L"Windows видит прежний вход",L"Проверяем первые пакеты и ищем остаток предыдущей метки.");break;
+   case UsbStage::Waiting:{
+    auto message=L"Ждём сигнал микрофона · "+number(left)+L" с";
+    show(message.c_str(),L"Можно щёлкнуть пальцами рядом с микрофоном. Говорить не нужно.");
+    break;
+   }
+   case UsbStage::Analyse:show(L"Анализ записи в памяти",L"Проверяем пакеты и остаток метки. Аудиофайл не создаётся.");break;
+   case UsbStage::Done:break;
+   case UsbStage::Repeat:show(L"Повторная проверка",L"Проверяем метку через эффект и изоляцию. Сохраняй тишину.");break;
   }
  }
  void finish(){
@@ -237,7 +244,7 @@ struct Screen{
   SendMessageW(output,EM_SETSEL,0,0);SendMessageW(output,EM_SCROLLCARET,0,0);
   SetWindowTextW(hint,result.path.empty()?L"Файл не записан. Нажми «Скопировать отчёт».":(L"Отчёт сохранён\r\n"+result.path).c_str());
   if(!isUsb||result.done)SendMessageW(meter,PBM_SETPOS,result.done,0);
-  SetWindowTextW(run,L"Повторить");SetWindowTextW(exit,L"Закрыть");
+  SetWindowTextW(run,L"Тест изоляции");SetWindowTextW(exit,L"Закрыть");
   SetWindowTextW(copy,L"Скопировать отчёт");
   for(auto c:{run,copy,exit,stress})EnableWindow(c,TRUE);
   EnableWindow(usbButtonView,!result.halt);SetFocus(copy);
@@ -264,11 +271,11 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
   if(LOWORD(w)==runButton)s->begin();
   if(LOWORD(w)==usbButton)s->begin(true);
   if(LOWORD(w)==stressButton&&!s->busy)SetWindowTextW(s->sub,SendMessageW(s->stress,BM_GETCHECK,0,0)==BST_CHECKED?
-   L"16 основных проверок и 100 подключений · примерно 3–5 минут":L"Быстрый режим · 16 проверок · около 30 секунд");
+   L"USB можно проверить сразу. Полный тест занимает около 3–5 минут.":L"Быстрый режим · 16 проверок · около 30 секунд");
   if(LOWORD(w)==copyButton&&!s->busy)SetWindowTextW(s->copy,copyText(h,s->result.report)?L"Скопировано":L"Повторить копию");
   if(LOWORD(w)==closeButton||LOWORD(w)==IDCANCEL)s->close();
   return 0;
- case usbProgress:if(s->busy&&s->isUsb)s->advance(UsbStage(w));return 0;
+ case usbProgress:if(s->busy&&s->isUsb)s->advance(UsbStage(w),unsigned(l));return 0;
  case progress:
   if(s->busy&&!s->isUsb&&!s->cancel.load()&&w<s->plans.size()){
    auto& step=s->plans[w];

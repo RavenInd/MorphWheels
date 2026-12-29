@@ -35,6 +35,37 @@ void twoReceivers(unsigned hz,bool leak){
  Observation v{detect(a,hz),detect(b,hz),!leak,true,true,3};
  assert(assess(Test::Overlap,v)==(leak?Verdict::Leak:Verdict::Clear));
 }
+// Exercise the actual PCM producer and APO mixer. The stream can have
+// well-formed packets even if the physical input never leaves digital zero.
+void silentInput(bool flagged){
+ ma::Shared queue{};
+ queue.rate=48000;queue.signature=ma::magic;
+ std::atomic_bool running{true};
+ sig::Audio received;
+ std::thread consumer([&]{
+  ma::Mixer mixer;
+  float dry[960]{},out[960]{};
+  while(running.load()){
+   bool added=false;
+   mixer.process(&queue,flagged?nullptr:dry,out,480,2,flagged,added);
+   for(int j=0;j<480;++j){
+    assert(out[2*j]==out[2*j+1]);
+    received.push_back(out[2*j]);
+   }
+   std::this_thread::sleep_for(std::chrono::milliseconds(4));
+  }
+ });
+ bool started=false;
+ int rc=ma::publish(queue,marker(),[]{return true;},[&]{started=true;});
+ running=false;consumer.join();
+ assert(!rc&&started&&!queue.epoch.load());
+ auto hit=detect(received,48000);
+ Observation a{hit,{},true,true,false,0};
+ Observation b{{},hit,true,true,false,0};
+ assert(assess(Test::Recovery,a)==Verdict::Clear);
+ assert(assess(Test::Observer,b)==Verdict::Clear);
+ printf("PASS 48 kHz stereo, %s input, marker %d/1000\n",flagged?"silent flag":"zero",hit.peak);
+}
 void schedules(){
  assert(schedule(22,false).size()==16);
  for(unsigned seed=0;seed<500;seed++){
@@ -92,6 +123,7 @@ void shortSignals(){
  assert(assess(Test::Before,v)==Verdict::Leak);
 }
 int main(){
+ silentInput(false);silentInput(true);
  schedules();shortSignals();
  for(unsigned rate:{44100u,48000u,96000u})for(bool leak:{false,true})twoReceivers(rate,leak);
  const auto clip=marker();
