@@ -15,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/gen2brain/wasapi"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -244,17 +245,48 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 	if !present {
 		return errors.New("Чтобы установить эффект, открой «Настройка микрофона MorphWheels» в меню «Пуск»")
 	}
-	d, err := q.waitInput(s.ctx, target, endpointChoice, 400*time.Millisecond)
+	// Subscribe before the first lookup so a fast replug during startup is
+	// visible too. The periodic check also covers dropped events.
+	var events <-chan wasapi.DeviceEvent
+	if watcher, e := wasapi.WatchDevices(); e == nil {
+		defer watcher.Close()
+		events = watcher.C
+	}
+	retry := func() bool {
+		active := s.current.Load()
+		id, _, _, e := installedMic()
+		return e == nil && strings.EqualFold(id, target) && !s.leaving() && active != nil && wantsMic(active.lib.Options)
+	}
+	d, err := q.waitInput(s.ctx, target, endpointChoice, 400*time.Millisecond, retry)
+	if q.stopping.Load() || s.ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
-		if q.stopping.Load() || s.ctx.Err() != nil {
-			return nil
-		}
-		s.retryMissingMic(target)
 		return err
 	}
 	q.input.Store(&d)
+	// Keep endpoint enumeration off both the game event loop and the
+	// helper heartbeat. The watcher owns no handles to the IPC mapping.
+	watchCtx, stopWatch := context.WithCancel(s.ctx)
+	defer stopWatch()
+	watch := micRecovery{run: q, target: target, formatReady: captureFormatReady}
+	watch.observe(time.Now(), true)
+	go watch.monitor(watchCtx, events)
+	// A device which was missing at launch can still be initializing the
+	// installed effect. Do not start the helper against a half-ready input.
+	for q.micState.Load() != 0 && !q.stopping.Load() {
+		select {
+		case <-s.ctx.Done():
+			return nil
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 	if q.stopping.Load() || s.ctx.Err() != nil {
 		return nil
+	}
+	// Setup may have changed the binding while the device was missing.
+	if id, _, _, e := installedMic(); e != nil || !strings.EqualFold(id, target) {
+		return errors.New("Проверь подключение микрофона в разделе «Звук»")
 	}
 	child, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -275,6 +307,7 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 		q.mu.Unlock()
 	}()
 	started := false
+	var lastStatus uint32
 	deadline := time.Now().Add(5 * time.Second)
 	var stopDeadline time.Time
 	for {
@@ -316,43 +349,70 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 		} else {
 			box.Pulse.Add(1)
 			state := box.State.Load()
-			if state == quadReady && q.phase.Load() != quadReady {
+			if state == quadReady {
 				started = true
-				s.note("Подключён вход · " + s.sessionInput())
 			}
 			q.phase.Store(state)
+			if status := q.status(); status != lastStatus {
+				lastStatus = status
+				if status == quadReady {
+					s.note("Подключён вход · " + s.sessionInput())
+				}
+			}
 		}
 	}
 }
 
-// Only poll while the selected device is missing. Never substitute another
-// endpoint, reopen setup, or restart a manually disconnected session.
-func (s *Studio) retryMissingMic(target string) {
-	if !s.micReconnecting.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer s.micReconnecting.Store(false)
-		tick := time.NewTicker(3 * time.Second)
-		defer tick.Stop()
-		for {
-			select {
-			case <-s.ctx.Done():
-				return
-			case <-tick.C:
-				active := s.current.Load()
-				if active == nil || !wantsMic(active.lib.Options) || s.quad.Load() != nil || s.leaving() {
-					return
-				}
-				id, _, _, err := installedMic()
-				if err != nil || id != target {
-					return
-				}
-				if d, _, e := endpointChoice(target); e == nil && d.Input && strings.EqualFold(d.ID, target) {
-					s.autoMic()
-					return
-				}
+// Restrict the check to active capture endpoints. No capture stream,
+// game process probe, default-device fallback or effects setup here.
+func capturePresent(target string) bool {
+	devices, err := wasapi.Devices(wasapi.Capture, wasapi.StateActive)
+	if err == nil {
+		for _, d := range devices {
+			if d.State == wasapi.StateActive && strings.EqualFold(d.ID, target) {
+				return true
 			}
 		}
-	}()
+	}
+	return false
+}
+
+// Query IAudioClient::GetMixFormat on the selected endpoint. This never
+// initializes or starts capture and cannot compete with Dota for a stream.
+func captureFormatReady(target string) bool {
+	if target == "" {
+		return false
+	}
+	cfg, err := wasapi.MixFormat(target, wasapi.Capture)
+	return err == nil && cfg.Rate > 0 && cfg.Channels > 0
+}
+
+func (m *micRecovery) monitor(ctx context.Context, events <-chan wasapi.DeviceEvent) {
+	tick := time.NewTimer(0)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-events:
+			if !ok {
+				events = nil
+			} else {
+				if e.Kind == wasapi.DefaultDeviceChanged || !m.changed(e.ID) {
+					continue
+				}
+				// Let the endpoint list catch up to a removal notification.
+				tick.Reset(150 * time.Millisecond)
+				continue
+			}
+		case <-tick.C:
+		}
+		present := capturePresent(m.target)
+		m.observe(time.Now(), present)
+		delay := 5 * time.Second
+		if events == nil || m.run.micState.Load() != 0 {
+			delay = 500 * time.Millisecond
+		}
+		tick.Reset(delay)
+	}
 }

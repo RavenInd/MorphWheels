@@ -196,12 +196,12 @@ func TestMicUSBStartup(t *testing.T) {
 		}
 		return audio.Endpoint{ID: id, Input: true}, "", nil
 	}
-	d, e := q.waitInput(t.Context(), sampleMic, lookup, time.Millisecond)
-	if e != nil || !d.Input || d.ID != sampleMic || calls != 4 {
+	d, e := q.waitInput(t.Context(), sampleMic, lookup, time.Millisecond, nil)
+	if e != nil || !d.Input || d.ID != sampleMic || calls != 4 || q.micState.Load() != quadMissing {
 		t.Fatal(d, e, calls)
 	}
 	q.stopping.Store(true)
-	if _, e := q.waitInput(t.Context(), sampleMic, lookup, time.Millisecond); !errors.Is(e, context.Canceled) || calls != 4 {
+	if _, e := q.waitInput(t.Context(), sampleMic, lookup, time.Millisecond, nil); !errors.Is(e, context.Canceled) || calls != 4 {
 		t.Fatal("retried after shutdown")
 	}
 }

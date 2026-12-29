@@ -191,7 +191,7 @@ async function status(){
  if($('#pause').title!==(s.Paused?'Возобновить':'Пауза'))$('#pause').innerHTML=icon(s.Paused?'play':'pause',16)
  $('#pause').title=s.Paused?'Возобновить':'Пауза'
  $('#pause').setAttribute('aria-label',$('#pause').title)
- $('#playGame').hidden=s.OS!=='windows'||s.Game||s.Waiting||!!s.Quad&&s.Quad!==2
+ $('#playGame').hidden=s.OS!=='windows'||s.Game||s.Waiting||![0,2,6,7].includes(s.Quad||0)
  $('#stop').hidden=!s.Playing&&!player
  $('#gameInfo').textContent=s.Paused?'Пауза':s.Match==='Нет данных GSI'?'Ожидание матча':s.Match?.startsWith('Ошибка')?'Проверь настройки':$('#gameInfo').textContent
  $('#stop').className=s.Playing?'activeKey':''
@@ -733,16 +733,18 @@ function paintQuad(s){
   button.title='Включи авто-PTT в разделе «Чат и PTT»'
  }
  const checkMic=$('#checkMic')
- if(checkMic)checkMic.disabled=!!(s.Game||s.Playing||!s.SessionInput||[1,3,4,5].includes(state)||checkMic.hasAttribute('aria-busy'))
+ if(checkMic)checkMic.disabled=!!(s.Game||s.Playing||!s.SessionInput||(state!==0&&!active)||checkMic.hasAttribute('aria-busy'))
  $('#activeInput').textContent=s.SessionInput||'Эффект не установлен'
  $('#quadKey').textContent=action==='start'&&!lib.Options.AutoPTT?button.title:'PTT команды · '+key
  const badge=$('#quadBadge')
- badge.textContent=['Выключен','Подключение…','Подключён','Отключение…','Завершён','Проверь сеанс'][state]
+ badge.textContent=['Выключен','Подключение…','Подключён','Отключение…','Завершён','Проверь сеанс','Ждём микрофон','Восстановление'][state]
  badge.classList.toggle('on',active)
  const info=$('#quadInfo')
  info.textContent=state===1?'Подключаем установленный эффект…':
   state===2?'В Dota 2 выбери этот же микрофон. Фраза добавится к голосу, а PTT останется нажатой до конца. Для отмены нажми Esc.':
   state===3?'Останавливаем передачу фраз…':
+  state===6?'Подключи выбранный микрофон. MorphWheels ждёт тот же вход Windows.':
+  state===7?'Ждём минимум 5 секунд и проверяем формат входа. Когда появится «Подключён», выбери фразу заново.':
   'Автоподключение использует установленный эффект без запроса прав администратора.'
  $('#micMessage').textContent=!s.QuadRunning&&s.QuadMessage?s.QuadMessage:''
  $('#quadNote').textContent='Чтобы выбрать другой вход, закрой игру и MorphWheels. В меню «Пуск» открой «Настройка микрофона MorphWheels».'

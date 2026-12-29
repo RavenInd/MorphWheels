@@ -27,6 +27,7 @@ type quadBox struct {
 type quadRun struct {
 	input    atomic.Pointer[audio.Endpoint]
 	phase    atomic.Uint32
+	micState atomic.Uint32
 	stopping atomic.Bool
 	mu       sync.RWMutex // do not release the mapping while a clip still uses it
 	box      *quadBox
@@ -38,7 +39,7 @@ var startQuad func(*Studio, *quadRun, string) error
 
 func (s *Studio) quadStatus() uint32 {
 	if q := s.quad.Load(); q != nil {
-		return q.phase.Load()
+		return q.status()
 	}
 	return 0
 }
@@ -127,7 +128,7 @@ func (s *Studio) setQuad(action string) error {
 }
 
 func (q *quadRun) active() bool {
-	return !q.stopping.Load() && q.phase.Load() == quadReady
+	return !q.stopping.Load() && q.status() == quadReady
 }
 func (q *quadRun) play(ctx context.Context, _ audio.Route, pcm []byte) error {
 	return q.send(ctx, pcm, nil)

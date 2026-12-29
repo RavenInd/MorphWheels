@@ -110,6 +110,15 @@ def check(page,url):
         expect(page.locator('#quadAction')).to_have_attribute('data-action','stop')
         expect(page.locator('#activeInput')).to_have_text('Microphone USB')
         shot(lang+'-connected')
+        for state, ru, en in [(6,'Ждём микрофон','Waiting for microphone'),(7,'Восстановление','Recovery'),(2,'Подключён','Connected')]:
+            q['state']=state
+            expect(page.locator('#quadBadge')).to_have_text(ru if lang=='ru' else en)
+            expect(page.locator('#quadAction')).to_be_enabled()
+            assert not page.locator('#playGame').evaluate('e=>e.hidden')
+            if state==2:expect(page.locator('#checkMic')).to_be_enabled()
+            else:expect(page.locator('#checkMic')).to_be_disabled()
+            if state==7:
+                expect(page.locator('#quadInfo')).to_contain_text('5 секунд' if lang=='ru' else '5 seconds')
         click('quadAction')
         expect(page.locator('#quadAction')).to_have_attribute('data-action','start')
         page.locator('.legacyRoute summary').click()

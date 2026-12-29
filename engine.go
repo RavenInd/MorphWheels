@@ -43,6 +43,12 @@ func (a *app) syncLibrary() bool {
 	if a.st.stopping.Swap(false) || (a.st.paused.Load() || !a.st.matchAllowed()) && (a.g.Active != 0 || a.trigger != "" || a.cancel != nil) {
 		a.abort()
 	}
+	// Include both the pre-roll and the PTT tail in disconnect handling.
+	if a.release != nil && a.clip.Route == "microphone" {
+		if q := a.st.quad.Load(); q == nil || !q.active() {
+			a.stop()
+		}
+	}
 	if a.release != nil && a.st.cableWarning.Load() {
 		a.stop()
 		a.st.note("Выбери наушники для звука Windows")
@@ -110,7 +116,10 @@ func (a *app) begin(hot string, p wheel.Point) bool {
 	o := a.active.lib.Options
 	if k == wheel.Sound {
 		if q := a.st.quad.Load(); q != nil {
-			d.Hint = "Микрофон · PTT " + a.bindings.TeamPTT
+			d.Hint = q.micHint()
+			if d.Hint == "" {
+				d.Hint = "Микрофон · PTT " + a.bindings.TeamPTT
+			}
 		} else if !o.AutoPTT {
 			d.Hint = "PTT вручную"
 		} else if a.bindings.TeamPTT == "" {
@@ -170,6 +179,15 @@ func (a *app) perform(k wheel.Key, n int) {
 	if n < 1 || n > len(r.Items) || r.channel() != k {
 		return
 	}
+	// A selection during recovery must not consume the cooldown, queue
+	// a clip for later, open PTT or fall through to a legacy audio route.
+	q := a.st.quad.Load()
+	if k == wheel.Sound && q != nil {
+		if hint := q.micHint(); hint != "" {
+			report(hint + ". Повтори фразу после подключения")
+			return
+		}
+	}
 	it := r.Items[n-1]
 	a.lastCommit[channel] = time.Now()
 	a.lastSlot[a.selected] = n
@@ -216,7 +234,6 @@ func (a *app) perform(k wheel.Key, n int) {
 		}
 		return
 	}
-	q := a.st.quad.Load()
 	if q == nil && startQuad != nil && !a.st.webOnly && wantsMic(o) {
 		// Never open a live mic with a bare PTT when auto-connection failed.
 		if o.MuteHeadphones {
