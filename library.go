@@ -42,6 +42,7 @@ type Profile struct {
 type Preferences struct {
 	// Negative flags keep defaults on in existing libraries.
 	ManualSession, MuteHeadphones                             bool
+	DiscordMic                                                bool // Windows only. Existing profiles retain strict single-session playback.
 	SessionMic, Headphones                                    string
 	Language                                                  string
 	InputConfirmed, InputPreset                               bool

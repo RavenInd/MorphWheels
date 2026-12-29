@@ -1,23 +1,41 @@
+#pragma once
+#include "discord.hpp"
 inline DWORD foregroundPid(){
  DWORD pid=0;auto win=GetForegroundWindow();if(win)GetWindowThreadProcessId(win,&pid);return pid;
 }
 // Query only the file name, never access process memory or log the path.
-inline bool namedProcess(DWORD pid,const wchar_t* wanted){
- if(!pid)return false;
+inline wstring processName(DWORD pid){
+ if(!pid)return {};
  Handle proc;proc.h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
- if(!proc.h)return false;
+ if(!proc.h)return {};
  wchar_t path[2048]{};DWORD n=2048;
- if(!QueryFullProcessImageNameW(proc.h,0,path,&n)||!n||n>=2048)return false;
- auto start=wcsrchr(path,L'\\');return start&&!_wcsicmp(start+1,wanted);
+ if(!QueryFullProcessImageNameW(proc.h,0,path,&n)||!n||n>=2048)return {};
+ auto start=wcsrchr(path,L'\\');return start?wstring(start+1):wstring{};
+}
+inline bool namedProcess(DWORD pid,const wchar_t* wanted){
+ return !_wcsicmp(processName(pid).c_str(),wanted);
+}
+inline bool discordName(const wstring& name){
+ return !_wcsicmp(name.c_str(),L"Discord.exe")||!_wcsicmp(name.c_str(),L"DiscordPTB.exe")||
+        !_wcsicmp(name.c_str(),L"DiscordCanary.exe");
+}
+inline void identify(voice::Recorders& owners,IAudioSessionControl2* session,DWORD pid){
+ const auto name=processName(pid);
+ auto* owner=!_wcsicmp(name.c_str(),L"dota2.exe")?&owners.game:discordName(name)?&owners.chat:nullptr;
+ if(!owner||owner->pid){owners.unknown=true;return;}
+ LPWSTR id=nullptr;
+ const auto hr=session->GetSessionInstanceIdentifier(&id);
+ std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> freeId(id,CoTaskMemFree);
+ if(hr!=S_OK||!id||!*id){owners.unknown=true;return;}
+ owner->pid=pid;owner->id=id;
 }
 struct SessionWatch{
- // Retain only the two verified owners already examined by the gate.
- // Resolve names solely to explain a refusal, never to grant access.
+ // These two IDs explain an ordinary refusal. Paired playback uses the
+ // full session identities and the continuous graph in DiscordTracker.
  DWORD owners[2]{};
  bool discordConflict()const{
   for(const auto id:owners){
-   if(id&&(namedProcess(id,L"Discord.exe")||namedProcess(id,L"DiscordPTB.exe")||
-           namedProcess(id,L"DiscordCanary.exe")))return true;
+   if(id&&discordName(processName(id)))return true;
   }
   return false;
  }
@@ -29,7 +47,8 @@ struct SessionWatch{
   check(input->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,
           reinterpret_cast<void**>(volume.GetAddressOf())),L"Состояние Mute");
  }
- voice::State read(trial::Link& link){
+ voice::State read(trial::Link& link,voice::Recorders* clients=nullptr){
+  if(clients)*clients={};
   voice::State state{};
   owners[0]=owners[1]=0;
   DWORD online=0;check(input->GetState(&online),L"Состояние входа");
@@ -37,7 +56,7 @@ struct SessionWatch{
   BOOL muted=FALSE;float level=0;
   check(volume->GetMute(&muted),L"Mute микрофона");
   check(volume->GetMasterVolumeLevelScalar(&level),L"Громкость микрофона");
-  state.muted=muted||level<=0;
+  state.muted=muted||!(level>0);
   ComPtr<IAudioSessionManager2> manager;ComPtr<IAudioSessionEnumerator> all;
   check(input->Activate(__uuidof(IAudioSessionManager2),CLSCTX_ALL,nullptr,
        reinterpret_cast<void**>(manager.GetAddressOf())),L"Сеансы микрофона");
@@ -48,11 +67,15 @@ struct SessionWatch{
    check(all->GetSession(i,&s),L"Проверка сеанса");
    AudioSessionState current;check(s->GetState(&current),L"Состояние сеанса");
    if(current!=AudioSessionStateActive)continue;
-   ++state.active;DWORD pid=0;
+   if(++state.active>2){if(clients)clients->unknown=true;break;}
+   DWORD pid=0;
    state.singleProcess=SUCCEEDED(s.As(&s2))&&s2->GetProcessId(&pid)==S_OK&&pid!=0;
    state.owner=pid;
    if(state.singleProcess)owners[state.active-1]=pid;
-   if(state.active>1)break;
+   if(clients){
+    if(state.singleProcess)identify(*clients,s2.Get(),pid);
+    else clients->unknown=true;
+   }else if(state.active>1)break;
   }
   state.locks=link.locks.load();state.instances=link.instances.load();state.fail=link.fail.load();
   state.signature=link.ring.signature.load();state.rate=link.ring.rate.load();state.blocks=link.blocks.load();

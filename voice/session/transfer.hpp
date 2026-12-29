@@ -33,26 +33,48 @@ struct StreamLink {
 };
 template<class Valid,class Focused>
 unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned seq,
-                         const sig::PCM& clip,unsigned pid,Valid valid,Focused focused,bool explain=false){
+                         const sig::PCM& clip,unsigned pid,Valid valid,Focused focused,bool explain=false,
+                         voice::DiscordTracker* route=nullptr){
  using S=voice::Status;
  const auto bytes=clip.size()*sizeof(ma::s16);
  SessionWatch watch(device);
- // Diagnostic code 11 only refines a denied transfer. The standalone
- // isolation tool keeps the original status codes and never queries names.
+ // Only the normal game path can supply an already pinned route. Keep
+ // the selected policy fixed until this command has been acknowledged.
+ const bool paired=route&&route->ready(pid);
+ auto inspect=[&](voice::State& sample,unsigned lock=0){
+  if(!route){
+   sample=watch.read(link);
+   return voice::evaluate(sample,pid,focused(),lock);
+  }
+  if(b.discord.load()!=1)return S::Stale;
+  voice::Recorders clients;
+  sample=watch.read(link,&clients);
+  return route->check(GetTickCount64(),sample,clients,pid,focused(),lock,paired);
+ };
  auto refused=[&](S why){
-  if(explain&&(why==S::Shared||why==S::Other)&&watch.discordConflict())return 11u;
+  if(explain&&(why==S::Shared||why==S::Other)&&watch.discordConflict()){
+   if(!route)return 11u;
+   switch(route->status()){
+    case voice::DiscordPhase::Pair:return 13u;
+    case voice::DiscordPhase::Leave:return 12u;
+    default:return 14u;
+   }
+  }
   return unsigned(why);
  };
  auto reason=S::NoMic;
  voice::State s{};
+ auto busy=[&]{return link.ring.epoch.load()||link.ring.acknowledged.load();};
+ if(paired&&busy())return 8;
  const auto deadline=GetTickCount64()+1400;
  bool ready=false;
  while(valid()&&GetTickCount64()<deadline){
-  s=watch.read(link);reason=voice::evaluate(s,pid,focused());
+  reason=inspect(s);
   if(!voice::canWait(reason))break;
   if(reason==S::Ready){
-   const auto prior=s;Sleep(45);s=watch.read(link);
-   reason=voice::evaluate(s,pid,focused(),prior.locks);
+   if(paired){ready=true;break;} // Longer, continuously checked lead below.
+   const auto prior=s;Sleep(45);
+   reason=inspect(s,prior.locks);
    if(reason==S::Ready&&s.blocks!=prior.blocks){ready=true;break;}
    // The first capture callback can take longer than one sample interval.
    // Retry only before the cue, under the same deadline and session checks.
@@ -63,24 +85,57 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
  if(!valid())return 9;
  if(!ready)return reason==S::Ready?8u:refused(reason);
  auto until=GetTickCount64()+bytes/96u+1500;
- ULONGLONG next=0;
- const auto rc=ma::publish(link.ring,clip,[&]{
+ ULONGLONG next=0,lastCheck=GetTickCount64(),motion=lastCheck;
+ unsigned lastBlock=s.blocks;
+ bool preflight=paired;
+ auto live=[&]{
   if(!valid()||GetTickCount64()>until)return false;
   if(focused()!=pid){reason=S::NoFocus;return false;}
-  if(link.locks.load()!=s.locks||link.instances.load()!=1||link.fail.load()){
+  if(link.locks.load()!=s.locks||link.instances.load()!=1||link.fail.load()||
+     (paired&&(b.discord.load()!=1||link.ring.rate.load()!=48000||link.ring.signature.load()!=ma::magic))){
    reason=S::Stale;return false;
   }
+  if(paired){
+   const auto n=link.blocks.load();
+   const auto t=GetTickCount64();
+   if(n<lastBlock||t-motion>220||t-lastCheck>175||(preflight&&busy())){
+    reason=S::Stale;return false;
+   }
+   if(n!=lastBlock){lastBlock=n;motion=t;}
+  }
   if(GetTickCount64()>=next){
-   reason=voice::evaluate(watch.read(link),pid,focused(),s.locks);
+   voice::State current;
+   reason=inspect(current,s.locks);
+   auto t=GetTickCount64();
+   if(paired&&t-lastCheck>175)reason=S::Stale;
    if(reason!=S::Ready)return false;
-   next=GetTickCount64()+15;
+   lastCheck=t;next=t+15;
   }
   return true;
- },[&]{
+ };
+ if(paired){
+  // The client already holds PTT for its configured lead (default 250 ms).
+  // Check at least ten fresh blocks during the remaining D2.1 warmup.
+  const auto lead=lastCheck+130;
+  while(GetTickCount64()<lead&&live())Sleep(3);
+  if(reason!=S::Ready)return unsigned(reason);
+  next=0;
+  if(!live()||busy()||link.blocks.load()-s.blocks<10)return valid()?8u:9u;
+  preflight=false;
+ }
+ const auto rc=ma::publish(link.ring,clip,live,[&]{
   // Consumption belongs to this epoch, not an earlier capture callback.
   if(valid()&&link.instances.load()==1&&link.locks.load()==s.locks&&focused()==pid)
    b.started.store(seq);
  });
+ if(route&&!rc){
+  // The final audio callback acknowledges epoch=0 after publish returns.
+  // Do not confuse this bounded handoff with a second writer (D2.1).
+  const auto deadline=GetTickCount64()+160;
+  while(!link.ring.epoch.load()&&link.ring.acknowledged.load()&&GetTickCount64()<deadline&&live())Sleep(2);
+  next=0;
+  if(reason==S::Ready&&(!live()||busy()))reason=S::Stale;
+ }
  auto delta=link.blocks.load()-s.blocks;b.blocks.store(delta);
  if(!valid())return 9;
  if(reason!=S::Ready)return refused(reason);

@@ -119,7 +119,7 @@ func (s *Studio) status() any {
 	if active.lib.Options.Language == "en" {
 		match = englishStatus(match)
 	}
-	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
 }
 func (s *Studio) store(l Library) error {
 	s.save.Lock()

@@ -11,7 +11,7 @@ import (
 )
 
 // Mirror of voice/session/box.hpp. Only the helper sees the APO mapping.
-const quadMagic = 0x4d572002
+const quadMagic = 0x4d572003
 const (
 	quadStarting uint32 = iota + 1
 	quadReady
@@ -22,16 +22,18 @@ const (
 
 type quadBox struct {
 	Magic, State, Stop, Pulse, Seq, Ack, Cancel, Size, Result, Blocks, Started, Probe atomic.Uint32
+	Discord, DiscordPhase                                                             atomic.Uint32
 	PCM                                                                               [960000]byte
 }
 type quadRun struct {
-	input    atomic.Pointer[audio.Endpoint]
-	phase    atomic.Uint32
-	micState atomic.Uint32
-	recovery atomic.Pointer[micWindow]
-	stopping atomic.Bool
-	mu       sync.RWMutex // do not release the mapping while a clip still uses it
-	box      *quadBox
+	input        atomic.Pointer[audio.Endpoint]
+	phase        atomic.Uint32
+	discordPhase atomic.Uint32
+	micState     atomic.Uint32
+	recovery     atomic.Pointer[micWindow]
+	stopping     atomic.Bool
+	mu           sync.RWMutex // do not release the mapping while a clip still uses it
+	box          *quadBox
 }
 
 var configuredMic = func() string { return "" }
@@ -41,6 +43,24 @@ var startQuad func(*Studio, *quadRun, string) error
 func (s *Studio) quadStatus() uint32 {
 	if q := s.quad.Load(); q != nil {
 		return q.status()
+	}
+	return 0
+}
+
+// The heartbeat owns the box lifetime. The UI only reads this cached phase.
+func (q *quadRun) syncDiscord(b *quadBox, enabled bool) {
+	if !enabled || !q.active() {
+		b.Discord.Store(0)
+		q.discordPhase.Store(0)
+		return
+	}
+	b.Discord.Store(1)
+	q.discordPhase.Store(b.DiscordPhase.Load())
+}
+
+func (s *Studio) discordStatus() uint32 {
+	if q := s.quad.Load(); q != nil && q.active() {
+		return q.discordPhase.Load()
 	}
 	return 0
 }
@@ -212,8 +232,15 @@ func (q *quadRun) transfer(ctx context.Context, pcm []byte, cue func(), probe *p
 const discordConflict = "Discord использует выбранный микрофон. Для одновременной работы выбери другой вход в Discord"
 
 func quadProblem(code uint32) error {
-	if code == 11 {
-		return routeFail("MW11", discordConflict, false)
+	switch code {
+	case 11:
+		return routeFail("MW11", "Discord использует микрофон. Включи совместный режим в разделе «Звук» или выбери другой вход в Discord", false)
+	case 12:
+		return routeFail("MW12", "Выйди из канала Discord. Дождись фиксации потока Dota в разделе «Звук» и подключись снова", false)
+	case 13:
+		return routeFail("MW13", "Проверяем сеансы Dota и Discord. Повтори выбор фразы через пару секунд", false)
+	case 14:
+		return routeFail("MW14", "Совместный режим недоступен. Проверь сеансы и частоту входа в разделе «Звук»", false)
 	}
 	reasons := []string{
 		"Эффект не подтвердил обработку звука",

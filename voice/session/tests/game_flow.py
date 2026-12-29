@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import subprocess
 s=Path("session.cpp").read_text()
 code=r'''
-#include "game_logic.hpp"
+#include "discord.hpp"
 #include "box.hpp"
 #include <cstring>
 #include "morphaudio/producer.hpp"
@@ -20,27 +20,43 @@ using ULONGLONG=unsigned long long;
 sig::PCM phrase(144000,1800);
 atomic_bool cancel{false};
 unsigned pid=12;
-enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
+enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,PairOK,PairEarly,PairNoSolo,PairThird,PairReopen,PairRevoke,PairLeave,PairSecondFx,PairDelay,PairMuted,PairGap,PairBusy,PairWrongFocus,PairShort,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
 int scenario;
 bool namedProcess(unsigned id,const wchar_t* name){
  return (scenario<Local&&id==pid&&scenario!=NoGame&&wstring(name)==L"dota2.exe")||(scenario==Steam&&id==87&&wstring(name)==L"steam.exe");
 }
-bool sending=false;
+bool sending=false, lost=false;
 struct Device{};
 struct Bridge{mw::Box* box;unsigned localOwner(unsigned view){return view==pid&&scenario!=LocalWrongUI?91:0;}bool alive(){return !cancel.load();}};
 using mw::validSize;
-unsigned foregroundPid(){return scenario==OtherWindow||((scenario==Switched||scenario==LocalFocus)&&sending)?0:pid;}
+unsigned foregroundPid(){return lost||scenario==OtherWindow||((scenario==Switched||scenario==LocalFocus)&&sending)?0:pid;}
 ULONGLONG GetTickCount64(){
  return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now().time_since_epoch()).count();
 }
 void Sleep(unsigned ms){this_thread::sleep_for(chrono::milliseconds(ms));}
 struct SessionWatch{
  SessionWatch(const Device&){}
- bool discordConflict()const{return scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord;}
+ bool discordConflict()const{return (scenario>=PairOK&&scenario<Local)||scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord;}
  int calls=0;
- voice::State read(trial::Link& l){
+ voice::State read(trial::Link& l,voice::Recorders* recorders = nullptr){
   sending=++calls>2;
   auto st=voice::State{1,pid,true,false,1,1,0,ma::magic,48000,l.blocks.load()};
+  if(scenario>=PairOK&&scenario<Local){
+   st.active=2;
+   if(recorders){
+    *recorders={{pid,L"g"},{87,L"d"},false};
+    if(scenario==PairShort&&calls==3)recorders->chat.id=L"changed";
+    if(l.ring.consumed.load()>=3000){
+     if(scenario==PairWrongFocus)lost=true;
+     if(scenario==PairGap)this_thread::sleep_for(chrono::milliseconds(185));
+     if(scenario==PairThird)st.active=3;
+     if(scenario==PairReopen)recorders->chat.id=L"reopened";
+     if(scenario==PairLeave){st.active=1;recorders->chat={};}
+     if(scenario==PairSecondFx)st.instances=2;
+     if(scenario==PairMuted)st.muted=true;
+    }
+   }
+  }
   if(scenario>=Local&&scenario!=LocalOtherOwner)st.owner=91;
   if(scenario==LocalShared||scenario==LocalDiscord||scenario==DiscordShared)st.active=2;
   if(scenario==DiscordSole)st.owner=87;
@@ -65,9 +81,25 @@ code+=s[s.index("unsigned send("):s.index("void run(")]
 code+=r'''
 int main(){
  for(scenario=0;scenario<Total;scenario++){
-  cancel=false;sending=false;
+  cancel=false;sending=false;lost=false;
   trial::Link l{};
   l.locks=1;l.instances=1;l.ring.signature=ma::magic;l.ring.rate=48000;
+  voice::DiscordTracker route;
+  const bool pair=scenario>=PairOK&&scenario<Local;
+  if(pair||scenario==LocalDiscord){
+   auto stamp=GetTickCount64();
+   voice::State sample{1,pid,true,false,1,1,0,ma::magic,48000,0};
+   voice::Recorders owners{{pid,L"g"},{},false};
+   for(int i=0;i<=40;++i){
+    if(i>=(scenario==PairNoSolo?0:scenario==PairEarly?38:20)){sample.active=2;owners.chat={87,L"d"};}
+    sample.blocks+=10;
+    route.observe(stamp-4000+100*i,sample,owners);
+   }
+   l.blocks=sample.blocks;
+  }
+  mw::Box b{};
+  if(pair||scenario==LocalDiscord)b.discord.store(1);
+  if(scenario==PairBusy)l.ring.epoch.store(1);
   atomic_bool live{true};
   int count=0;
   thread mixer([&]{
@@ -81,25 +113,29 @@ int main(){
      if(output[i*2]>0)++count;
      assert(output[i*2]==output[i*2+1]);
     }
-    this_thread::sleep_for(chrono::milliseconds(5));
+    if(scenario==PairRevoke&&count>3000)b.discord.store(0);
+    if(scenario==PairDelay&&added&&count==144000)this_thread::sleep_for(chrono::milliseconds(50));
+    this_thread::sleep_for(chrono::milliseconds(pair?10:5));
    }
   });
-  mw::Box b{};
   b.bytes.store(phrase.size()*2);
   memcpy(b.data,phrase.data(),b.bytes.load());b.sequence.store(1);
   Bridge br{&b};
   if(scenario>=Local)b.probe.store(scenario==LocalStale?2:1);
-  auto rc=send(br,Device{},l,1,pid,b.probe.load());
+  auto rc=send(br,Device{},l,1,pid,b.probe.load(),b.discord.load()?&route:nullptr);
+  if(scenario==PairNoSolo)assert(rc==12);
+  if(scenario==PairEarly)assert(rc==13);
+  if(scenario==PairDelay)assert(!l.ring.acknowledged.load());
   bool accepted=rc==0;
   if(scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord)assert(rc==11&&!b.started.load());
   if(scenario==LocalShared||scenario==Shared)assert(rc==3);
   if(scenario==WrongOwner)assert(rc==4);
   live=false;mixer.join();
-  if(scenario==OK||scenario==Delayed||scenario==Local)assert(count==144000&&accepted&&b.started.load()==1);
-  else if(scenario>=SecondRecorder&&scenario<=LostFocus)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
+  if(scenario==OK||scenario==Delayed||scenario==PairOK||scenario==PairDelay||scenario==Local)assert(count==144000&&accepted&&b.started.load()==1);
+  else if((scenario>=SecondRecorder&&scenario<=LostFocus)||(scenario>=PairThird&&scenario<=PairSecondFx)||scenario==PairMuted||scenario==PairGap||scenario==PairWrongFocus)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
   else assert(!accepted&&count==0);
   if(scenario==Silent||scenario==Muted||scenario==WrongOwner||scenario==Inactive||scenario==NoGame||scenario==OtherWindow||scenario==Shared)assert(!b.started.load());
-  assert(!l.ring.epoch.load());
+  assert(l.ring.epoch.load()==(scenario==PairBusy?1u:0u));
  }
  printf("PASS send: %d simulated sessions, real PCM publisher and mixer, 144000 frames per accepted session including delayed first callback. Other cases blocked or stopped.\n",Total);
 }

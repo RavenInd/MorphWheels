@@ -114,7 +114,7 @@ func TestQuadWheel(t *testing.T) {
 }
 func TestQuadFrame(t *testing.T) {
 	q, b := testQuad()
-	if unsafe.Sizeof(*b) != 960048 || unsafe.Offsetof(b.PCM) != 48 {
+	if unsafe.Sizeof(*b) != 960056 || unsafe.Offsetof(b.PCM) != 56 || unsafe.Offsetof(b.Discord) != 48 || unsafe.Offsetof(b.DiscordPhase) != 52 {
 		t.Fatal("ABI")
 	}
 	for _, n := range []int{0, 1, 960001, 960002} {
@@ -151,5 +151,42 @@ func TestQuadGuard(t *testing.T) {
 	a.perform(wheel.Sound, 1)
 	if s.lastClip.Load() != nil {
 		t.Fatal("unexpected clip")
+	}
+}
+
+func TestDiscordMicOptIn(t *testing.T) {
+	lib, err := defaults()
+	if err != nil || lib.Options.DiscordMic {
+		t.Fatal("sharing should require explicit opt in", err)
+	}
+	q, b := testQuad()
+	var studio Studio
+	studio.quad.Store(q)
+	b.DiscordPhase.Store(5)
+	q.syncDiscord(b, false)
+	if b.Discord.Load() != 0 || studio.discordStatus() != 0 {
+		t.Fatal("opt-out leaked state")
+	}
+	q.syncDiscord(b, true)
+	if b.Discord.Load() != 1 || studio.discordStatus() != 5 {
+		t.Fatal("ready phase missing")
+	}
+	q.micState.Store(quadWarming)
+	q.syncDiscord(b, true)
+	if b.Discord.Load() != 0 || studio.discordStatus() != 0 {
+		t.Fatal("USB recovery retained grant")
+	}
+	q.micState.Store(0)
+	q.syncDiscord(b, true)
+	q.stopping.Store(true)
+	q.syncDiscord(b, true)
+	if b.Discord.Load() != 0 || studio.discordStatus() != 0 {
+		t.Fatal("stopping retained grant")
+	}
+	for _, code := range []uint32{11, 12, 13, 14} {
+		msg := "Ошибка звука · " + quadProblem(code).Error()
+		if catalog()[msg] == "" {
+			t.Fatalf("missing English: %s", msg)
+		}
 	}
 }

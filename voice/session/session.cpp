@@ -67,7 +67,7 @@ struct Bridge{
   return !box->stop.load()&&WaitForSingleObject(parent.h,0)==WAIT_TIMEOUT&&GetTickCount64()-last<15000;
  }
 };
-unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq,unsigned view,unsigned probe){
+unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq,unsigned view,unsigned probe,voice::DiscordTracker* route=nullptr){
  using S=voice::Status;
  auto& b=*bridge.box;
  auto valid=[&]{return bridge.alive()&&seq==b.sequence.load()&&seq!=b.cancel.load()&&probe==b.probe.load();};
@@ -84,32 +84,67 @@ unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq
   return guardedTransfer(b,device,link,seq,clip,owner,valid,focused,true);
  }
  if(!namedProcess(view,L"dota2.exe"))return unsigned(S::NoFocus);
- return guardedTransfer(b,device,link,seq,clip,view,valid,foregroundPid,true);
+ return guardedTransfer(b,device,link,seq,clip,view,valid,foregroundPid,true,route);
 }
 void run(Bridge& br,const Device& d){
+ using Phase=voice::DiscordPhase;
  auto& b=*br.box;
  unsigned last=0;b.state.store(Active);
+ voice::DiscordTracker tracker;
+ // Keep this handle across both observations and playback. Reopening a new
+ // mapping with the same name and L1 would invalidate the Dota-only baseline.
+ std::unique_ptr<StreamLink> pinned;
+ auto forget=[&](Phase why){
+  pinned.reset();tracker.reset(why);b.discordPhase.store(unsigned(why));
+ };
+ ULONGLONG nextPoll=0;
  while(br.alive()){
   const auto seq=b.sequence.load();
-  if(seq==last){Sleep(10);continue;}
+  const bool enabled=b.discord.load()==1;
+  if(!enabled&&tracker.status()!=Phase::Off)forget(Phase::Off);
+  if(seq==last){
+   if(enabled&&GetTickCount64()>=nextPoll){
+    try{
+     if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
+     if(auto* l=pinned->current()){
+      if(l->ring.epoch.load()||l->ring.acknowledged.load())forget(Phase::Blocked);
+      else{
+       SessionWatch watch(d);voice::Recorders owners;
+       auto sample=watch.read(*l,&owners);
+       tracker.observe(GetTickCount64(),sample,owners);
+       b.discordPhase.store(unsigned(tracker.status()));
+       if(!tracker.pinned())pinned.reset();
+      }
+     }else forget(Phase::Waiting);
+    }catch(...){forget(Phase::Blocked);}
+    nextPoll=GetTickCount64()+(pinned?100:250);
+   }
+   Sleep(10);continue;
+  }
   unsigned result=9;
   b.blocks.store(0);
+  const auto probe=b.probe.load();
   try{
-   StreamLink slot(endpoint(d));
    const auto until=GetTickCount64()+1400;
-   const auto pid=foregroundPid();const auto probe=b.probe.load();
+   const auto pid=foregroundPid();
+   if(probe)forget(enabled?Phase::Waiting:Phase::Off);
    if(probe?(probe!=seq||!br.localOwner(pid)):!namedProcess(pid,L"dota2.exe"))result=1;
    else while(br.alive()&&b.cancel.load()!=seq){
     if(foregroundPid()!=pid){result=1;break;}
-    if(auto link=slot.current()){
-     result=send(br,d,*link,seq,pid,probe);
-     link->ring.epoch.store(0);
+    if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
+    if(auto* link=pinned->current()){
+     result=send(br,d,*link,seq,pid,probe,enabled&&!probe?&tracker:nullptr);
      break;
     }
+    forget(enabled?Phase::Waiting:Phase::Off);
     if(GetTickCount64()>=until){result=7;break;}
     Sleep(15);
    }
   }catch(...){result=10;}
+  if(!enabled||probe||result==10||result==8||!tracker.pinned())
+   forget(!enabled?Phase::Off:result==10||result==8?Phase::Blocked:tracker.status());
+  else b.discordPhase.store(unsigned(tracker.status()));
+  nextPoll=0;
   SecureZeroMemory(b.data,sizeof(b.data));
   last=seq;b.result.store(result);b.ack.store(seq);
  }
