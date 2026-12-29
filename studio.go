@@ -320,6 +320,9 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		out("Запускаем Dota 2", launchDota())
 		return
+	case "/restart-command":
+		out(s.restartCommand(), nil)
+		return
 	case "/devices":
 		out(audio.List())
 		return

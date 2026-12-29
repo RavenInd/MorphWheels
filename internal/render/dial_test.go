@@ -109,3 +109,26 @@ func TestReusedFrameMatchesFreshPixels(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentLabels(t *testing.T) {
+	const label = "Одновременная проверка"
+	done := make(chan bool, 6)
+	for i := 0; i < cap(done); i++ {
+		go func() {
+			m := image.NewRGBA(image.Rect(0, 0, 190, 40))
+			for n := 0; n < 30; n++ {
+				text(m, 95, 24, 180, -16, label, ink)
+				if len(wrap(label, 100, 4, -16)) == 0 || len(sectorRows(576, 5, 1, label, true)) == 0 {
+					done <- false
+					return
+				}
+			}
+			done <- true
+		}()
+	}
+	for i := 0; i < cap(done); i++ {
+		if !<-done {
+			t.Error("missing label")
+		}
+	}
+}

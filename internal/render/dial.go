@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"math"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"example.com/gachiduo/internal/wheel"
@@ -29,6 +30,10 @@ var ink = color.RGBA{26, 24, 29, 255}
 var accents = []color.RGBA{{}, {255, 153, 163, 255}, {255, 136, 183, 255}, {245, 123, 212, 255}}
 var regular, _ = opentype.Parse(goregular.TTF)
 var bold, _ = opentype.Parse(gobold.TTF)
+
+// Cached OpenType faces reuse a mutable glyph mask. Hold facesMu over
+// measurement and drawing, including the use of masks returned by Glyph.
+var facesMu sync.Mutex
 var faces = map[int]font.Face{}
 
 func face(size int) font.Face {
@@ -80,6 +85,8 @@ func fit(s string, f font.Face, width int) string {
 	return strings.TrimSpace(s[:end]) + "…"
 }
 func text(m *image.RGBA, x, y, w, size int, s string, c color.RGBA) {
+	facesMu.Lock()
+	defer facesMu.Unlock()
 	f := face(size)
 	s = fit(s, f, w)
 	d := font.Drawer{Dst: m, Src: image.NewUniform(c), Face: f, Dot: fixed.P(x-font.MeasureString(f, s).Round()/2, y)}
@@ -97,6 +104,8 @@ func (d *Dial) channel() string {
 }
 func rgb(v int) color.RGBA { return color.RGBA{byte(v >> 16), byte(v >> 8), byte(v), 255} }
 func wrap(s string, w, lines, size int) []string {
+	facesMu.Lock()
+	defer facesMu.Unlock()
 	f := face(size)
 	s = strings.TrimSpace(s)
 	if utf8.RuneCountInString(s) > 240 {
@@ -348,6 +357,8 @@ func balance(rows []row) {
 }
 
 func sectorRows(diameter, n, i int, s string, sound bool) []row {
+	facesMu.Lock()
+	defer facesMu.Unlock()
 	s = strings.Join(strings.Fields(s), " ")
 	radius := .348 * float64(diameter)
 	y0 := -int(math.Round(radius * math.Cos(float64(i)*2*math.Pi/float64(n))))

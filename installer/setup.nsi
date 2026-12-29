@@ -18,8 +18,8 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   D5   •   Windows x64"
-VIProductVersion "${VER}.5"
+BrandingText "MorphWheels  ${VER}   •   D10   •   Windows x64"
+VIProductVersion "${VER}.10"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"

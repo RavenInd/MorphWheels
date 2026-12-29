@@ -68,6 +68,17 @@ struct SessionWatch {
 bool namedProcess(unsigned p,const wchar_t*){return p==11;}
 unsigned foregroundPid(){return 11;}
 void Sleep(unsigned n){this_thread::sleep_for(chrono::milliseconds(n));}
+// Existing D5 routes with no restart notifications. The live observer
+// and its timer path are exercised separately by restart_flow.py.
+struct RestartWatch {
+ void clear(){}
+ bool pending()const{return false;}
+ bool safe()const{return false;}
+ P phase(P p)const{return p;}
+ bool advance(bool&){return true;}
+ void wait(){Sleep(10);}
+ bool observe(SessionWatch&,trial::Link&,voice::DiscordTracker&,const voice::State&,const voice::Recorders&,bool){return true;}
+};
 auto GetTickCount64(){return (ULONGLONG)chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now().time_since_epoch()).count();}
 void SecureZeroMemory(void* buf,size_t len){memset(buf,0,len);}
 '''+t+s+r'''
@@ -75,7 +86,9 @@ template<class Predicate> void waitFor(Predicate predicate){auto end=GetTickCoun
 void phase(P p){waitFor([&]{return b.discordPhase.load()==unsigned(p);});}
 void clip(unsigned seq,unsigned expected){
  b.bytes=19200;memset(b.data,1,b.bytes);b.sequence=seq;
- waitFor([&]{return b.ack==seq;});assert(b.result==expected);
+ waitFor([&]{return b.ack==seq;});
+ if(b.result!=expected)fprintf(stderr,"clip %u received %u expected %u\n",seq,b.result.load(),expected);
+ assert(b.result==expected);
  if(!expected)assert(b.started==seq&&b.blocks>0);
  else assert(b.started!=seq);
 }

@@ -5,6 +5,7 @@
 #include "box.hpp"
 using namespace setup;
 #include "watch.hpp"
+#include "restart_windows.hpp"
 #include "transfer.hpp"
 #include "replacement.hpp"
 namespace mw {
@@ -67,10 +68,10 @@ struct Bridge{
   return !box->stop.load()&&WaitForSingleObject(parent.h,0)==WAIT_TIMEOUT&&GetTickCount64()-last<15000;
  }
 };
-unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq,unsigned view,unsigned probe,voice::DiscordTracker* route=nullptr){
+unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq,unsigned view,unsigned probe,voice::DiscordTracker* route=nullptr,const RestartWatch* restarted=nullptr){
  using S=voice::Status;
  auto& b=*bridge.box;
- auto valid=[&]{return bridge.alive()&&seq==b.sequence.load()&&seq!=b.cancel.load()&&probe==b.probe.load();};
+ auto valid=[&]{return (!restarted||restarted->safe())&&bridge.alive()&&seq==b.sequence.load()&&seq!=b.cancel.load()&&probe==b.probe.load();};
  const unsigned bytes=b.bytes.load();
  if(!validSize(bytes)||!valid())return 9;
  vector<ma::s16> clip(bytes/2);
@@ -94,8 +95,9 @@ void run(Bridge& br,const Device& d){
  // Keep this handle across both observations and playback. Reopening a new
  // mapping with the same name and L1 would invalidate the observation.
  std::unique_ptr<StreamLink> pinned;
+ RestartWatch restart;
  auto forget=[&](Phase why){
-  pinned.reset();tracker.reset(why);b.discordPhase.store(unsigned(why));
+  restart.clear();pinned.reset();tracker.reset(why);b.discordPhase.store(unsigned(why));
  };
  // Enumerate only sessions on the configured capture device. Do not open
  // a capture stream or read microphone samples to learn the join order.
@@ -110,7 +112,7 @@ void run(Bridge& br,const Device& d){
    const auto sample=watch.sessions(&owners);
    l=pinned->current(&absent);
    if(absent){
-    tracker.withoutEffect(GetTickCount64(),sample,owners);
+    restart.clear();tracker.withoutEffect(GetTickCount64(),sample,owners);
     b.discordPhase.store(unsigned(tracker.status()));
     pinned.reset();return;
    }
@@ -118,8 +120,11 @@ void run(Bridge& br,const Device& d){
    // The section appeared during enumeration. Take a fresh paired snapshot.
   }
   auto sample=watch.read(*l,&owners,tracker.previousChat());
-  tracker.observe(GetTickCount64(),sample,owners,l->ring.epoch.load()||l->ring.acknowledged.load());
-  b.discordPhase.store(unsigned(tracker.status()));
+  if(restart.pending())return; // an event arrived during the session enumeration
+  bool busy=l->ring.epoch.load()||l->ring.acknowledged.load();
+  tracker.observe(GetTickCount64(),sample,owners,busy);
+  if(!restart.observe(watch,*l,tracker,sample,owners,busy)){forget(Phase::Blocked);return;}
+  b.discordPhase.store(unsigned(restart.phase(tracker.status())));
   if(!tracker.pinned())pinned.reset();
  };
  ULONGLONG nextPoll=0;
@@ -128,11 +133,13 @@ void run(Bridge& br,const Device& d){
   const bool enabled=b.discord.load()==1;
   if(!enabled&&tracker.status()!=Phase::Off)forget(Phase::Off);
   if(seq==last){
-   if(enabled&&GetTickCount64()>=nextPoll){
+   bool urgent=false;
+   if(enabled&&!restart.advance(urgent)&&tracker.status()==Phase::RestartReady)forget(Phase::Blocked);
+   if(enabled&&(urgent||GetTickCount64()>=nextPoll)){
     try{poll();}catch(...){forget(Phase::Blocked);}
     nextPoll=GetTickCount64()+tracker.pollMs();
    }
-   Sleep(10);continue;
+   restart.wait();continue;
   }
   unsigned result=9;
   b.blocks.store(0);
@@ -147,7 +154,11 @@ void run(Bridge& br,const Device& d){
     if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
     bool absent=false;
     if(auto* link=pinned->current(&absent)){
-     result=send(br,d,*link,seq,pid,probe,enabled&&!probe?&tracker:nullptr);
+     const bool shortRoute=tracker.status()==Phase::RestartReady;
+     if(shortRoute&&!restart.safe())result=8;
+     else if(restart.phase(tracker.status())!=tracker.status())result=12;
+     else result=send(br,d,*link,seq,pid,probe,enabled&&!probe?&tracker:nullptr,shortRoute?&restart:nullptr);
+     if(shortRoute&&(tracker.status()!=Phase::RestartReady||!restart.safe()))result=8;
      break;
     }
     if(!enabled||probe||!absent||tracker.pinned())forget(enabled?Phase::Waiting:Phase::Off);
@@ -157,7 +168,7 @@ void run(Bridge& br,const Device& d){
   }catch(...){result=10;}
   if(!enabled||probe||result==10||result==8||!tracker.pinned())
    forget(!enabled?Phase::Off:result==10||result==8?Phase::Blocked:tracker.status());
-  else b.discordPhase.store(unsigned(tracker.status()));
+  else b.discordPhase.store(unsigned(restart.phase(tracker.status())));
   nextPoll=0;
   SecureZeroMemory(b.data,sizeof(b.data));
   last=seq;b.result.store(result);b.ack.store(seq);
@@ -267,7 +278,11 @@ Device installedInput(Bridge& br){
  return d;
 }
 void playback(Bridge& br){
- Apartment apartment;
+ // WASAPI notifications must be dispatched while the helper is polling.
+ struct PlaybackApartment{
+  PlaybackApartment(){check(CoInitializeEx(nullptr,COINIT_MULTITHREADED),L"COM");}
+  ~PlaybackApartment(){CoUninitialize();}
+ } apartment;
  const auto d=installedInput(br);
  run(br,d);
  br.box->state.store(Closed);

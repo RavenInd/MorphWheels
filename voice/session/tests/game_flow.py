@@ -34,6 +34,7 @@ ULONGLONG GetTickCount64(){
  return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now().time_since_epoch()).count();
 }
 void Sleep(unsigned ms){this_thread::sleep_for(chrono::milliseconds(ms));}
+struct RestartWatch {bool safe()const{return false;}};
 struct SessionWatch{
  SessionWatch(const Device&){}
  bool discordConflict()const{return (scenario>=PairOK&&scenario<Local)||scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord;}

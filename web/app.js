@@ -756,7 +756,7 @@ function paintQuad(s){
   'Микрофон Dota готов. Можно подключаться к Discord.',
   'Проверяем совместную работу Dota и Discord…',
   'Готово · сначала Dota, затем Discord',
-  'Ждём смены сеанса. Чтобы ускорить проверку, переподключись к голосовому каналу Discord.',
+  'Ждём смены сеанса. Проверяем, можно ли переподключить вход Dota.',
   'Проверь микрофон, другие приложения записи и доступность эффекта.',
   'Для совместного режима нужен поток эффекта на 48 кГц.',
   'Проверяем сеанс Discord…',
@@ -764,8 +764,13 @@ function paintQuad(s){
   'Готово · сначала Discord, затем Dota',
   'Повторно проверяем маршрут Dota и Discord…',
   'Передача приостановлена. Проверь Mute и дождись повторной проверки.',
-  'Готово · маршрут Dota и Discord восстановлен'
+  'Готово · маршрут Dota и Discord восстановлен',
+  'Ждём два переподключения микрофона Dota.',
+  'Первое переподключение замечено. Через 5 секунд верни исходный вход Dota.',
+  'Оба переподключения замечены. Проверяем поток…',
+  'Готово · микрофон Dota переподключён'
  ]
+ $('#restartGuide').hidden=!(active&&s.DiscordPhase===15)
  discord.hidden=!active
  discord.textContent=active?(phases[s.DiscordPhase]||phases[1]):''
  $('#micMessage').textContent=!s.QuadRunning&&s.QuadMessage?s.QuadMessage:''
@@ -860,6 +865,13 @@ function wireQuad(o){
  for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
+ hit('copyRestart',async()=>{
+  const command=await api('restart-command')
+  if(!command||$('#restartGuide').hidden)throw Error('Проверь вход Dota и устройства по умолчанию в Windows. Команда недоступна.')
+  try{await navigator.clipboard.writeText(command)}
+  catch{throw Error('Нет доступа к буферу обмена. Выбери тот же микрофон в меню Dota.')}
+  toast('Команда скопирована. Выполни её в консоли Dota.')
+ })
  hit('usbCheck',()=>{if(changed)throw Error('Сначала сохрани изменения звука');usbDialog()})
  hit('checkMic',async()=>{
   const result=$('#micCheckResult'),button=$('#checkMic')
@@ -896,6 +908,10 @@ function audioPage(list,msg){
  <div class="actions">${btn('quadAction','','Подключить микрофон','primary')}${btn('usbCheck','audio','Проверить USB')}<small id="quadKey"></small></div>
  <small id="quadNote"></small>
  <small id="discordPhase" role="status"></small>
+ <div id="restartGuide" hidden>
+ <p class="soft">Если в Dota выбран вход «По умолчанию», выполни команду в консоли игры. Через 5 секунд верни «По умолчанию» в настройках звука Dota, даже если статус не изменился.</p>
+ ${btn('copyRestart','','Скопировать команду для Dota')}
+ </div>
  <div class="listenOptions">
  ${check('hearClips','Воспроизводить фразы в наушниках',!o.MuteHeadphones)}
  ${devices('Headphones','Куда выводить фразы',false,'По умолчанию в Windows')}
@@ -1049,7 +1065,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D5 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D10 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>

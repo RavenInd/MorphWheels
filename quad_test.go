@@ -191,7 +191,7 @@ func TestDiscordGuardBeforePTT(t *testing.T) {
 	s.quad.Store(q)
 	a.ptt = func(string) (func() error, error) { t.Fatal("unverified PTT"); return nil, nil }
 	a.play = func(context.Context, audio.Route, []byte) error { t.Fatal("unexpected playback"); return nil }
-	for _, phase := range []uint32{discordAmbiguous, discordPair, discordRecheck, discordPaused} {
+	for _, phase := range []uint32{discordAmbiguous, discordPair, discordRecheck, discordPaused, discordRestartWatch, discordRestartReturn, discordRestartVerify} {
 		b.DiscordPhase.Store(phase)
 		q.syncDiscord(b)
 		q.syncDiscord(b)
@@ -209,8 +209,14 @@ func TestDiscordGuardBeforePTT(t *testing.T) {
 	if q.discordHold() != nil || b.Seq.Load() != 0 || s.playing.Load() {
 		t.Fatal("delayed replay")
 	}
+	b.DiscordPhase.Store(discordRestartReady)
+	q.syncDiscord(b)
+	q.syncDiscord(b)
+	if q.discordHold() != nil || b.Seq.Load() != 0 || s.playing.Load() {
+		t.Fatal("restart replay")
+	}
 	counters := s.routeCounters()
-	if counters["ambiguous"] != 1 || counters["skippedBeforePTT"] != 4 || counters["recovered"] != 1 {
+	if counters["ambiguous"] != 1 || counters["skippedBeforePTT"] != 7 || counters["recovered"] != 2 {
 		t.Fatal(counters)
 	}
 }

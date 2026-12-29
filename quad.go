@@ -63,7 +63,7 @@ func (q *quadRun) syncDiscord(b *quadBox) {
 		switch phase {
 		case discordAmbiguous:
 			q.discordAmbiguities.Add(1)
-		case discordRecovered:
+		case discordRecovered, discordRestartReady:
 			q.discordRestored.Add(1)
 		}
 	}
@@ -72,18 +72,22 @@ func (q *quadRun) syncDiscord(b *quadBox) {
 // Subset of voice::DiscordPhase. These hints only veto a selection.
 // The helper independently validates every real transfer.
 const (
-	discordPair      uint32 = 4
-	discordAmbiguous uint32 = 6
-	discordRecheck   uint32 = 12
-	discordPaused    uint32 = 13
-	discordRecovered uint32 = 14
+	discordPair          uint32 = 4
+	discordAmbiguous     uint32 = 6
+	discordRecheck       uint32 = 12
+	discordPaused        uint32 = 13
+	discordRecovered     uint32 = 14
+	discordRestartWatch  uint32 = 15
+	discordRestartReturn uint32 = 16
+	discordRestartVerify uint32 = 17
+	discordRestartReady  uint32 = 18
 )
 
 func (q *quadRun) discordHold() error {
 	switch q.discordPhase.Load() {
-	case discordPair, discordRecheck:
+	case discordPair, discordRecheck, discordRestartVerify:
 		return quadProblem(13)
-	case discordAmbiguous:
+	case discordAmbiguous, discordRestartWatch, discordRestartReturn:
 		return quadProblem(12)
 	case discordPaused:
 		return quadProblem(15)
@@ -276,7 +280,7 @@ func quadProblem(code uint32) error {
 	case 11:
 		return routeFail("MW11", "Discord использует микрофон. Для отдельной проверки закрой голосовой чат", false)
 	case 12:
-		return routeFail("MW12", "Ждём смены сеанса. Чтобы ускорить проверку, переподключись к голосовому каналу Discord", false)
+		return routeFail("MW12", "Ждём смены сеанса. Проверить микрофон можно в разделе «Дополнительно → Звук»", false)
 	case 13:
 		return routeFail("MW13", "Проверяем маршрут. Выбери фразу заново после проверки", false)
 	case 15:

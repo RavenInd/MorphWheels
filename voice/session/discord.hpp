@@ -7,7 +7,7 @@ namespace voice {
 // The UI sees only this phase. PIDs and opaque WASAPI IDs never leave the helper.
 enum class DiscordPhase:unsigned {
  Off,Waiting,Solo,Join,Pair,Ready,Ambiguous,Blocked,Rate,ChatSolo,ChatFirst,ReadyChatFirst,
- Recheck,Paused,Recovered
+ Recheck,Paused,Recovered,RestartWatch,RestartReturn,RestartVerify,RestartReady
 };
 struct Recorder {
  unsigned pid=0;
@@ -29,6 +29,7 @@ struct Recorders {
 // section with the same name, generation and endpoints. Pinning alone
 // never authorizes playback. Only ready() can do that.
 class DiscordTracker {
+ friend class RestartProof;
  using Phase=DiscordPhase;
  using Tick=std::uint64_t;
  Recorders clients;
@@ -55,9 +56,12 @@ class DiscordTracker {
  }
 public:
  Phase status()const{return phase;}
+ bool canWatchRestart()const{
+  return phase==Phase::Ambiguous&&pinned()&&clients.valid(2)&&stable(last);
+ }
  bool pinned()const{return generation!=0;}
  bool ready(unsigned pid)const{
-  return (phase==Phase::Ready||phase==Phase::ReadyChatFirst||phase==Phase::Recovered)
+  return (phase==Phase::Ready||phase==Phase::ReadyChatFirst||phase==Phase::Recovered||phase==Phase::RestartReady)
          &&pid&&clients.game.pid==pid;
  }
  const Recorder* previousChat()const{
@@ -67,7 +71,8 @@ public:
  unsigned pollMs()const{
   switch(phase){
    case Phase::Solo:case Phase::ChatSolo:return 45;
-   case Phase::Ambiguous:return 100;
+   case Phase::Ambiguous:return 60;
+   case Phase::RestartReady:return 35;
    case Phase::ChatFirst:return 125;
    default:return pinned()?100:250;
   }
@@ -103,6 +108,12 @@ public:
  }
  void observe(Tick now,const State& s,const Recorders& seen,bool busy=false){
   if(!s.active){reset();return;}
+  // Never carry a short-restart grant to another stream or across a pause.
+  if(phase==Phase::RestartReady&&
+     (s.active!=2||s.muted||busy||now-last>175||s.locks!=generation||s.blocks<blocks||
+      !(clients.game==seen.game)||!(clients.chat==seen.chat))){
+   reset(Phase::Blocked);return;
+  }
   if(!seen.valid(s.active)||s.fail||s.instances!=1||!s.locks||s.signature!=ma::magic){
    reset(Phase::Blocked);return;
   }
@@ -131,6 +142,7 @@ public:
    reset();chatFirst=fromChat;clients=seen;generation=s.locks;
    blocks=s.blocks;motion=now;begin(!fromChat?Phase::Solo:early?Phase::Recheck:Phase::Pair,now);
   }
+  if(phase==Phase::RestartReady&&now-motion>220){reset(Phase::Blocked);return;}
   if(blocks!=s.blocks)motion=now;
   if(now-motion>460){reset(Phase::Blocked);return;}
   if(phase==Phase::Ambiguous){

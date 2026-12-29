@@ -28,6 +28,15 @@ const micOwner = "{B13D2B68-3421-477A-B66E-6E5D2D2902F9}"
 
 func init() {
 	startQuad = launchQuad
+	restartDefaults = func(id string) bool {
+		for _, role := range []wasapi.Role{wasapi.Console, wasapi.Multimedia, wasapi.Communications} {
+			d, e := wasapi.DefaultDevice(wasapi.Capture, role)
+			if e != nil || !strings.EqualFold(d.ID, id) {
+				return false
+			}
+		}
+		return true
+	}
 	checkEffect = checkInstalledEffect
 	configuredMic = func() string { _, name, _, _ := installedMic(); return name }
 }

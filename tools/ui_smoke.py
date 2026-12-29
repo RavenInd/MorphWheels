@@ -94,9 +94,10 @@ def check(page,url):
         expect(page.locator('#autoMic')).to_be_checked()
         expect(page.locator('#hearClips')).to_be_checked()
         expect(page.locator('#discordMic')).to_have_count(0)
-        for phase, en, ru in [(10,'Discord connected','Подключён Discord'),(11,'Discord first','сначала Discord'),(5,'Dota first','сначала Dota'),(6,'Waiting for a session','Ждём смены'),(12,'Rechecking','Повторно'),(13,'paused','приостановлена'),(14,'restored','восстановлен')]:
+        for phase, en, ru in [(10,'Discord connected','Подключён Discord'),(11,'Discord first','сначала Discord'),(5,'Dota first','сначала Dota'),(6,'Waiting for a session','Ждём смены'),(12,'Rechecking','Повторно'),(13,'paused','приостановлена'),(14,'restored','восстановлен'),(15,'two Dota','два переподключения'),(16,'First restart','Первое переподключение'),(17,'Both restarts','Оба переподключения'),(18,'reconnected','переподключён')]:
             page.evaluate('phase=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase})',phase)
             expect(page.locator('#discordPhase')).to_contain_text(ru if lang=='ru' else en)
+            assert page.locator('#copyRestart').is_visible()==(phase==15)
         if lang=='ru':
             expect(page.locator('#activeInput')).to_have_text('Microphone USB')
             page.locator('#Headphones').select_option(output)
