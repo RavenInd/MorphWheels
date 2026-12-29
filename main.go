@@ -498,6 +498,10 @@ func run() error {
 }
 func main() {
 	runtime.LockOSThread()
+	if policyWorker != nil && len(os.Args) == 2 && os.Args[1] == policyArg {
+		policyWorker()
+		return
+	}
 	if nativeClient() {
 		if e := runPanel(); e != nil {
 			fatalNotice(e.Error())

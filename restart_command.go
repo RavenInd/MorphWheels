@@ -38,7 +38,7 @@ func restartText(target audio.Endpoint, list []audio.Endpoint) string {
 }
 func (s *Studio) restartCommand() string {
 	q := s.quad.Load()
-	if q == nil || s.webOnly || restartDefaults == nil || s.discordStatus() != discordRestartWatch {
+	if s.policyBusy.Load() || q == nil || s.webOnly || restartDefaults == nil || s.discordStatus() != discordRestartWatch {
 		return ""
 	}
 	d := q.input.Load()

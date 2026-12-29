@@ -26,6 +26,7 @@ type quadBox struct {
 	PCM                                                                               [960000]byte
 }
 type quadRun struct {
+	resetWatch         atomic.Bool
 	input              atomic.Pointer[audio.Endpoint]
 	phase              atomic.Uint32
 	discordPhase       atomic.Uint32
@@ -52,6 +53,14 @@ func (s *Studio) quadStatus() uint32 {
 
 // The heartbeat owns the box lifetime. The UI only reads this cached phase.
 func (q *quadRun) syncDiscord(b *quadBox) {
+	if q.resetWatch.Load() {
+		b.Discord.Store(0)
+		q.discordPhase.Store(discordAmbiguous)
+		if b.DiscordPhase.Load() == 0 {
+			q.resetWatch.Store(false)
+		}
+		return
+	}
 	if !q.active() {
 		b.Discord.Store(0)
 		q.discordPhase.Store(0)

@@ -95,9 +95,32 @@ def check(page,url):
         expect(page.locator('#hearClips')).to_be_checked()
         expect(page.locator('#discordMic')).to_have_count(0)
         for phase, en, ru in [(10,'Discord connected','Подключён Discord'),(11,'Discord first','сначала Discord'),(5,'Dota first','сначала Dota'),(6,'Waiting for a session','Ждём смены'),(12,'Rechecking','Повторно'),(13,'paused','приостановлена'),(14,'restored','восстановлен'),(15,'two Dota','два переподключения'),(16,'First restart','Первое переподключение'),(17,'Both restarts','Оба переподключения'),(18,'reconnected','переподключён')]:
-            page.evaluate('phase=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase})',phase)
-            expect(page.locator('#discordPhase')).to_contain_text(ru if lang=='ru' else en)
-            assert page.locator('#copyRestart').is_visible()==(phase==15)
+            value, button = page.evaluate('''phase=>{
+                paintQuad({...statusInfo,Quad:2,DiscordPhase:phase})
+                return [$('#discordPhase').textContent,!!$('#copyRestart').offsetWidth]
+            }''',phase)
+            assert (ru if lang=='ru' else en) in value, value
+            assert button==(phase==15)
+        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD11=t}})}''')
+        click('copyD11')
+        expect(page.locator('#toast')).to_contain_text('D11')
+        assert 'MorphWheels D11' in page.evaluate('window.copiedD11')
+        assert 'Microphone USB' not in page.evaluate('window.copiedD11')
+        page.evaluate("delete navigator.clipboard")
+        states=page.evaluate('''()=>{
+            const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})
+            paint('running',16)
+            const running=$('#autoCycle').textContent, hidden=$('#discordPhase').hidden
+            paint('no_restart',15)
+            const failed=$('#autoCycle').textContent, visible=$('#copyRestart').hidden&&!!$('#explicitGuide').offsetWidth
+            paint('restore_pending',15)
+            const blocked=$('#restartGuide').hidden
+            paintQuad(statusInfo)
+            return {running,failed,hidden,visible,blocked}
+        }''')
+        assert states['hidden'] and states['visible'] and states['blocked'],states
+        assert ('Автоматически' if lang=='ru' else 'automatically') in states['running'],states
+        assert ('конкретный микрофон' if lang=='ru' else 'specific microphone') in states['failed'],states
         if lang=='ru':
             expect(page.locator('#activeInput')).to_have_text('Microphone USB')
             page.locator('#Headphones').select_option(output)

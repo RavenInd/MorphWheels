@@ -182,6 +182,13 @@ func (a *app) perform(k wheel.Key, n int) {
 	// A selection during recovery must not consume the cooldown, queue
 	// a clip for later, open PTT or fall through to a legacy audio route.
 	q := a.st.quad.Load()
+	if k == wheel.Sound && a.st.policyBusy.Load() {
+		if q != nil {
+			q.discordSkips.Add(1)
+		}
+		report("Ошибка звука · " + quadProblem(13).Error())
+		return
+	}
 	if k == wheel.Sound && q != nil {
 		if hint := q.micHint(); hint != "" {
 			report(hint + ". Повтори фразу после подключения")

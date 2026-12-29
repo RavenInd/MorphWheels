@@ -770,8 +770,30 @@ function paintQuad(s){
   'Оба переподключения замечены. Проверяем поток…',
   'Готово · микрофон Dota переподключён'
  ]
- $('#restartGuide').hidden=!(active&&s.DiscordPhase===15)
- discord.hidden=!active
+ const auto=s.AutoCycle||{}, cycling=auto.step==='running', explicit=auto.savedDotaInput==='explicit'
+ const note=$('#autoCycle')
+ const outcomes={
+  running:'Автоматически переподключаем микрофон Dota. Подожди до 15 секунд.',
+  ready:'Два перезапуска подтверждены. Вход в микшере возвращён.',
+  no_restart:'Вход в микшере возвращён. Перезапуск Dota не подтверждён.',
+  one_restart:'Вход в микшере возвращён. Подтверждён только один перезапуск.',
+  not_ready:'Вход в микшере возвращён. После двух перезапусков маршрут не подтверждён.',
+  custom_input:'В микшере Windows у Dota свой вход. Настройка сохранена.',
+  defaults_differ:'Входы по умолчанию не подтверждены. Автопереподключение пропущено.',
+  different_input:'В настройках Dota сохранён другой вход. Автопереподключение пропущено.',
+  user_changed:'Выбор в микшере изменился. Новый вход сохранён.',
+  restore_pending:'Возврат входа не подтверждён. Проверь микшер Windows для Dota и запусти D11 с игрой повторно.',
+  recovered:'Прежнее назначение в микшере Windows отменено.',
+  cancelled:'Автопереподключение отменено.'
+ }
+ $('#copyD11').disabled=cycling
+ note.hidden=!auto.step||auto.step==='clean'||(!active&&auto.step!=='restore_pending')
+ note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
+ $('#restartGuide').hidden=!(active&&s.DiscordPhase===15&&!cycling&&auto.step!=='restore_pending')
+ $('#copyRestart').hidden=explicit||['defaults_differ','different_input','custom_input'].includes(auto.step)
+ $('#defaultGuide').hidden=$('#copyRestart').hidden
+ $('#explicitGuide').hidden=!$('#copyRestart').hidden
+ discord.hidden=!active||cycling
  discord.textContent=active?(phases[s.DiscordPhase]||phases[1]):''
  $('#micMessage').textContent=!s.QuadRunning&&s.QuadMessage?s.QuadMessage:''
  $('#quadNote').textContent='Чтобы выбрать другой вход, закрой игру и MorphWheels. В меню «Пуск» открой «Настройка микрофона MorphWheels».'
@@ -865,9 +887,20 @@ function wireQuad(o){
  for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
+ hit('copyD11',async()=>{
+  const state=await api('status'), result=state.AutoCycle
+  const report=['MorphWheels D11 · Windows x64 · 0.22.0',
+   'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
+   'D11 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
+  if(result)report.push('Set '+result.writes+' · Restore '+Number(result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'),
+   'D10 '+Number(result.first)+' / '+Number(result.second)+' · Ready '+Number(result.ready))
+  try{await navigator.clipboard.writeText(report.join('\n'))}
+  catch{throw Error('Скопировать не удалось. Открой «Помощь → Диагностика».')}
+  toast('Отчёт D11 скопирован')
+ })
  hit('copyRestart',async()=>{
   const command=await api('restart-command')
-  if(!command||$('#restartGuide').hidden)throw Error('Проверь вход Dota и устройства по умолчанию в Windows. Команда недоступна.')
+  if(!command||$('#restartGuide').hidden||$('#copyRestart').hidden)throw Error('Проверь вход Dota и устройства по умолчанию в Windows. Команда недоступна.')
   try{await navigator.clipboard.writeText(command)}
   catch{throw Error('Нет доступа к буферу обмена. Выбери тот же микрофон в меню Dota.')}
   toast('Команда скопирована. Выполни её в консоли Dota.')
@@ -908,8 +941,11 @@ function audioPage(list,msg){
  <div class="actions">${btn('quadAction','','Подключить микрофон','primary')}${btn('usbCheck','audio','Проверить USB')}<small id="quadKey"></small></div>
  <small id="quadNote"></small>
  <small id="discordPhase" role="status"></small>
+ <small id="autoCycle" role="status" hidden></small>
+ <div class="actions">${btn('copyD11','','Скопировать отчёт D11')}</div>
  <div id="restartGuide" hidden>
- <p class="soft">Если в Dota выбран вход «По умолчанию», выполни команду в консоли игры. Через 5 секунд верни «По умолчанию» в настройках звука Dota, даже если статус не изменился.</p>
+ <p id="explicitGuide" class="soft" hidden>Если вход по умолчанию совпадает с этим микрофоном, выбери его в Dota на 5 секунд и верни исходный микрофон.</p>
+ <p id="defaultGuide" class="soft">Если в Dota выбран вход «По умолчанию», выполни команду в консоли игры. Через 5 секунд верни «По умолчанию» в настройках звука Dota, даже если статус не изменился.</p>
  ${btn('copyRestart','','Скопировать команду для Dota')}
  </div>
  <div class="listenOptions">
@@ -1065,7 +1101,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D10 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D11 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>

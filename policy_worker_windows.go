@@ -1,0 +1,267 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"example.com/gachiduo/internal/dotakeys"
+	"golang.org/x/sys/windows"
+)
+
+const policyFile = "d11-input-pending.txt"
+
+type policyRequest struct {
+	PID     uint32
+	Input   string
+	Recover bool
+}
+
+func init() {
+	policyWorker = func() {
+		dec := json.NewDecoder(io.LimitReader(os.Stdin, 1024))
+		var req policyRequest
+		if dec.Decode(&req) != nil {
+			return
+		}
+		// A closed pipe, including termination of the client, runs the rollback.
+		cancel := make(chan struct{})
+		go func() { var ignored any; _ = dec.Decode(&ignored); close(cancel) }()
+		report := req.work(cancel)
+		_ = json.NewEncoder(os.Stdout).Encode(report)
+	}
+}
+
+func (req policyRequest) work(cancel <-chan struct{}) policyReport {
+	failure := policyReport{Step: "game_unavailable"}
+	dir, e := os.UserConfigDir()
+	if e != nil || !filepath.IsAbs(dir) || req.PID == 0 {
+		return failure
+	}
+	if pid, known := dotaProcess(); !known || pid != req.PID {
+		return failure
+	}
+	h, e := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, req.PID)
+	if e != nil {
+		return failure
+	}
+	defer windows.CloseHandle(h)
+	var buf [32768]uint16
+	size := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &size) != nil {
+		return failure
+	}
+	cfg, e := dotaConfigDir(dotakeys.SteamRoots())
+	if e != nil {
+		return failure
+	}
+	game := filepath.Dir(filepath.Dir(filepath.Dir(cfg)))
+	expected := filepath.Join(game, "bin", "win64", "dota2.exe")
+	if !strings.EqualFold(windows.UTF16ToString(buf[:size]), expected) {
+		return failure
+	}
+	win := winPolicy{pid: req.PID, process: h}
+	cycle := policyCycle{record: filepath.Join(dir, "GachiDuo", policyFile)}
+	cycle.allow = func() bool {
+		select {
+		case <-cancel:
+			return false
+		default:
+		}
+		return win.alive() && restartDefaults(req.Input)
+	}
+	cycle.hold = func(d time.Duration) {
+		select {
+		case <-cancel:
+		case <-time.After(d):
+		}
+	}
+	if !req.Recover {
+		id, name, installed, err := installedMic()
+		cycle.report.Saved = "unknown"
+		if dir, _, e := dotakeys.LocalConfig(); e == nil {
+			v, err := findVoice(dir)
+			cycle.report.Saved = savedDotaInput(v, err, id, name)
+		}
+		if cycle.report.Saved == "different" {
+			cycle.report.Step = "different_input"
+			return cycle.report
+		}
+		if err != nil || !installed || !strings.EqualFold(req.Input, id) || !cycle.allow() {
+			cycle.report.Step = "defaults_differ"
+			return cycle.report
+		}
+		// Independent check: the process must be capturing from this exact input.
+		live := captureSessions(context.Background())
+		if len(live) != 1 || !strings.EqualFold(live[0], id) {
+			cycle.report.Step = "input_unverified"
+			return cycle.report
+		}
+	}
+	code := win.run(func(api appPolicy) {
+		cycle.api = api
+		if req.Recover {
+			cycle.recover()
+		} else {
+			cycle.apply(req.Input)
+		}
+	})
+	if code != 0 {
+		cycle.report.Step = "unsupported"
+		cycle.report.HRESULT = code
+		return cycle.report
+	}
+	return cycle.report
+}
+
+func (s *Studio) cycleIdle(q *quadRun) bool {
+	if !s.game.Load() || s.leaving() || s.ctx.Err() != nil || s.paused.Load() || s.playing.Load() || s.configuring.Load() ||
+		q == nil || s.quad.Load() != q || !q.active() {
+		return false
+	}
+	lib := s.current.Load()
+	keys := s.bindings.Load()
+	if lib == nil || keys == nil || !micAutoEnabled(lib.lib.Options) {
+		return false
+	}
+	k := s.effective(lib.lib.Options)
+	for _, key := range []string{k.TeamPTT, k.PartyPTT} {
+		if vk := baseVK(key); vk != 0 && pressed(vk) {
+			return false
+		}
+	}
+	return true
+}
+
+// The control process is separate from the audio callback, heartbeat and UI.
+// Only the independently validated D10 phase can grant a route.
+func (s *Studio) runCycle(q *quadRun, req policyRequest) policyReport {
+	failed := policyReport{Step: "worker_failed"}
+	exe, e := os.Executable()
+	if e != nil {
+		return failed
+	}
+	cmd := exec.Command(exe, policyArg)
+	pipe, e := cmd.StdinPipe()
+	if e != nil {
+		return failed
+	}
+	defer pipe.Close()
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if cmd.Start() != nil {
+		return failed
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	if (!req.Recover && (!s.cycleIdle(q) || s.discordStatus() != discordRestartWatch)) || json.NewEncoder(pipe).Encode(req) != nil {
+		pipe.Close()
+		<-done
+		return policyReport{Step: "cancelled"}
+	}
+	var seen policyReport
+	tick := time.NewTicker(70 * time.Millisecond)
+	defer tick.Stop()
+	var closed bool
+	start := time.Now()
+	for {
+		select {
+		case err := <-done:
+			var r policyReport
+			if err != nil || json.Unmarshal(out.Bytes(), &r) != nil || r.Step == "" {
+				return failed
+			}
+			r.First, r.Second, r.Ready = seen.First, seen.Second, seen.Ready
+			return r
+		case <-tick.C:
+			phase := s.discordStatus()
+			seen.observe(phase)
+			if !closed && !req.Recover && (!s.cycleIdle(q) || (phase != discordRestartWatch && phase != discordRestartReturn) || time.Since(start) > 9*time.Second) {
+				pipe.Close()
+				closed = true
+			}
+			if time.Since(start) > 14*time.Second {
+				// Leave the worker free to complete any outstanding restore call.
+				return policyReport{Step: "restore_pending"}
+			}
+		}
+	}
+}
+
+func (s *Studio) watchPolicy() {
+	if s.webOnly || s.keyPath != "" || s.gate == nil || s.gate.problem != "" {
+		return
+	}
+	tick := time.NewTicker(150 * time.Millisecond)
+	defer tick.Stop()
+	pending := filepath.Join(filepath.Dir(s.file), policyFile)
+	_, err := os.Lstat(pending)
+	recoverOnly := !os.IsNotExist(err)
+	var since time.Time
+	var last *quadRun
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if !s.game.Load() {
+			since = time.Time{}
+			continue
+		}
+		q := s.quad.Load()
+		if !recoverOnly {
+			if s.discordStatus() != discordRestartWatch || !s.cycleIdle(q) || q.input.Load() == nil {
+				since = time.Time{}
+				continue
+			}
+			if since.IsZero() || last != q {
+				since = time.Now()
+				last = q
+				continue
+			}
+			if time.Since(since) < 450*time.Millisecond {
+				continue
+			}
+		}
+		pid, known := dotaProcess()
+		if !known || pid == 0 {
+			continue
+		}
+		req := policyRequest{PID: pid, Recover: recoverOnly}
+		if !recoverOnly {
+			req.Input = q.input.Load().ID
+		}
+		s.policyBusy.Store(true)
+		s.policy.Store(&policyReport{Step: "running"})
+		r := s.runCycle(q, req)
+		if r.Step == "applied" && r.Restored {
+			// Allow both the second event and the entire D10 stability check.
+			deadline := time.Now().Add(6200 * time.Millisecond)
+			for s.ctx.Err() == nil && time.Now().Before(deadline) && s.quad.Load() == q {
+				r.observe(s.discordStatus())
+				if r.Ready {
+					break
+				}
+				time.Sleep(70 * time.Millisecond)
+			}
+			r.finish()
+		}
+		if _, err := os.Lstat(pending); !os.IsNotExist(err) {
+			r.Step = "restore_pending"
+		}
+		if q != nil && s.quad.Load() == q && s.discordStatus() == discordRestartReturn && !r.Ready && r.Writes > 0 {
+			// Do not combine one automatic edge with a later manual attempt.
+			q.resetWatch.Store(true)
+		}
+		s.policy.Store(&r)
+		s.policyBusy.Store(false)
+		return // one attempt per client, no reconnect loop
+	}
+}
