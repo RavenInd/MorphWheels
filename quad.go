@@ -48,8 +48,8 @@ func (s *Studio) quadStatus() uint32 {
 }
 
 // The heartbeat owns the box lifetime. The UI only reads this cached phase.
-func (q *quadRun) syncDiscord(b *quadBox, enabled bool) {
-	if !enabled || !q.active() {
+func (q *quadRun) syncDiscord(b *quadBox) {
+	if !q.active() {
 		b.Discord.Store(0)
 		q.discordPhase.Store(0)
 		return
@@ -234,9 +234,9 @@ const discordConflict = "Discord использует выбранный мик�
 func quadProblem(code uint32) error {
 	switch code {
 	case 11:
-		return routeFail("MW11", "Discord использует микрофон. Включи совместный режим в разделе «Звук» или выбери другой вход в Discord", false)
+		return routeFail("MW11", "Discord использует микрофон. Для отдельной проверки закрой голосовой чат", false)
 	case 12:
-		return routeFail("MW12", "Выйди из канала Discord. Дождись фиксации потока Dota в разделе «Звук» и подключись снова", false)
+		return routeFail("MW12", "Не удалось определить маршрут. Перезайди в лобби или переподключись к каналу Discord", false)
 	case 13:
 		return routeFail("MW13", "Проверяем сеансы Dota и Discord. Повтори выбор фразы через пару секунд", false)
 	case 14:

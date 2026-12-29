@@ -749,9 +749,22 @@ function paintQuad(s){
   state===7?'Ждём минимум 5 секунд и проверяем формат входа. Когда появится «Подключён», выбери фразу заново.':
   'Автоподключение использует установленный эффект без запроса прав администратора.'
  const discord=$('#discordPhase')
- const phases=['Ждём подключения микрофона','Ждём микрофон Dota. Выйди из голосового канала Discord.','Проверяем поток Dota…','Поток Dota зафиксирован. Подключись к каналу Discord.','Проверяем оба сеанса…','Готово. Выбери фразу в колесе Dota.','Выйди из канала Discord и дождись фиксации потока Dota.','Передача с Discord недоступна. Проверь, что микрофон включён и нет других сеансов или второго эффекта.','Для совместного режима нужен поток эффекта на 48 кГц.']
- discord.hidden=!lib.Options.DiscordMic
- discord.textContent=lib.Options.DiscordMic?(phases[active?s.DiscordPhase:0]||phases[0]):''
+ const phases=[
+  '',
+  'Автоматическая проверка Discord включена',
+  'Проверяем микрофон Dota…',
+  'Микрофон Dota готов. Можно подключаться к Discord.',
+  'Проверяем совместную работу Dota и Discord…',
+  'Готово · сначала Dota, затем Discord',
+  'Не удалось определить маршрут. Перезайди в лобби или переподключись к каналу Discord.',
+  'Проверь микрофон, другие приложения записи и доступность эффекта.',
+  'Для совместного режима нужен поток эффекта на 48 кГц.',
+  'Проверяем сеанс Discord…',
+  'Подключён Discord. Ждём микрофон Dota.',
+  'Готово · сначала Discord, затем Dota'
+ ]
+ discord.hidden=!active
+ discord.textContent=active?(phases[s.DiscordPhase]||phases[1]):''
  $('#micMessage').textContent=!s.QuadRunning&&s.QuadMessage?s.QuadMessage:''
  $('#quadNote').textContent='Чтобы выбрать другой вход, закрой игру и MorphWheels. В меню «Пуск» открой «Настройка микрофона MorphWheels».'
 }
@@ -839,10 +852,9 @@ function wireQuad(o){
  const sync=()=>{
   o.ManualSession=!$('#autoMic').checked
   o.MuteHeadphones=!$('#hearClips').checked
-  o.DiscordMic=$('#discordMic').checked
   $('#Headphones').disabled=o.MuteHeadphones
  }
- for(const id of ['autoMic','hearClips','discordMic'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
+ for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
  hit('usbCheck',()=>{if(changed)throw Error('Сначала сохрани изменения звука');usbDialog()})
@@ -880,11 +892,7 @@ function audioPage(list,msg){
  <p id="quadInfo" class="soft"></p><small id="micMessage" role="status"></small>
  <div class="actions">${btn('quadAction','','Подключить микрофон','primary')}${btn('usbCheck','audio','Проверить USB')}<small id="quadKey"></small></div>
  <small id="quadNote"></small>
- <div class="listenOptions">
- ${check('discordMic','Один микрофон для Dota и Discord · эксперимент',!!o.DiscordMic)}
- <small>Сначала открой микрофон только в Dota. После проверки подключись к каналу Discord. Проверь в закрытом лобби, что фразы слышны только в игре.</small>
- <b id="discordPhase" role="status"></b>
- </div>
+ <small id="discordPhase" role="status"></small>
  <div class="listenOptions">
  ${check('hearClips','Воспроизводить фразы в наушниках',!o.MuteHeadphones)}
  ${devices('Headphones','Куда выводить фразы',false,'По умолчанию в Windows')}
@@ -1038,7 +1046,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D3 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D4 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>

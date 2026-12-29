@@ -154,32 +154,26 @@ func TestQuadGuard(t *testing.T) {
 	}
 }
 
-func TestDiscordMicOptIn(t *testing.T) {
-	lib, err := defaults()
-	if err != nil || lib.Options.DiscordMic {
-		t.Fatal("sharing should require explicit opt in", err)
-	}
+func TestDiscordMicAutomatic(t *testing.T) {
 	q, b := testQuad()
 	var studio Studio
 	studio.quad.Store(q)
-	b.DiscordPhase.Store(5)
-	q.syncDiscord(b, false)
-	if b.Discord.Load() != 0 || studio.discordStatus() != 0 {
-		t.Fatal("opt-out leaked state")
-	}
-	q.syncDiscord(b, true)
-	if b.Discord.Load() != 1 || studio.discordStatus() != 5 {
-		t.Fatal("ready phase missing")
+	for _, phase := range []uint32{1, 9, 10, 4, 11, 3, 5, 6} {
+		b.DiscordPhase.Store(phase)
+		q.syncDiscord(b)
+		if b.Discord.Load() != 1 || studio.discordStatus() != phase {
+			t.Fatalf("automatic route missing at phase %d", phase)
+		}
 	}
 	q.micState.Store(quadWarming)
-	q.syncDiscord(b, true)
+	q.syncDiscord(b)
 	if b.Discord.Load() != 0 || studio.discordStatus() != 0 {
 		t.Fatal("USB recovery retained grant")
 	}
 	q.micState.Store(0)
-	q.syncDiscord(b, true)
+	q.syncDiscord(b)
 	q.stopping.Store(true)
-	q.syncDiscord(b, true)
+	q.syncDiscord(b)
 	if b.Discord.Load() != 0 || studio.discordStatus() != 0 {
 		t.Fatal("stopping retained grant")
 	}

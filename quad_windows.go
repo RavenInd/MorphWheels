@@ -353,7 +353,7 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 				started = true
 			}
 			q.phase.Store(state)
-			q.syncDiscord(box, s.current.Load().lib.Options.DiscordMic)
+			q.syncDiscord(box)
 			if status := q.status(); status != lastStatus {
 				lastStatus = status
 				if status == quadReady {

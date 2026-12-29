@@ -47,7 +47,7 @@ struct SessionWatch{
   check(input->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,
           reinterpret_cast<void**>(volume.GetAddressOf())),L"Состояние Mute");
  }
- voice::State read(trial::Link& link,voice::Recorders* clients=nullptr){
+ voice::State sessions(voice::Recorders* clients){
   if(clients)*clients={};
   voice::State state{};
   owners[0]=owners[1]=0;
@@ -77,6 +77,10 @@ struct SessionWatch{
     else clients->unknown=true;
    }else if(state.active>1)break;
   }
+  return state;
+ }
+ voice::State read(trial::Link& link,voice::Recorders* clients=nullptr){
+  auto state=sessions(clients);
   state.locks=link.locks.load();state.instances=link.instances.load();state.fail=link.fail.load();
   state.signature=link.ring.signature.load();state.rate=link.ring.rate.load();state.blocks=link.blocks.load();
   return state;

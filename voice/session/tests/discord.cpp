@@ -14,13 +14,23 @@ struct Fixture {
    t+=step;s.blocks+=10;route.observe(t,s,clients);
   }
  }
+ void chatOnly(unsigned n=17){
+  State input{1,32,true};
+  for(unsigned i=0;i<n;i++){
+   t+=125;route.withoutEffect(t,input,{{},{32,L"discord"},false});
+  }
+ }
+ void fromChat(){
+  chatOnly();assert(route.status()==P::ChatFirst&&!route.pinned());
+  join();s.locks=1;s.blocks=0;
+ }
  void join(){s.active=2;clients.chat={32,L"discord"};}
  void solo(){sample(20);assert(route.status()==P::Join);}
  void pair(){solo();join();sample(20);assert(route.ready(12));}
  Status check(){return route.check(t+10,s,clients,12,12,7,true);}
 };
 int main(){
- Fixture a;a.join();a.sample(40);assert(a.route.status()==P::Leave&&!a.route.pinned());
+ Fixture a;a.join();a.sample(40);assert(a.route.status()==P::Ambiguous&&!a.route.pinned());
  Fixture b;b.sample(18);b.join();b.sample(25);assert(!b.route.pinned());
  Fixture c;c.solo();c.join();c.sample(18);assert(!c.route.ready(12));
  c.sample(2);assert(c.route.ready(12)&&!c.route.ready(11)&&c.check()==Status::Ready);
@@ -56,5 +66,40 @@ int main(){
  Fixture stalled;stalled.pair();
  for(int i=0;i<6;i++){stalled.t+=100;stalled.route.observe(stalled.t,stalled.s,stalled.clients);}
  assert(!stalled.route.pinned());
- puts("PASS Discord: solo-first, two dwell windows, strict fallback, 19 invalidations and stalled callbacks");
+ Fixture reverse;reverse.fromChat();reverse.sample(18);
+ assert(reverse.route.status()==P::Pair&&!reverse.route.ready(12));
+ reverse.sample(2);assert(reverse.route.status()==P::ReadyChatFirst);
+ assert(reverse.route.check(reverse.t+10,reverse.s,reverse.clients,12,12,1,true)==Status::Ready);
+ reverse.clients.chat.id=L"replacement";reverse.sample(24);assert(!reverse.route.ready(12));
+ Fixture startup;startup.fromChat();
+ startup.route.withoutEffect(startup.t+120,State{2},startup.clients);
+ startup.t+=120;startup.sample(20);assert(startup.route.ready(12));
+ startup.s.active=1;startup.clients.chat={};startup.sample();
+ assert(startup.route.status()==P::Solo);
+ startup.sample(20);startup.join();startup.sample(20);assert(startup.route.status()==P::Ready);
+ for(unsigned fault=0;fault<18;++fault){
+  Fixture y;y.fromChat();
+  switch(fault){
+   case 0:y.t+=800;break;
+   case 1:y.clients.chat.pid++;break;
+   case 2:y.clients.chat.id=L"replacement";break;
+   case 3:y.clients.game.pid=32;break;
+   case 4:y.clients.unknown=true;break;
+   case 5:y.s.locks=3;break;
+   case 6:y.s.blocks=250;break;
+   case 7:y.s.instances=2;break;
+   case 8:y.s.active++;break;
+   case 9:y.s.muted=true;break;
+   case 10:y.route.reset(P::Blocked);break;
+   case 11:y.route.reset();y.chatOnly(13);break;
+   case 12:y.route.withoutEffect(y.t+30,State{2},y.clients);y.clients.game.id=L"reopened";break;
+   case 13:y.route.withoutEffect(y.t+400,State{2},y.clients);y.t+=620;break;
+   case 14:y.route.withoutEffect(y.t+50,State{1,32,true,true},{{},y.clients.chat,false});break;
+   case 15:y.route.withoutEffect(y.t+50,State{1,32,true},{{},y.clients.chat,true});break;
+   case 16:y.route.observe(y.t+20,State{1,32,true,false,1,1,0,ma::magic,48000,3},{{},y.clients.chat,false});break;
+   case 17:y.route.withoutEffect(y.t+50,State{1,32,true,false,1},{{},y.clients.chat,false});break;
+  }
+  y.sample(25);assert(!y.route.ready(12));
+ }
+ puts("PASS Discord: both orders, late attach denied, 19 live invalidations and 18 Discord-first refusals");
 }

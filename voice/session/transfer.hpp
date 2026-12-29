@@ -20,9 +20,13 @@ struct StreamLink {
   if(section.h){CloseHandle(section.h);section.h=nullptr;}
  }
  ~StreamLink(){reset();}
- trial::Link* current(){
+ trial::Link* current(bool* absent=nullptr){
+  if(absent)*absent=false;
   if(!section.h)section.h=OpenFileMappingW(FILE_MAP_READ|FILE_MAP_WRITE,FALSE,name.c_str());
-  if(!section.h)return nullptr;
+  if(!section.h){
+   if(absent)*absent=GetLastError()==ERROR_FILE_NOT_FOUND;
+   return nullptr;
+  }
   if(!link)link=static_cast<trial::Link*>(MapViewOfFile(section.h,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(trial::Link)));
   // Do not pin a retired mapping while Windows recreates the capture graph.
   if(!link || link->version.load()!=trial::abi || link->endpoint!=expected || !link->instances.load()){
@@ -56,7 +60,7 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
    if(!route)return 11u;
    switch(route->status()){
     case voice::DiscordPhase::Pair:return 13u;
-    case voice::DiscordPhase::Leave:return 12u;
+    case voice::DiscordPhase::Ambiguous:return 12u;
     default:return 14u;
    }
   }

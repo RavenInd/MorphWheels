@@ -20,7 +20,7 @@ using ULONGLONG=unsigned long long;
 sig::PCM phrase(144000,1800);
 atomic_bool cancel{false};
 unsigned pid=12;
-enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,PairOK,PairEarly,PairNoSolo,PairThird,PairReopen,PairRevoke,PairLeave,PairSecondFx,PairDelay,PairMuted,PairGap,PairBusy,PairWrongFocus,PairShort,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
+enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,PairOK,PairEarly,PairNoSolo,PairThird,PairReopen,PairRevoke,PairLeave,PairSecondFx,PairDelay,PairMuted,PairGap,PairBusy,PairWrongFocus,PairShort,ChatFirst,ChatChanged,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
 int scenario;
 bool namedProcess(unsigned id,const wchar_t* name){
  return (scenario<Local&&id==pid&&scenario!=NoGame&&wstring(name)==L"dota2.exe")||(scenario==Steam&&id==87&&wstring(name)==L"steam.exe");
@@ -50,7 +50,7 @@ struct SessionWatch{
      if(scenario==PairWrongFocus)lost=true;
      if(scenario==PairGap)this_thread::sleep_for(chrono::milliseconds(185));
      if(scenario==PairThird)st.active=3;
-     if(scenario==PairReopen)recorders->chat.id=L"reopened";
+     if(scenario==PairReopen||scenario==ChatChanged)recorders->chat.id=L"reopened";
      if(scenario==PairLeave){st.active=1;recorders->chat={};}
      if(scenario==PairSecondFx)st.instances=2;
      if(scenario==PairMuted)st.muted=true;
@@ -91,6 +91,12 @@ int main(){
    voice::State sample{1,pid,true,false,1,1,0,ma::magic,48000,0};
    voice::Recorders owners{{pid,L"g"},{},false};
    for(int i=0;i<=40;++i){
+    if(scenario==ChatFirst||scenario==ChatChanged){
+     if(i<20){
+      route.withoutEffect(stamp-4000+100*i,voice::State{1,87,true},{{},{87,L"d"},false});
+      continue;
+     }
+    }
     if(i>=(scenario==PairNoSolo?0:scenario==PairEarly?38:20)){sample.active=2;owners.chat={87,L"d"};}
     sample.blocks+=10;
     route.observe(stamp-4000+100*i,sample,owners);
@@ -131,8 +137,8 @@ int main(){
   if(scenario==LocalShared||scenario==Shared)assert(rc==3);
   if(scenario==WrongOwner)assert(rc==4);
   live=false;mixer.join();
-  if(scenario==OK||scenario==Delayed||scenario==PairOK||scenario==PairDelay||scenario==Local)assert(count==144000&&accepted&&b.started.load()==1);
-  else if((scenario>=SecondRecorder&&scenario<=LostFocus)||(scenario>=PairThird&&scenario<=PairSecondFx)||scenario==PairMuted||scenario==PairGap||scenario==PairWrongFocus)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
+  if(scenario==OK||scenario==Delayed||scenario==PairOK||scenario==PairDelay||scenario==ChatFirst||scenario==Local)assert(count==144000&&accepted&&b.started.load()==1);
+  else if((scenario>=SecondRecorder&&scenario<=LostFocus)||(scenario>=PairThird&&scenario<=PairSecondFx)||scenario==PairMuted||scenario==PairGap||scenario==PairWrongFocus||scenario==ChatChanged)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
   else assert(!accepted&&count==0);
   if(scenario==Silent||scenario==Muted||scenario==WrongOwner||scenario==Inactive||scenario==NoGame||scenario==OtherWindow||scenario==Shared)assert(!b.started.load());
   assert(l.ring.epoch.load()==(scenario==PairBusy?1u:0u));

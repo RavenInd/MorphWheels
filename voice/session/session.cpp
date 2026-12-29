@@ -92,10 +92,36 @@ void run(Bridge& br,const Device& d){
  unsigned last=0;b.state.store(Active);
  voice::DiscordTracker tracker;
  // Keep this handle across both observations and playback. Reopening a new
- // mapping with the same name and L1 would invalidate the Dota-only baseline.
+ // mapping with the same name and L1 would invalidate the observation.
  std::unique_ptr<StreamLink> pinned;
  auto forget=[&](Phase why){
   pinned.reset();tracker.reset(why);b.discordPhase.store(unsigned(why));
+ };
+ // Enumerate only sessions on the configured capture device. Do not open
+ // a capture stream or read microphone samples to learn the join order.
+ auto poll=[&]{
+  if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
+  bool absent=false;
+  auto* l=pinned->current(&absent);
+  if(!l&&!absent){forget(Phase::Blocked);return;}
+  SessionWatch watch(d);
+  voice::Recorders owners;
+  if(absent){
+   const auto sample=watch.sessions(&owners);
+   l=pinned->current(&absent);
+   if(absent){
+    tracker.withoutEffect(GetTickCount64(),sample,owners);
+    b.discordPhase.store(unsigned(tracker.status()));
+    pinned.reset();return;
+   }
+   if(!l){forget(Phase::Blocked);return;}
+   // The section appeared during enumeration. Take a fresh paired snapshot.
+  }
+  if(l->ring.epoch.load()||l->ring.acknowledged.load()){forget(Phase::Blocked);return;}
+  auto sample=watch.read(*l,&owners);
+  tracker.observe(GetTickCount64(),sample,owners);
+  b.discordPhase.store(unsigned(tracker.status()));
+  if(!tracker.pinned())pinned.reset();
  };
  ULONGLONG nextPoll=0;
  while(br.alive()){
@@ -104,20 +130,9 @@ void run(Bridge& br,const Device& d){
   if(!enabled&&tracker.status()!=Phase::Off)forget(Phase::Off);
   if(seq==last){
    if(enabled&&GetTickCount64()>=nextPoll){
-    try{
-     if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
-     if(auto* l=pinned->current()){
-      if(l->ring.epoch.load()||l->ring.acknowledged.load())forget(Phase::Blocked);
-      else{
-       SessionWatch watch(d);voice::Recorders owners;
-       auto sample=watch.read(*l,&owners);
-       tracker.observe(GetTickCount64(),sample,owners);
-       b.discordPhase.store(unsigned(tracker.status()));
-       if(!tracker.pinned())pinned.reset();
-      }
-     }else forget(Phase::Waiting);
-    }catch(...){forget(Phase::Blocked);}
-    nextPoll=GetTickCount64()+(pinned?100:250);
+    try{poll();}catch(...){forget(Phase::Blocked);}
+    nextPoll=GetTickCount64()+(tracker.pinned()?100:
+      tracker.status()==Phase::ChatSolo||tracker.status()==Phase::ChatFirst?125:350);
    }
    Sleep(10);continue;
   }
@@ -132,11 +147,12 @@ void run(Bridge& br,const Device& d){
    else while(br.alive()&&b.cancel.load()!=seq){
     if(foregroundPid()!=pid){result=1;break;}
     if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
-    if(auto* link=pinned->current()){
+    bool absent=false;
+    if(auto* link=pinned->current(&absent)){
      result=send(br,d,*link,seq,pid,probe,enabled&&!probe?&tracker:nullptr);
      break;
     }
-    forget(enabled?Phase::Waiting:Phase::Off);
+    if(!enabled||probe||!absent||tracker.pinned())forget(enabled?Phase::Waiting:Phase::Off);
     if(GetTickCount64()>=until){result=7;break;}
     Sleep(15);
    }
