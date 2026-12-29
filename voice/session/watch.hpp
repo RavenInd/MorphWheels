@@ -19,15 +19,19 @@ inline bool discordName(const wstring& name){
  return !_wcsicmp(name.c_str(),L"Discord.exe")||!_wcsicmp(name.c_str(),L"DiscordPTB.exe")||
         !_wcsicmp(name.c_str(),L"DiscordCanary.exe");
 }
+inline wstring sessionIdentity(IAudioSessionControl2* session){
+ LPWSTR id=nullptr;
+ auto hr=session->GetSessionInstanceIdentifier(&id);
+ std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> freeId(id,CoTaskMemFree);
+ return hr==S_OK&&id?wstring(id):wstring{};
+}
 inline void identify(voice::Recorders& owners,IAudioSessionControl2* session,DWORD pid){
  const auto name=processName(pid);
  auto* owner=!_wcsicmp(name.c_str(),L"dota2.exe")?&owners.game:discordName(name)?&owners.chat:nullptr;
  if(!owner||owner->pid){owners.unknown=true;return;}
- LPWSTR id=nullptr;
- const auto hr=session->GetSessionInstanceIdentifier(&id);
- std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> freeId(id,CoTaskMemFree);
- if(hr!=S_OK||!id||!*id){owners.unknown=true;return;}
- owner->pid=pid;owner->id=id;
+ owner->id=sessionIdentity(session);
+ if(owner->id.empty()){owners.unknown=true;return;}
+ owner->pid=pid;
 }
 struct SessionWatch{
  // These two IDs explain an ordinary refusal. Paired playback uses the
@@ -47,7 +51,7 @@ struct SessionWatch{
   check(input->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,
           reinterpret_cast<void**>(volume.GetAddressOf())),L"Состояние Mute");
  }
- voice::State sessions(voice::Recorders* clients){
+ voice::State sessions(voice::Recorders* clients,const voice::Recorder* prior=nullptr){
   if(clients)*clients={};
   voice::State state{};
   owners[0]=owners[1]=0;
@@ -66,7 +70,20 @@ struct SessionWatch{
    ComPtr<IAudioSessionControl> s;ComPtr<IAudioSessionControl2> s2;
    check(all->GetSession(i,&s),L"Проверка сеанса");
    AudioSessionState current;check(s->GetState(&current),L"Состояние сеанса");
-   if(current!=AudioSessionStateActive)continue;
+   if(current!=AudioSessionStateActive){
+    // Missing from an enumeration does not establish that an old session
+    // ended. Require the exact inactive instance, including its owner.
+    if(prior&&clients&&current==AudioSessionStateInactive&&SUCCEEDED(s.As(&s2))){
+     DWORD pid=0;
+     if(s2->GetProcessId(&pid)==S_OK&&pid==prior->pid&&sessionIdentity(s2.Get())==prior->id){
+      AudioSessionState again;
+      if(s->GetState(&again)==S_OK&&again==AudioSessionStateInactive)
+       clients->previousChatInactive=true;
+      else clients->unknown=true;
+     }
+    }
+    continue;
+   }
    if(++state.active>2){if(clients)clients->unknown=true;break;}
    DWORD pid=0;
    state.singleProcess=SUCCEEDED(s.As(&s2))&&s2->GetProcessId(&pid)==S_OK&&pid!=0;
@@ -79,8 +96,8 @@ struct SessionWatch{
   }
   return state;
  }
- voice::State read(trial::Link& link,voice::Recorders* clients=nullptr){
-  auto state=sessions(clients);
+ voice::State read(trial::Link& link,voice::Recorders* clients=nullptr,const voice::Recorder* prior=nullptr){
+  auto state=sessions(clients,prior);
   state.locks=link.locks.load();state.instances=link.instances.load();state.fail=link.fail.load();
   state.signature=link.ring.signature.load();state.rate=link.ring.rate.load();state.blocks=link.blocks.load();
   return state;

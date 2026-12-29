@@ -38,7 +38,7 @@ struct SessionWatch{
  SessionWatch(const Device&){}
  bool discordConflict()const{return (scenario>=PairOK&&scenario<Local)||scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord;}
  int calls=0;
- voice::State read(trial::Link& l,voice::Recorders* recorders = nullptr){
+ voice::State read(trial::Link& l,voice::Recorders* recorders = nullptr,const voice::Recorder* = nullptr){
   sending=++calls>2;
   auto st=voice::State{1,pid,true,false,1,1,0,ma::magic,48000,l.blocks.load()};
   if(scenario>=PairOK&&scenario<Local){

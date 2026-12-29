@@ -117,9 +117,8 @@ void run(Bridge& br,const Device& d){
    if(!l){forget(Phase::Blocked);return;}
    // The section appeared during enumeration. Take a fresh paired snapshot.
   }
-  if(l->ring.epoch.load()||l->ring.acknowledged.load()){forget(Phase::Blocked);return;}
-  auto sample=watch.read(*l,&owners);
-  tracker.observe(GetTickCount64(),sample,owners);
+  auto sample=watch.read(*l,&owners,tracker.previousChat());
+  tracker.observe(GetTickCount64(),sample,owners,l->ring.epoch.load()||l->ring.acknowledged.load());
   b.discordPhase.store(unsigned(tracker.status()));
   if(!tracker.pinned())pinned.reset();
  };
@@ -131,8 +130,7 @@ void run(Bridge& br,const Device& d){
   if(seq==last){
    if(enabled&&GetTickCount64()>=nextPoll){
     try{poll();}catch(...){forget(Phase::Blocked);}
-    nextPoll=GetTickCount64()+(tracker.pinned()?100:
-      tracker.status()==Phase::ChatSolo||tracker.status()==Phase::ChatFirst?125:350);
+    nextPoll=GetTickCount64()+tracker.pollMs();
    }
    Sleep(10);continue;
   }

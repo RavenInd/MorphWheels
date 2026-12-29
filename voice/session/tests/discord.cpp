@@ -30,8 +30,8 @@ struct Fixture {
  Status check(){return route.check(t+10,s,clients,12,12,7,true);}
 };
 int main(){
- Fixture a;a.join();a.sample(40);assert(a.route.status()==P::Ambiguous&&!a.route.pinned());
- Fixture b;b.sample(18);b.join();b.sample(25);assert(!b.route.pinned());
+ Fixture a;a.join();a.sample(40);assert(a.route.status()==P::Ambiguous&&a.route.pinned()&&!a.route.ready(12));
+ Fixture b;b.sample(18);b.join();b.sample(25);assert(!b.route.ready(12));
  Fixture c;c.solo();c.join();c.sample(18);assert(!c.route.ready(12));
  c.sample(2);assert(c.route.ready(12)&&!c.route.ready(11)&&c.check()==Status::Ready);
  assert(c.route.check(c.t+20,c.s,c.clients,12,12,7,false)==Status::Shared);
@@ -64,8 +64,8 @@ int main(){
   assert(x.check()!=Status::Ready&&!x.route.ready(12));
  }
  Fixture stalled;stalled.pair();
- for(int i=0;i<6;i++){stalled.t+=100;stalled.route.observe(stalled.t,stalled.s,stalled.clients);}
- assert(!stalled.route.pinned());
+ for(int i=0;i<5;i++){stalled.t+=100;stalled.route.observe(stalled.t,stalled.s,stalled.clients);}
+ assert(!stalled.route.pinned()&&stalled.route.status()==P::Blocked);stalled.sample(50);assert(!stalled.route.ready(12));
  Fixture reverse;reverse.fromChat();reverse.sample(18);
  assert(reverse.route.status()==P::Pair&&!reverse.route.ready(12));
  reverse.sample(2);assert(reverse.route.status()==P::ReadyChatFirst);
@@ -101,5 +101,52 @@ int main(){
   }
   y.sample(25);assert(!y.route.ready(12));
  }
+ // Late attach is never sufficient by itself, no matter how long we wait.
+ Fixture late;late.join();late.sample(200);assert(!late.route.ready(12));
+ assert(late.route.previousChat()&&late.route.previousChat()->id==L"discord");
+ late.clients.chat.id=L"new";late.sample(100);assert(!late.route.ready(12));
+ late.clients.previousChatInactive=true;late.clients.chat.id=L"third";late.sample();
+ assert(late.route.previousChat()&&late.route.previousChat()->id==L"new");
+ Fixture lost=late;lost.clients.previousChatInactive=false;lost.sample(50);assert(!lost.route.ready(12));
+ late.sample(2);assert(!late.route.previousChat());late.clients.previousChatInactive=false;
+ assert(late.route.status()==P::Recheck);late.sample(33);assert(!late.route.ready(12));
+ late.sample(2);assert(late.route.status()==P::Recovered&&late.check()==Status::Ready);
+ for(int fault=0;fault<9;++fault){
+  Fixture x;x.join();x.sample(fault==0?10:22);
+  x.clients.chat.id=L"new";x.clients.previousChatInactive=true;
+  switch(fault){
+   case 1:x.s.locks++;break;
+   case 2:x.clients.game.pid++;break;
+   case 3:x.clients.game.id=L"changed";break;
+   case 4:x.s.blocks=0;break;
+   case 5:x.s.instances=2;break;
+   case 6:x.t+=700;break;
+   case 7:x.clients.chat.id=L"discord";x.clients.chat.pid++;break;
+   case 8:x.clients.unknown=true;break;
+  }
+  x.sample();x.clients.previousChatInactive=false;x.sample(60);assert(!x.route.ready(12));
+ }
+ for(bool busy:{false,true}){
+  Fixture x;x.pair();x.s.muted=!busy;
+  x.route.observe(x.t+=100,x.s,x.clients,busy);assert(x.route.status()==P::Paused&&!x.route.ready(12));
+  x.s.muted=false;x.sample(35);assert(!x.route.ready(12));x.sample(4);assert(x.route.ready(12));
+  x.s.muted=true;x.sample();x.s.muted=false;x.s.locks++;x.sample(55);assert(!x.route.ready(12));
+ }
+ for(bool reverse:{false,true}){
+  Fixture shortWindow;shortWindow.join();shortWindow.sample(30);
+  shortWindow.s.active=1;shortWindow.clients.chat={};
+  for(int i=0;i<16;i++){
+   shortWindow.t+=50;
+   if(reverse)shortWindow.route.withoutEffect(shortWindow.t,State{1,32,true},{{},{32,L"discord"},false});
+   else {shortWindow.s.blocks+=5;shortWindow.route.observe(shortWindow.t,shortWindow.s,shortWindow.clients);}
+  }
+  if(reverse){shortWindow.s.locks=1;shortWindow.s.blocks=0;}
+  shortWindow.join();shortWindow.sample(1,50);
+  assert(shortWindow.route.status()==P::Recheck);shortWindow.sample(35);assert(!shortWindow.route.ready(12));
+  shortWindow.sample(3);assert(shortWindow.route.ready(12));
+ }
+ Fixture tooBrief;tooBrief.sample(10,50);tooBrief.join();tooBrief.sample(60);
+ assert(!tooBrief.route.ready(12));
+ puts("PASS recovery: inactive handoff, no timeout grant, both fast joins, pause and nine interrupted handoffs");
  puts("PASS Discord: both orders, late attach denied, 19 live invalidations and 18 Discord-first refusals");
 }

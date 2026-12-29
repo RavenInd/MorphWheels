@@ -26,14 +26,17 @@ type quadBox struct {
 	PCM                                                                               [960000]byte
 }
 type quadRun struct {
-	input        atomic.Pointer[audio.Endpoint]
-	phase        atomic.Uint32
-	discordPhase atomic.Uint32
-	micState     atomic.Uint32
-	recovery     atomic.Pointer[micWindow]
-	stopping     atomic.Bool
-	mu           sync.RWMutex // do not release the mapping while a clip still uses it
-	box          *quadBox
+	input              atomic.Pointer[audio.Endpoint]
+	phase              atomic.Uint32
+	discordPhase       atomic.Uint32
+	discordAmbiguities atomic.Uint32
+	discordRestored    atomic.Uint32
+	discordSkips       atomic.Uint32
+	micState           atomic.Uint32
+	recovery           atomic.Pointer[micWindow]
+	stopping           atomic.Bool
+	mu                 sync.RWMutex // do not release the mapping while a clip still uses it
+	box                *quadBox
 }
 
 var configuredMic = func() string { return "" }
@@ -55,7 +58,44 @@ func (q *quadRun) syncDiscord(b *quadBox) {
 		return
 	}
 	b.Discord.Store(1)
-	q.discordPhase.Store(b.DiscordPhase.Load())
+	phase := b.DiscordPhase.Load()
+	if q.discordPhase.Swap(phase) != phase {
+		switch phase {
+		case discordAmbiguous:
+			q.discordAmbiguities.Add(1)
+		case discordRecovered:
+			q.discordRestored.Add(1)
+		}
+	}
+}
+
+// Subset of voice::DiscordPhase. These hints only veto a selection.
+// The helper independently validates every real transfer.
+const (
+	discordPair      uint32 = 4
+	discordAmbiguous uint32 = 6
+	discordRecheck   uint32 = 12
+	discordPaused    uint32 = 13
+	discordRecovered uint32 = 14
+)
+
+func (q *quadRun) discordHold() error {
+	switch q.discordPhase.Load() {
+	case discordPair, discordRecheck:
+		return quadProblem(13)
+	case discordAmbiguous:
+		return quadProblem(12)
+	case discordPaused:
+		return quadProblem(15)
+	}
+	return nil
+}
+
+func (s *Studio) routeCounters() map[string]uint32 {
+	if q := s.quad.Load(); q != nil {
+		return map[string]uint32{"phase": q.discordPhase.Load(), "ambiguous": q.discordAmbiguities.Load(), "recovered": q.discordRestored.Load(), "skippedBeforePTT": q.discordSkips.Load()}
+	}
+	return nil
 }
 
 func (s *Studio) discordStatus() uint32 {
@@ -236,9 +276,11 @@ func quadProblem(code uint32) error {
 	case 11:
 		return routeFail("MW11", "Discord использует микрофон. Для отдельной проверки закрой голосовой чат", false)
 	case 12:
-		return routeFail("MW12", "Не удалось определить маршрут. Перезайди в лобби или переподключись к каналу Discord", false)
+		return routeFail("MW12", "Ждём смены сеанса. Чтобы ускорить проверку, переподключись к голосовому каналу Discord", false)
 	case 13:
-		return routeFail("MW13", "Проверяем сеансы Dota и Discord. Повтори выбор фразы через пару секунд", false)
+		return routeFail("MW13", "Проверяем маршрут. Выбери фразу заново после проверки", false)
+	case 15:
+		return routeFail("MW15", "Передача приостановлена. Проверь Mute и дождись повторной проверки", false)
 	case 14:
 		return routeFail("MW14", "Совместный режим недоступен. Проверь сеансы и частоту входа в разделе «Звук»", false)
 	}

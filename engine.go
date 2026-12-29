@@ -187,6 +187,11 @@ func (a *app) perform(k wheel.Key, n int) {
 			report(hint + ". Повтори фразу после подключения")
 			return
 		}
+		if err := q.discordHold(); err != nil {
+			q.discordSkips.Add(1)
+			report("Ошибка звука · " + err.Error())
+			return
+		}
 	}
 	it := r.Items[n-1]
 	a.lastCommit[channel] = time.Now()

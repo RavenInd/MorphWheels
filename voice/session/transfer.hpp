@@ -52,13 +52,14 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
   }
   if(b.discord.load()!=1)return S::Stale;
   voice::Recorders clients;
-  sample=watch.read(link,&clients);
+  sample=watch.read(link,&clients,route->previousChat());
   return route->check(GetTickCount64(),sample,clients,pid,focused(),lock,paired);
  };
  auto refused=[&](S why){
   if(explain&&(why==S::Shared||why==S::Other)&&watch.discordConflict()){
    if(!route)return 11u;
    switch(route->status()){
+    case voice::DiscordPhase::Recheck:
     case voice::DiscordPhase::Pair:return 13u;
     case voice::DiscordPhase::Ambiguous:return 12u;
     default:return 14u;

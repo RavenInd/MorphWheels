@@ -22,7 +22,7 @@ using namespace std;
 using namespace mw;
 using ULONGLONG=unsigned long long;
 using P=voice::DiscordPhase;
-atomic_bool chat{true},offline{false},done{false},denied{false},game{true};
+atomic_bool swapped{false},muted{false},chat{true},offline{false},done{false},denied{false},game{true};
 trial::Link l{};
 mw::Box b{};
 struct Device{};
@@ -54,13 +54,15 @@ struct SessionWatch {
   if(game)r->game={11,L"game"};
   return {unsigned(game)+unsigned(chat),game?11u:25u,true};
  }
- voice::State read(trial::Link& l,voice::Recorders* r=nullptr){
+ voice::State read(trial::Link& l,voice::Recorders* r=nullptr,const voice::Recorder* prior=nullptr){
+  const bool changed=swapped.load();
   bool two=chat;
   if(r){
    *r={{11,L"game"},{},false};
-   if(two)r->chat={25,L"chat"};
+   if(two)r->chat={25,changed?L"second":L"chat"};
+   r->previousChatInactive=changed&&prior&&prior->id==L"chat"&&prior->pid==25;
   }
-  return {two?2u:1u,11,true,false,1,1,0,ma::magic,48000,l.blocks.load()};
+  return {two?2u:1u,11,true,muted.load(),1,1,0,ma::magic,48000,l.blocks.load()};
  }
 };
 bool namedProcess(unsigned p,const wchar_t*){return p==11;}
@@ -69,7 +71,7 @@ void Sleep(unsigned n){this_thread::sleep_for(chrono::milliseconds(n));}
 auto GetTickCount64(){return (ULONGLONG)chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now().time_since_epoch()).count();}
 void SecureZeroMemory(void* buf,size_t len){memset(buf,0,len);}
 '''+t+s+r'''
-template<class Predicate> void waitFor(Predicate predicate){auto end=GetTickCount64()+4000;while(!predicate()){assert(GetTickCount64()<end);Sleep(5);}}
+template<class Predicate> void waitFor(Predicate predicate){auto end=GetTickCount64()+5500;while(!predicate()){assert(GetTickCount64()<end);Sleep(5);}}
 void phase(P p){waitFor([&]{return b.discordPhase.load()==unsigned(p);});}
 void clip(unsigned seq,unsigned expected){
  b.bytes=19200;memset(b.data,1,b.bytes);b.sequence=seq;
@@ -103,9 +105,15 @@ int main(){
  denied=false;phase(P::ChatSolo);phase(P::ChatFirst);
  l.blocks=0;game=true;l.instances=1;offline=false;
  phase(P::Pair);phase(P::ReadyChatFirst);clip(7,0);clip(8,0);
+ // Losing a route blocks PTT in the client. Force direct sends here to
+ // check that the helper still refuses requests while waiting for proof.
  b.discord=0;phase(P::Off);clip(9,11);
+ b.discord=1;phase(P::Ambiguous);Sleep(2100);clip(10,12);
+ swapped=true;phase(P::Recheck);clip(11,13);phase(P::Recovered);clip(12,0);
+ muted=true;phase(P::Paused);muted=false;phase(P::Recheck);
+ phase(P::Recovered);clip(13,0);
  done=true;helper.join();mixer.join();
- puts("PASS helper loop: both orders, late start, access denied, graph reset, consecutive clips, USB guard");
+ puts("PASS helper loop: both orders, late start, access denied, graph reset, consecutive clips, USB guard, inactive session replacement and unmute");
 }
 '''
 with TemporaryDirectory() as tmp:
@@ -113,4 +121,4 @@ with TemporaryDirectory() as tmp:
     source.write_text(code)
     binary=source.with_suffix('')
     subprocess.run(['g++','-O2','-pthread','-std=c++17','-I.','-Wall','-Wextra','-Werror',str(source),'-o',str(binary)],check=True)
-    subprocess.run([str(binary)],check=True,timeout=35)
+    subprocess.run([str(binary)],check=True,timeout=50)

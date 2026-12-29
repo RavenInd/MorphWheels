@@ -177,10 +177,40 @@ func TestDiscordMicAutomatic(t *testing.T) {
 	if b.Discord.Load() != 0 || studio.discordStatus() != 0 {
 		t.Fatal("stopping retained grant")
 	}
-	for _, code := range []uint32{11, 12, 13, 14} {
+	for _, code := range []uint32{11, 12, 13, 14, 15} {
 		msg := "Ошибка звука · " + quadProblem(code).Error()
 		if catalog()[msg] == "" {
 			t.Fatalf("missing English: %s", msg)
 		}
+	}
+}
+
+func TestDiscordGuardBeforePTT(t *testing.T) {
+	s, a := enabledFixture(t)
+	q, b := testQuad()
+	s.quad.Store(q)
+	a.ptt = func(string) (func() error, error) { t.Fatal("unverified PTT"); return nil, nil }
+	a.play = func(context.Context, audio.Route, []byte) error { t.Fatal("unexpected playback"); return nil }
+	for _, phase := range []uint32{discordAmbiguous, discordPair, discordRecheck, discordPaused} {
+		b.DiscordPhase.Store(phase)
+		q.syncDiscord(b)
+		q.syncDiscord(b)
+		if !a.begin("F11", wheel.Point{}) {
+			t.Fatal("no wheel")
+		}
+		a.finish("F11", wheel.Point{Y: -210}, true)
+		if s.lastClip.Load() != nil || b.Seq.Load() != 0 || !a.lastCommit[1].IsZero() {
+			t.Fatal("selection was committed", phase)
+		}
+	}
+	b.DiscordPhase.Store(discordRecovered)
+	q.syncDiscord(b)
+	q.syncDiscord(b)
+	if q.discordHold() != nil || b.Seq.Load() != 0 || s.playing.Load() {
+		t.Fatal("delayed replay")
+	}
+	counters := s.routeCounters()
+	if counters["ambiguous"] != 1 || counters["skippedBeforePTT"] != 4 || counters["recovered"] != 1 {
+		t.Fatal(counters)
 	}
 }

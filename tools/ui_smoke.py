@@ -94,7 +94,7 @@ def check(page,url):
         expect(page.locator('#autoMic')).to_be_checked()
         expect(page.locator('#hearClips')).to_be_checked()
         expect(page.locator('#discordMic')).to_have_count(0)
-        for phase, en, ru in [(10,'Discord connected','Подключён Discord'),(11,'Discord first','сначала Discord'),(5,'Dota first','сначала Dota'),(6,'Rejoin','Перезайди')]:
+        for phase, en, ru in [(10,'Discord connected','Подключён Discord'),(11,'Discord first','сначала Discord'),(5,'Dota first','сначала Dota'),(6,'Waiting for a session','Ждём смены'),(12,'Rechecking','Повторно'),(13,'paused','приостановлена'),(14,'restored','восстановлен')]:
             page.evaluate('phase=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase})',phase)
             expect(page.locator('#discordPhase')).to_contain_text(ru if lang=='ru' else en)
         if lang=='ru':
