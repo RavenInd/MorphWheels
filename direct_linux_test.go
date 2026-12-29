@@ -4,6 +4,9 @@ import (
 	"context"
 	"example.com/gachiduo/internal/audio"
 	"example.com/gachiduo/internal/wheel"
+	"io"
+	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -56,5 +59,58 @@ func TestMissingTargetNoFallback(t *testing.T) {
 	a.wg.Wait()
 	if v, _ := s.voiceResult.Load().(string); !strings.Contains(v, noStream.Error()) {
 		t.Fatal(v)
+	}
+}
+func TestHyprlandDispatchSyntax(t *testing.T) {
+	if got := keyStateCmd(false, "F7", "down", "0xabc"); got != "sendkeystate ,F7,down,address:0xabc" {
+		t.Fatal(got)
+	}
+	if got := keyStateCmd(true, "F7", "down", "0xabc"); got != `hl.dsp.send_key_state({ mods = "", key = "F7", state = "down", window = "address:0xabc" })` {
+		t.Fatal(got)
+	}
+	if got := shortcutCmd(false, "CTRL", "code:55", "0xabc"); got != "sendshortcut CTRL,code:55,address:0xabc" {
+		t.Fatal(got)
+	}
+	if got := shortcutCmd(true, "CTRL", "code:55", "0xabc"); got != `hl.dsp.send_shortcut({ mods = "CTRL", key = "code:55", window = "address:0xabc" })` {
+		t.Fatal(got)
+	}
+	dir := t.TempDir()
+	ln, err := net.Listen("unix", filepath.Join(dir, ".socket.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	gotCh := make(chan string, 2)
+	go func() {
+		for {
+			c, e := ln.Accept()
+			if e != nil {
+				return
+			}
+			buf := make([]byte, 512)
+			n, _ := c.Read(buf)
+			req := string(buf[:n])
+			gotCh <- req
+			if strings.HasPrefix(req, "/dispatch hl.dsp.") {
+				_, _ = io.WriteString(c, "ok")
+			} else {
+				_, _ = io.WriteString(c, "error: invalid")
+			}
+			c.Close()
+		}
+	}()
+	p := &portal{dir: dir}
+	p.lua = p.dispatch("hl.dsp.no_op()") == nil
+	if !p.lua {
+		t.Fatal("expected Lua mode detection")
+	}
+	if err := p.dispatch(keyStateCmd(p.lua, "F7", "up", "0x123")); err != nil {
+		t.Fatal(err)
+	}
+	if req := <-gotCh; req != "/dispatch hl.dsp.no_op()" {
+		t.Fatal(req)
+	}
+	if req := <-gotCh; req != `/dispatch hl.dsp.send_key_state({ mods = "", key = "F7", state = "up", window = "address:0x123" })` {
+		t.Fatal(req)
 	}
 }

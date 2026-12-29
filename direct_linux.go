@@ -241,6 +241,18 @@ func hyprKey(k string) string {
 	}
 	return ""
 }
+func keyStateCmd(lua bool, key, state, addr string) string {
+	if lua {
+		return fmt.Sprintf("hl.dsp.send_key_state({ mods = \"\", key = %q, state = %q, window = %q })", key, state, "address:"+addr)
+	}
+	return "sendkeystate ," + key + "," + state + ",address:" + addr
+}
+func shortcutCmd(lua bool, mods, key, addr string) string {
+	if lua {
+		return fmt.Sprintf("hl.dsp.send_shortcut({ mods = %q, key = %q, window = %q })", mods, key, "address:"+addr)
+	}
+	return "sendshortcut " + mods + "," + key + ",address:" + addr
+}
 func (p *portal) dispatch(command string) error {
 	conn, e := net.DialTimeout("unix", filepath.Join(p.dir, ".socket.sock"), 150*time.Millisecond)
 	if e != nil {
@@ -253,7 +265,7 @@ func (p *portal) dispatch(command string) error {
 	}
 	var b [128]byte
 	n, e := conn.Read(b[:])
-	if e != nil || strings.TrimSpace(string(b[:n])) != "ok" {
+	if (e != nil && e != io.EOF) || strings.TrimSpace(string(b[:n])) != "ok" {
 		return errors.New("Hyprland не подтвердил действие. Проверь поддержку sendkeystate")
 	}
 	return nil
@@ -264,7 +276,7 @@ func (p *portal) pressVoice(target, key string, allowed func() bool) (func(), er
 	if m == nil || k == "" || p.focus() != target || !allowed() {
 		return nil, errors.New("Проверь окно Dota и клавишу PTT")
 	}
-	event := func(state string) error { return p.dispatch("sendkeystate ," + k + "," + state + ",address:" + m[1]) }
+	event := func(state string) error { return p.dispatch(keyStateCmd(p.lua, k, state, m[1])) }
 	var once sync.Once
 	up := func() {
 		once.Do(func() {
@@ -297,14 +309,16 @@ func (p *portal) chat(target, key, text string, allowed func() bool) error {
 		return e
 	}
 	epoch := p.epoch.Load()
-	for step, v := range []string{mods + "," + name, "CTRL,v", ",Return"} {
+	// Use XKB keycode 55 (evdev KEY_V = 47) so Ctrl+V works under non-Latin layouts.
+	steps := [][2]string{{mods, name}, {"CTRL", "code:55"}, {"", "Return"}}
+	for step, v := range steps {
 		if p.focus() != target || !allowed() || p.epoch.Load() != epoch || p.failed.Load() {
 			return errors.New("Поменялось окно Dota")
 		}
-		if e := p.dispatch("sendshortcut " + v + ",address:" + m[1]); e != nil {
+		if e := p.dispatch(shortcutCmd(p.lua, v[0], v[1], m[1])); e != nil {
 			return e
 		}
-		if step < 2 {
+		if step < len(steps)-1 {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}

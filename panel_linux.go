@@ -36,6 +36,11 @@ func openPanel(url string) error {
 		return e
 	}
 	cmd := exec.Command(exe, panelArg)
+	if os.Getenv("WAYLAND_DISPLAY") != "" {
+		if _, set := os.LookupEnv("WEBKIT_DISABLE_DMABUF_RENDERER"); !set {
+			cmd.Env = append(os.Environ(), "WEBKIT_DISABLE_DMABUF_RENDERER=1")
+		}
+	}
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
