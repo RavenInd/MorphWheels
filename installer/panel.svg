@@ -1,0 +1,18 @@
+<svg width="164" height="314" viewBox="0 0 164 314" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+ <radialGradient id="surface" cx="0.24" cy="0.1" r="1"><stop stop-color="#3a3340"/><stop offset=".7" stop-color="#221f26"/><stop offset="1" stop-color="#1e1a22"/></radialGradient>
+ <linearGradient id="ring"><stop stop-color="#c142dc"/><stop offset=".5" stop-color="#f355aa"/><stop offset="1" stop-color="#ff969c"/></linearGradient>
+ <radialGradient id="halo"><stop stop-color="#e35993" stop-opacity="0.45"/><stop offset="1" stop-color="#813657" stop-opacity="0"/></radialGradient>
+ <linearGradient id="disc" x2="0.6" y2="1"><stop stop-color="#423945"/><stop offset="1" stop-color="#231f27"/></linearGradient>
+</defs>
+<path fill="url(#surface)" d="M0 0H164V314H0Z"/>
+<g stroke="#ecd8e0" opacity=".082" fill="none"><circle cx="82" cy="132" r="92"/><circle cx="82" cy="132" r="121"/><circle cx="82" cy="132" r="152"/><circle cx="82" cy="132" r="184"/></g>
+<circle cx="82" cy="132" r="102" fill="url(#halo)"/>
+<circle cx="82" cy="134" r="62" fill="#16131a"/>
+<circle cx="82" cy="132" r="62" fill="#201c26" stroke="#1b171e" stroke-width="1"/>
+<circle cx="82" cy="132" r="61" fill="none" stroke="url(#ring)" stroke-width="2" stroke-dasharray="36 2.33" opacity=".85"/>
+<circle cx="82" cy="132" r="53" fill="url(#disc)" stroke="#544452"/>
+<image x="41" y="91" width="82" height="82" xlink:href="../brand/MorphWheels-Mark.svg" />
+<text x="82" y="231" text-anchor="middle" font-family="DejaVu Sans" font-weight="bold" font-size="16" letter-spacing="-.7" fill="#f9f3f7">Morph<tspan fill="#ff83b6">Wheels</tspan></text>
+<path d="M0 313H164" stroke="url(#ring)" stroke-width="2"/>
+</svg>

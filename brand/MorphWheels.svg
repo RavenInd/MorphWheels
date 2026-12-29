@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+ <title>MorphWheels</title>
+ <defs>
+ <linearGradient id="pink" x1="12" y1="87" x2="83" y2="8" gradientUnits="userSpaceOnUse">
+ <stop stop-color="#ca47f1"/><stop offset=".46" stop-color="#ff58ae"/><stop offset="1" stop-color="#ff999c"/>
+ </linearGradient>
+ </defs>
+ <rect x="1" y="1" width="98" height="98" rx="25" fill="url(#tile)" stroke="#48444e" stroke-width="1.5"/><defs><linearGradient id="tile" x2=".4" y2="1"><stop stop-color="#3d393f"/><stop offset="1" stop-color="#18161c"/></linearGradient></defs><g transform="translate(10 10) scale(.8)"><path stroke="url(#pink)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" d="M11.7 32.8a42 42 0 0 1 78 3.4 M88.3 67.2a42 42 0 0 1-78-3.4 M7.8 48.3h12Q23 48.3 24.5 45L30 32q2.2-5 4 .4L42 63l7-25q1.4-4.7 3.1.2L61 68q1.5 5 4 0l9-16q1.4-3 5-3h13"/>
+</g></svg>

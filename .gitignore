@@ -1,0 +1,14 @@
+/dist/
+/morphwheels
+*.log
+*.dmp
+*.pfx
+*.p12
+*.key
+*.pem
+*.cer
+*.cat
+*.local
+.env*
+.vscode/
+.idea/

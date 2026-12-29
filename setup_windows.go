@@ -1,0 +1,126 @@
+package main
+
+import (
+	"example.com/gachiduo/internal/dotakeys"
+	"fmt"
+	"golang.org/x/sys/windows"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func askDialog(text string) bool {
+	answer, err := windows.MessageBox(0, wide(text), wide("MorphWheels · "+version), 0x24)
+	return err == nil && answer == 6
+}
+func installation(remove bool, flags string) error {
+	src, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	local := os.Getenv("LOCALAPPDATA")
+	base := os.Getenv("APPDATA")
+	if !filepath.IsAbs(base) || !filepath.IsAbs(local) {
+		return fmt.Errorf("Не найдена папка профиля Windows")
+	}
+	dest := filepath.Join(local, "MorphWheels", version)
+	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
+	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
+	if !dotaClosed() {
+		return fmt.Errorf("Сначала закрой Dota 2, затем повтори попытку")
+	}
+	if isStudioOnline() {
+		return fmt.Errorf("Заверши MorphWheels через значок в трее и повтори попытку")
+	}
+	if remove {
+		if !strings.EqualFold(filepath.Dir(src), dest) {
+			return fmt.Errorf("Запусти удаление из установленной папки")
+		}
+		config := filepath.Join(base, "GachiDuo")
+		if _, id, err := dotakeys.LocalConfig(); err == nil {
+			if _, err := loadVoiceBackup(backupFile(config, id)); err == nil {
+				if !askDialog("В этом профиле Dota мог остаться CABLE Output. Чтобы вернуть прежний микрофон, выбери «Нет» и в MorphWheels открой «Звук → Вернуть микрофон». Удалить приложение, оставив настройку игры и её резервную копию?") {
+					return fmt.Errorf("Удаление отменено")
+				}
+			}
+		}
+		if err := configureSteam(config, steamUninstall); err != nil {
+			fatalNotice("Не все параметры Steam удалось вернуть. " + err.Error())
+		}
+		if err := setStartup(false); err != nil {
+			return err
+		}
+		os.Remove(shortcut)
+		os.Remove(playShortcut)
+		if _, err := setupGSI(dotakeys.SteamRoots(), true); err != nil {
+			fatalNotice("Проверь файл " + gsiFile + " · " + err.Error())
+		}
+		time.Sleep(1500 * time.Millisecond)
+		if dotaClosed() {
+			clearStages(filepath.Join(config, "library.json"), "")
+		}
+		// Keep user packs and recovery records for a later reinstall.
+		os.Remove(filepath.Join(config, "active"))
+		os.Remove(filepath.Join(config, cablePending))
+		return nil
+	}
+	choices, err := parseChoices(flags)
+	if err != nil {
+		return err
+	}
+	config := filepath.Join(base, "GachiDuo")
+	// Validate upgrades before any changes. On a fresh install installedStartup
+	// will create the default library, so avoid decoding all clips twice.
+	file := filepath.Join(config, "library.json")
+	if _, err = os.Stat(file); err == nil {
+		_, err = loadLibrary(file)
+	} else if os.IsNotExist(err) {
+		err = nil
+	}
+	if err != nil {
+		return fmt.Errorf("Не удалось прочитать существующие паки. Данные сохранены без изменений. %w", err)
+	}
+	if err := installRuntime(); err != nil {
+		return fmt.Errorf("Не удалось подготовить Microsoft WebView2. Проверь подключение к интернету или установи WebView2 Evergreen. %w", err)
+	}
+	if !dotaClosed() || isStudioOnline() {
+		return fmt.Errorf("Закрой Dota 2 и MorphWheels и повтори попытку")
+	}
+	path, e := ensureBundle(filepath.Dir(src), local)
+	if e != nil {
+		return e
+	}
+	target := filepath.Join(path, "MorphWheels.exe")
+	for _, v := range []struct{ file, arg string }{{shortcut, ""}, {playShortcut, "-play-dota"}} {
+		if err := writeShortcut(v.file, target, v.arg); err != nil {
+			fatalNotice("Не удалось создать ярлык " + v.file + ". Папка программы · " + path)
+		}
+	}
+	watch := choices.startup
+	if err := installedStartup(config, target, watch); err != nil {
+		watch = false
+		fatalNotice("Не удалось изменить автозапуск. " + err.Error())
+	}
+	if _, err := setupGSI(dotakeys.SteamRoots(), false); err != nil {
+		fatalNotice("Не удалось настроить определение матча. " + err.Error())
+	}
+	if choices.steam {
+		if err := configureSteam(config, steamBasic); err != nil {
+			steamSetupNotice(err.Error() + "\n\nПриложение установлено. Повтори настройку Steam через «Дополнительно → Настройки». Если стояла 0.9.7, сохрани её до проверки параметров запуска Dota.")
+		}
+	}
+	// Cancel any old driver setup request left by older installers.
+	if err := os.Remove(filepath.Join(config, cablePending)); err != nil && !os.IsNotExist(err) {
+		fatalNotice(err.Error())
+	}
+	if watch {
+		if err := launchWorker(target, "-watch-dota"); err != nil {
+			fatalNotice("Не удалось включить наблюдение за Dota 2. Проверь автозапуск в настройках. " + err.Error())
+		}
+	}
+	return nil
+}
+func steamSetupNotice(msg string) {
+	windows.MessageBox(0, wide(msg), wide("MorphWheels · Steam"), 0x40)
+}

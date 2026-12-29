@@ -1,0 +1,91 @@
+package render
+
+import (
+	"example.com/gachiduo/internal/wheel"
+	"golang.org/x/image/font"
+	"math"
+	"os"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestStockMessages(t *testing.T) {
+	for _, id := range []string{"black", "white"} {
+		b, e := os.ReadFile("../../examples/" + id + ".md")
+		if e != nil {
+			t.Fatal(e)
+		}
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) != 10 {
+			t.Fatal(len(lines))
+		}
+		for i, s := range lines {
+			rows := sectorRows(DefaultDiameter, 10, i, s, false)
+			var parts []string
+			for _, line := range rows {
+				parts = append(parts, line.line)
+			}
+			if strings.Join(parts, " ") != strings.TrimSpace(s) {
+				t.Errorf("%s/%d: %q", id, i, parts)
+			}
+		}
+	}
+}
+func TestLayoutBounds(t *testing.T) {
+	for d := MinDiameter; d <= MaxDiameter; d += Step {
+		for n := 1; n <= 10; n++ {
+			for i := 0; i < n; i++ {
+				for _, sound := range []bool{false, true} {
+					s := strings.Repeat("Длинная фраза для проверки. ", 17)
+					if sound {
+						s = "Звук"
+					}
+					rows := sectorRows(d, n, i, s, sound)
+					if len(rows) == 0 || len(rows) > 5 {
+						t.Fatalf("empty or overflowing %d %d %d", d, n, i)
+					}
+					if !sound && !strings.HasSuffix(rows[len(rows)-1].line, "…") {
+						t.Fatal("no ellipsis")
+					}
+					for _, r := range rows {
+						if !utf8.ValidString(r.line) || r.line == "" || font.MeasureString(face(-r.px), r.line).Ceil() > r.w {
+							t.Fatalf("overflow %+v", r)
+						}
+						for _, x := range []int{r.x - r.w/2, r.x + r.w/2} {
+							for _, y := range []int{r.y - r.px*4/5, r.y + r.px/5} {
+								if wheel.Slot(n, float64(d), float64(x-d/2), float64(y-d/2)) != i+1 {
+									t.Fatalf("outside %d %d %d %+v", d, n, i, r)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+func TestLayerAlpha(t *testing.T) {
+	for _, d := range []int{480, 576, 800} {
+		dial := NewSized(wheel.Team, []string{"Привет", "GG"}, d)
+		off, on := dial.Frame(0, true), dial.Frame(1, true)
+		if off.RGBAAt(d/2, d/10).A != 193 || on.RGBAAt(d/2, d/10).A < 230 || on.RGBAAt(0, 0).A != 0 || on.RGBAAt(d/2, d/2).A != 255 {
+			t.Fatal("opacity")
+		}
+		if on.RGBAAt(d/2, 2).A <= off.RGBAAt(d/2, 2).A {
+			t.Fatal("halo")
+		}
+		buf := BGRA(on)
+		for j := 0; j < len(buf); j += 4 {
+			if max(buf[j], buf[j+1], buf[j+2]) > buf[j+3] {
+				t.Fatalf("invalid alpha %d %v", d, buf[j:j+4])
+			}
+		}
+		for i := 0; i < 9; i++ {
+			a := float64(i) * math.Pi / 5
+			if dial.base.RGBAAt(d/2+int(.18*float64(d)*math.Cos(a)), d/2+int(.18*float64(d)*math.Sin(a))).A == 0 {
+				t.Fatal("empty center")
+			}
+		}
+	}
+}

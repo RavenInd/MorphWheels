@@ -1,0 +1,31 @@
+# Rebuild on NixOS using the checked-in modules. No Go module download.
+{ pkgs ? import <nixpkgs> {} }:
+pkgs.buildGoModule {
+  pname = "morphwheels";
+  version = "0.17.0";
+  src = pkgs.lib.cleanSourceWith {
+    src = ./.;
+    filter = path: type: !(builtins.elem (baseNameOf path) [ "dist" "result" ".git" "evidence" ]);
+  };
+  vendorHash = null;
+  env.CGO_ENABLED = "0";
+  buildInputs = [ pkgs.pipewire ];
+  nativeBuildInputs = [ pkgs.stdenv.cc pkgs.pkg-config pkgs.makeWrapper ];
+  postInstall = ''
+    mv $out/bin/gachiduo $out/bin/morphwheels
+    mkdir -p $out/share/morphwheels $out/share/applications
+    cp -r examples packs $out/share/morphwheels/
+    cp io.gachiduo.WheelLab.desktop $out/share/applications/
+    install -Dm644 ${./web/mark.svg} $out/share/icons/hicolor/scalable/apps/morphwheels.svg
+    $CXX -O2 -std=gnu++20 ${./voice/linux/pipewire.cpp} $(pkg-config --cflags --libs libpipewire-0.3) -o $out/bin/morphvoice
+    wrapProgram "$out/bin/morphwheels" \
+      --set GACHIDUO_LAUNCHER "$out/bin/morphwheels" \
+      --prefix PATH : "${pkgs.lib.makeBinPath [ pkgs.xdg-utils pkgs.wl-clipboard pkgs.pipewire ]}" \
+      --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${pkgs.lib.makeSearchPath "lib/gstreamer-1.0" (with pkgs.gst_all_1; [ gstreamer gst-plugins-base gst-plugins-good ])}" \
+      --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath [ pkgs.gtk3 pkgs.gtk-layer-shell pkgs.webkitgtk_4_1 ]}" \
+      --prefix XDG_DATA_DIRS : "$out/share:${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}" \
+      --add-flags "-data $out/share/morphwheels"
+  '';
+  meta.platforms = [ "x86_64-linux" ];
+}
+

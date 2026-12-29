@@ -1,0 +1,566 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"example.com/gachiduo/internal/audio"
+	"example.com/gachiduo/internal/board"
+	"example.com/gachiduo/internal/dotakeys"
+	"example.com/gachiduo/internal/render"
+	"example.com/gachiduo/internal/wheel"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+//go:embed web/*
+var ui embed.FS
+
+type Studio struct {
+	logbook      logbook
+	gate         *matchGate
+	finishOnce   sync.Once
+	voiceSession atomic.Pointer[voiceSession]
+	exitMode     atomic.Int32
+	background   bool
+	webOnly      bool
+	relay        atomic.Pointer[voiceBackup]
+	configuring  atomic.Bool
+	cableWarning atomic.Bool
+
+	current                                atomic.Pointer[session]
+	bindings                               atomic.Pointer[dotakeys.Keys]
+	paused, game, ready, playing, stopping atomic.Bool
+	chatResult, voiceResult                atomic.Value
+	lastClip                               atomic.Pointer[clipReport]
+	message, issue                         atomic.Value
+	file, host, token, url, keyPath        string
+	save                                   sync.Mutex
+	exit                                   context.CancelFunc
+	ctx                                    context.Context
+	testMu                                 sync.Mutex
+	endTest                                context.CancelFunc
+	testSerial                             int
+	testWG                                 sync.WaitGroup
+	virtual                                string
+}
+
+func (s *Studio) note(v string) { s.message.Store(v) }
+
+// Keep the last outcome of each channel in memory only. Never store phrase content here.
+func (s *Studio) outcome(key wheel.Key, detail string) {
+	stamp := time.Now().Format("15:04:05") + "  ·  " + detail
+	if key == wheel.Sound {
+		s.voiceResult.Store(stamp)
+	} else {
+		s.chatResult.Store(stamp)
+	}
+}
+func (s *Studio) stopTest() {
+	s.testMu.Lock()
+	defer s.testMu.Unlock()
+	if s.endTest != nil {
+		s.endTest()
+		s.endTest = nil
+	}
+	s.testSerial++
+}
+func (s *Studio) stopAll() { s.stopping.Store(true); s.stopTest() }
+func (s *Studio) pause(p bool) {
+	s.paused.Store(p)
+	if p {
+		s.stopAll()
+	}
+}
+func (s *Studio) detect() {
+	k, e := dotakeys.Detect(s.keyPath)
+	s.bindings.Store(&k)
+	if e != nil {
+		s.note("Нет сохранённых биндов Dota. Их можно указать вручную в настройках.")
+	}
+}
+func (s *Studio) effective(o Preferences) dotakeys.Keys {
+	return withDefaults(*s.bindings.Load(), o)
+}
+func (s *Studio) status() any {
+	active := s.current.Load()
+	keys := s.bindings.Load()
+	return map[string]any{"CableWarning": s.cableWarning.Load(), "Match": s.matchStatus(), "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+}
+func (s *Studio) store(l Library) error {
+	s.save.Lock()
+	defer s.save.Unlock()
+	old := s.current.Load().lib
+	if l.Revision != old.Revision {
+		return errors.New("Настройки уже изменились. Перезагрузи страницу")
+	}
+	if !l.Options.InputConfirmed && !(activePreset(old.Options) && activePreset(l.Options)) && (l.Options.AutoPTT || l.Options.LocalPTT || l.Options.TextMode == "send") {
+		return errors.New("Подтверди автоматический ввод в разделе «Чат и PTT»")
+	}
+	if runtime.GOOS == "windows" && l.Options.Direct && (!old.Options.Direct || old.Options.CaptureID != l.Options.CaptureID) && !directStatus(l.Options.CaptureID).Authorized {
+		return errors.New("Для этого микрофона не подключён APO. Выбери локальное воспроизведение")
+	}
+	if l.Options.Direct && !old.Options.Direct && s.pendingVoice() {
+		return errors.New("Сначала верни микрофон в разделе «Звук»")
+	}
+	if runtime.GOOS != "linux" && l.Options.Virtual {
+		return errors.New("Выбери существующий аудиокабель")
+	}
+	l.Revision++
+	next, err := compile(l)
+	if err != nil {
+		return err
+	}
+	o := l.Options
+	if o.TextMode == "send" || o.AutoPTT {
+		if err := checkBinds(next, s.effective(o)); err != nil {
+			return err
+		}
+	}
+	if old.Options.Autostart != o.Autostart {
+		if err := setStartup(o.Autostart); err != nil {
+			return err
+		}
+	}
+	if err := saveLibrary(s.file, l); err != nil {
+		if old.Options.Autostart != o.Autostart {
+			_ = setStartup(old.Options.Autostart)
+		}
+		return err
+	}
+	s.stopAll()
+	s.current.Store(next)
+	s.note("Изменения сохранены")
+	return nil
+}
+func response(w http.ResponseWriter, data any, e error) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if e != nil {
+		w.WriteHeader(400)
+		data = map[string]string{"error": e.Error()}
+	}
+	json.NewEncoder(w).Encode(data)
+}
+func parseJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("Не удалось прочитать данные · %w", err)
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return errors.New("Лишние данные после JSON")
+	}
+	return nil
+}
+func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+	if r.Host != s.host || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+s.host {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+	path := r.URL.Path
+	if path == "/gsi" {
+		s.gate.receive(w, r)
+		return
+	}
+	if r.Method == "GET" {
+		typ := map[string]string{"/": "text/html", "/style.css": "text/css", "/mark.svg": "image/svg+xml", "/Manrope_400Regular.ttf": "font/ttf", "/Manrope_700Bold.ttf": "font/ttf", "/app.js": "text/javascript", "/bindings.js": "text/javascript", "/integration.js": "text/javascript"}[path]
+		if typ == "" {
+			http.NotFound(w, r)
+			return
+		}
+		if path == "/" {
+			path = "/index.html"
+		}
+		b, _ := ui.ReadFile("web" + path)
+		w.Header().Set("Content-Type", typ+"; charset=utf-8")
+		w.Write(b)
+		return
+	}
+	if r.Method != "POST" || s.token == "" || r.Header.Get("X-GachiDuo") != s.token {
+		http.Error(w, "Forbidden", 403)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxLibrary)
+	out := func(data any, e error) { response(w, data, e) }
+	var err error
+	if s.leaving() && path != "/state" && path != "/status" && path != "/stop" && path != "/exit" && path != "/exit-now" && path != "/resume-session" && path != "/pause" {
+		out(nil, errors.New("Сначала отмени отложенный выход"))
+		return
+	}
+	switch path {
+	case "/export-pack", "/diagnostic":
+		var arg struct{ Revision int }
+		if e := parseJSON(r, &arg); e != nil {
+			out(nil, e)
+			return
+		}
+		out(s.export(path == "/diagnostic", arg.Revision))
+		return
+	case "/direct-status":
+		var a struct{ ID string }
+		if e := parseJSON(r, &a); e != nil {
+			out(nil, e)
+			return
+		}
+		if len(a.ID) > 100 || a.ID != "" && !captureID.MatchString(a.ID) {
+			out(nil, errors.New("Неверный вход"))
+			return
+		}
+		out(directStatus(a.ID), nil)
+		return
+	case "/sound-settings":
+		if s.webOnly || !s.cableWarning.Load() {
+			out(nil, errors.New("Проверь системный выход в настройках звука"))
+			return
+		}
+		out(true, openSoundSettings())
+		return
+	case "/state":
+		out(s.current.Load().lib, nil)
+		return
+	case "/status":
+		out(s.status(), nil)
+		return
+	case "/defaults":
+		out(defaults())
+		return
+	case "/steam-mode":
+		out(steamLinkStatus(), nil)
+		return
+	case "/steam-before":
+		out(s.toggleSteam(steamBefore))
+		return
+	case "/steam-detach":
+		out(s.toggleSteam(steamDetach))
+		return
+	case "/steam-setup":
+		out(s.repairSteam())
+		return
+	case "/play":
+		if s.webOnly || s.gate == nil || s.gate.problem != "" || s.configuring.Load() {
+			out(nil, errors.New("Проверь настройку GSI в разделе «Дополнительно»"))
+			return
+		}
+		out("Запускаем Dota 2", launchDota())
+		return
+	case "/devices":
+		out(audio.List())
+		return
+	case "/dota-input", "/dota-restore", "/dota-suggest":
+		if !s.configuring.CompareAndSwap(false, true) {
+			out(nil, errors.New("Уже открыт запрос на изменение микрофона"))
+			return
+		}
+		defer s.configuring.Store(false)
+		message, err := s.changeDota(path == "/dota-restore", path == "/dota-suggest")
+		if err == nil && message != "" {
+			s.note(message)
+		}
+		out(message, err)
+		return
+	case "/rescan":
+		s.detect()
+		out(s.status(), nil)
+		return
+	case "/adjust":
+		var a adjustment
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err = parseJSON(r, &a); err == nil {
+			err = s.adjust(a)
+		}
+		out(a.Revision+1, err)
+		return
+	case "/save":
+		var l Library
+		if err = parseJSON(r, &l); err == nil {
+			err = s.store(l)
+		}
+		out(l.Revision+1, err)
+		return
+	case "/validate":
+		var p Profile
+		if err = parseJSON(r, &p); err == nil {
+			_, err = validProfile(p)
+		}
+	case "/decode":
+		ext := strings.ToLower(r.URL.Query().Get("ext"))
+		limit := audio.MaxFile
+		if ext == ".md" {
+			limit = 1 << 20
+		}
+		b, e := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+		if e != nil || len(b) > limit {
+			err = errors.New("Файл превышает лимит размера")
+			break
+		}
+		if ext == ".md" {
+			out(board.Text(b))
+			return
+		}
+		pcm, e := audio.Decode(b, ext)
+		if e != nil {
+			err = e
+			break
+		}
+		out(audio.Wave(pcm), nil)
+		return
+	case "/pause":
+		s.pause(!s.paused.Load())
+	case "/stop":
+		s.stopAll()
+	case "/test":
+		var spec struct{ Output, Mic string }
+		if err = parseJSON(r, &spec); err == nil {
+			err = s.testRoute(spec.Output, spec.Mic)
+		}
+	case "/resume-session":
+		out(s.resumeSession(), nil)
+		return
+	case "/exit", "/exit-now":
+		out(s.requestExit(path == "/exit-now"))
+		return
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	out(true, err)
+}
+
+func (s *Studio) testRoute(output, mic string) error {
+	if s.game.Load() || s.playing.Load() {
+		return errors.New("Перед проверкой останови клип и закрой Dota 2")
+	}
+	if output == "@virtual" {
+		output = s.virtual
+		if output == "" {
+			return errors.New("Виртуальный вход ещё не запущен")
+		}
+	}
+	route := audio.Route{Output: output, Mic: mic}
+	if e := route.Check(); e != nil {
+		return e
+	}
+	s.stopTest()
+	s.testMu.Lock()
+	defer s.testMu.Unlock()
+	ctx, cancel := context.WithTimeout(s.ctx, 6*time.Second)
+	s.endTest = cancel
+	id := s.testSerial
+	s.testWG.Add(1)
+	s.note("Тест звука · 3 секунды")
+	go func() {
+		defer s.testWG.Done()
+		defer cancel()
+		samples := make([]byte, 3*audio.Rate*2)
+		for i := 0; i < audio.Rate/5; i++ {
+			x := float64(i) / audio.Rate
+			v := int16(2800 * math.Sin(2*math.Pi*440*x) * math.Sin(math.Pi*5*x))
+			samples[2*i] = byte(v)
+			samples[2*i+1] = byte(v >> 8)
+		}
+		e := audio.Play(ctx, route, samples)
+		s.testMu.Lock()
+		defer s.testMu.Unlock()
+		if s.testSerial == id {
+			s.endTest = nil
+			if e != nil {
+				s.note("Проверка звука · " + e.Error())
+			} else {
+				s.note("Поток завершён. Проверь запись в выбранном устройстве.")
+			}
+		}
+	}()
+	return nil
+}
+
+func runStudio(parent context.Context, background, webOnly bool, keyPath string, play, join bool) error {
+	dir, e := os.UserConfigDir()
+	if e != nil {
+		return e
+	}
+	dir = filepath.Join(dir, "GachiDuo")
+	if webOnly {
+		if tmp := os.Getenv("GD_TEST_DIR"); tmp != "" {
+			dir = tmp
+		}
+	}
+	if e = os.MkdirAll(dir, 0700); e != nil {
+		return e
+	}
+	ln, e := net.Listen("tcp4", "127.0.0.1:47381")
+	if e != nil {
+		data, err := os.ReadFile(filepath.Join(dir, "active"))
+		if err == nil && strings.HasPrefix(string(data), "http://127.0.0.1:47381/#") && len(data) == len("http://127.0.0.1:47381/#")+48 {
+			if _, err := hex.DecodeString(string(data[len(data)-48:])); err == nil {
+				if play {
+					if g := initMatchGate(); g == nil || g.problem != "" {
+						return fmt.Errorf("Проверь настройку GSI в MorphWheels")
+					}
+					return launchDota()
+				}
+				if !background {
+					return openPanel(string(data))
+				}
+				return nil
+			}
+		}
+		return fmt.Errorf("Локальный порт 47381 занят")
+	}
+	defer ln.Close()
+	ctx, quit := context.WithCancel(parent)
+	defer quit()
+	s := &Studio{background: background, webOnly: webOnly, ctx: ctx, exit: quit, file: filepath.Join(dir, "library.json"), host: ln.Addr().String(), keyPath: keyPath}
+	session, e := loadLibrary(s.file)
+	if e != nil {
+		if _, err := os.Stat(s.file + ".bak"); err != nil {
+			return fmt.Errorf("Повреждён library.json. Исходные данные сохранены. %w", e)
+		}
+		session, e = loadLibrary(s.file + ".bak")
+		if e != nil {
+			return e
+		}
+		if err := os.Rename(s.file, fmt.Sprintf("%s.damaged-%d", s.file, time.Now().UnixNano())); err != nil {
+			return err
+		}
+		if err := saveLibrary(s.file, session.lib); err != nil {
+			return err
+		}
+		s.note("Восстановлена предыдущая запись")
+	}
+	s.detect()
+	if runtime.GOOS == "windows" && !webOnly {
+		var notice string
+		if !systemUsesCable() {
+			session, notice = applyPendingCable(dir, session, audio.List)
+		} else {
+			s.cableWarning.Store(true)
+		}
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					s.cableWarning.Store(systemUsesCable())
+				}
+			}
+		}()
+		if notice != "" {
+			s.note(notice)
+		}
+	}
+	s.current.Store(session)
+	if !webOnly {
+		s.gate = initMatchGate()
+	}
+	if runtime.GOOS == "windows" && !webOnly && keyPath == "" {
+		defer s.finishOnce.Do(s.finishVoice)
+		defer quit()
+	}
+	if runtime.GOOS == "windows" && !webOnly && keyPath == "" && !s.recoverVoice() && session.lib.Options.Output != "" {
+		if result, e := s.changeDota(false, true); e == nil && result != "" {
+			s.note(result)
+		}
+	}
+	if session.lib.Options.Virtual && runtime.GOOS == "linux" && !webOnly {
+		device, cleanup, err := audio.Virtual()
+		if err != nil {
+			s.note("PipeWire · " + err.Error())
+		} else {
+			s.virtual = device
+			defer cleanup()
+		}
+	}
+	key := make([]byte, 24)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	s.token = hex.EncodeToString(key)
+	s.url = "http://" + s.host + "/#" + s.token
+	if err := writeAtomic(filepath.Join(dir, "active"), []byte(s.url)); err != nil {
+		return err
+	}
+	defer os.Remove(filepath.Join(dir, "active"))
+	s.logbook.start = time.Now()
+	go s.logbook.run(ctx)
+	server := http.Server{Handler: s, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 25 * time.Second}
+	go func() {
+		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
+			quit()
+		}
+	}()
+	defer func() {
+		end, c := context.WithTimeout(context.Background(), 3*time.Second)
+		defer c()
+		quit()
+		s.finishOnce.Do(s.finishVoice)
+		server.Shutdown(end)
+		s.stopTest()
+		s.testWG.Wait()
+	}()
+	if webOnly {
+		fmt.Println(s.url)
+		<-ctx.Done()
+		return nil
+	}
+	defer linuxTray(s)()
+	if e := s.startGameSession(play, join); e != nil {
+		return e
+	}
+	if !background && !play {
+		go func() {
+			if er := openPanel(s.url); er != nil {
+				fatalNotice("Не удалось открыть окно MorphWheels · " + er.Error())
+			}
+		}()
+	}
+	for ctx.Err() == nil {
+		a := &app{live: live{st: s}, overlay: true, done: make(chan result, 16), dial: map[wheel.Key]*render.Dial{}}
+		a.syncLibrary()
+		err := native(ctx, a)
+		a.abort()
+		a.wg.Wait()
+		s.ready.Store(false)
+		if s.gate == nil {
+			s.game.Store(false)
+		}
+		if err == nil {
+			break
+		}
+		s.issue.Store(err.Error())
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+	return nil
+}
+
+func isStudioOnline() bool {
+	c, e := net.DialTimeout("tcp4", "127.0.0.1:47381", time.Second)
+	if e == nil {
+		c.Close()
+		return true
+	}
+	return false
+}

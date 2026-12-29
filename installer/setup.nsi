@@ -1,0 +1,254 @@
+Target amd64-unicode
+Unicode true
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+!define VER "0.17.0"
+!define DEST "$LOCALAPPDATA\MorphWheels\${VER}"
+!define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\MorphWheels"
+Name "MorphWheels"
+OutFile "..\dist\MorphWheels-${VER}-Setup.exe"
+; Resolve the per-user destination only when installation starts.
+SpaceTexts none
+RequestExecutionLevel user
+ManifestDPIAware true
+SetCompressor lzma
+SetCompressorDictSize 4
+SetCompress auto
+CRCCheck force
+ShowInstDetails nevershow
+ShowUninstDetails nevershow
+BrandingText "MorphWheels  ${VER}   •   Windows x64"
+VIProductVersion "${VER}.0"
+VIAddVersionKey "ProductName" "MorphWheels"
+VIAddVersionKey "CompanyName" "MorphWheels"
+VIAddVersionKey "FileDescription" "MorphWheels Setup"
+VIAddVersionKey "LegalCopyright" "MorphWheels"
+VIAddVersionKey "FileVersion" "${VER}"
+VIAddVersionKey "ProductVersion" "${VER}"
+Var Startup
+Var Steam
+Var ReadyMs
+Var Link
+Var Lock
+!define MUI_ICON "..\brand\MorphWheels.ico"
+!define MUI_UNICON "..\brand\MorphWheels.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "panel.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "panel.bmp"
+!define MUI_ABORTWARNING
+!define MUI_PAGE_HEADER_TEXT "Установка MorphWheels"
+!define MUI_PAGE_HEADER_SUBTEXT "По умолчанию выбор фразы отправляет текст или открывает микрофон."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Паки и клавиши сохранятся. Аудиодрайверы и системный звук останутся без изменений."
+!define MUI_COMPONENTSPAGE_TEXT_COMPLIST "Компоненты"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ChoicesReady
+!insertmacro MUI_PAGE_COMPONENTS
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "MorphWheels установлен"
+!define MUI_FINISHPAGE_TEXT "Текст отправляется после выбора. Авто-PTT открывает микрофон. Изменить режимы можно в «Дополнительно → Чат и PTT».$\r$\n$\r$\nДля прямой передачи клипов нужен отдельный подписанный пакет APO для микрофона. В этой версии доступна диагностика."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\MorphWheels.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Запустить MorphWheels"
+!insertmacro MUI_PAGE_FINISH
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Мастер уберёт эту версию, её ярлыки и автозапуск. Паки и настройки сохранятся. Установленные аудиодрайверы останутся без изменений."
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "MorphWheels удалён"
+!define MUI_FINISHPAGE_TEXT "Твои паки и настройки сохранены для следующей установки."
+!insertmacro MUI_UNPAGE_FINISH
+!insertmacro MUI_LANGUAGE "Russian"
+
+!macro scope
+  ${If} ${Silent}
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  SetShellVarContext current
+  SetRegView 64
+!macroend
+!macro single
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\MorphWheels.Setup") p .r0 ?e'
+  Pop $1
+  StrCpy $Lock $0
+  ${If} $Lock == 0
+  ${OrIf} $1 == 183
+    MessageBox MB_ICONEXCLAMATION "Другой мастер уже открыт. Заверши его и повтори попытку."
+    Abort
+  ${EndIf}
+!macroend
+
+Function .onInit
+  !insertmacro scope
+  StrCpy $Startup 0
+  StrCpy $Steam 0
+  StrCpy $Link 0
+FunctionEnd
+
+Function ChoicesReady
+  ; Show the native controls without loading a plug-in or decompressing files.
+  ShowWindow $HWNDPARENT ${SW_SHOW}
+  StrCpy $ReadyMs ""
+  ; A zero-byte marker lets us read the wall clock later, on Install.
+  InitPluginsDir
+  ClearErrors
+  FileOpen $0 "$PLUGINSDIR\page.time" w
+  ${IfNot} ${Errors}
+    FileClose $0
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function ReadTiming
+  System::Call 'kernel32::CreateFileW(w "$PLUGINSDIR\page.time", i 128, i 7, p 0, i 3, i 128, p 0) p .r4'
+  ${If} $4 != -1
+    System::Call 'kernel32::GetFileTime(p r4, p 0, p 0, *l .r1) i .r5'
+    System::Call 'kernel32::CloseHandle(p r4)'
+    ${If} $5 != 0
+      System::Call 'kernel32::GetProcessTimes(p -1, *l .r0, *l .r2, *l .r3, *l .r4) i .r5'
+      ${If} $5 != 0
+        System::Int64Op $1 - $0
+        Pop $2
+        System::Int64Op $2 / 10000
+        Pop $2
+        ${If} $2 >= 0
+        ${AndIf} $2 < 3600000
+          StrCpy $ReadyMs $2
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Section "MorphWheels и определение матча" CORE
+  SectionIn RO
+  ; Use the native component page before touching any plugin or payload.
+  ; Keep single-writer exclusion before any installation work starts.
+  !insertmacro single
+  Call ReadTiming
+  StrCpy $INSTDIR "${DEST}"
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR\bundle"
+  SetDetailsPrint textonly
+  DetailPrint "Распаковываем приложение и паки…"
+  SetDetailsPrint listonly
+  File "..\dist\MorphWheels.exe"
+  File "..\dist\MorphWheelsClient.exe"
+  File "..\dist\MorphAudioSend.exe"
+  File "..\dist\MorphAudioCapture.dll"
+  File "..\README.md"
+  File "..\THIRD_PARTY_NOTICES.txt"
+  SetDetailsPrint both
+SectionEnd
+Section "Автозапуск с Dota 2" AUTO
+  StrCpy $Startup 1
+SectionEnd
+Section "Параметры запуска в Steam" GAME
+  StrCpy $Steam 1
+SectionEnd
+Section "Ярлык на рабочем столе" DESK
+  StrCpy $Link 1
+SectionEnd
+Section "-Setup"
+  DetailPrint "Проверяем WebView2 и настраиваем MorphWheels…"
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Startup$Steam' $0
+  IfErrors cannotRun
+  StrCmp $0 0 success
+  SetErrorLevel 1
+  Abort "Установка не завершена. Устрани причину ошибки и запусти мастер снова."
+  cannotRun:
+  MessageBox MB_ICONSTOP "Не удалось запустить модуль установки."
+  SetErrorLevel 1
+  Abort
+  success:
+  SetOutPath "$INSTDIR"
+  DetailPrint "Создаём ярлыки и регистрируем приложение…"
+  ClearErrors
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfErrors regerror
+  WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${ARP}" "DisplayName" "MorphWheels"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VER}"
+  WriteRegStr HKCU "${ARP}" "Publisher" "MorphWheels"
+  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\MorphWheels.exe,0"
+  WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
+  WriteRegDWORD HKCU "${ARP}" "NoModify" 1
+  WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
+  IfErrors regerror
+  ; This diagnostic is optional and must never fail installation.
+  DeleteRegValue HKCU "${ARP}" "SetupProcessToPageMs"
+  ${If} $ReadyMs != ""
+    WriteRegDWORD HKCU "${ARP}" "SetupProcessToPageMs" $ReadyMs
+  ${EndIf}
+  ClearErrors
+  ${If} $Link == 1
+  ${AndIfNot} ${FileExists} "$DESKTOP\MorphWheels.lnk"
+    ClearErrors
+    CreateShortcut "$DESKTOP\MorphWheels.lnk" "$INSTDIR\MorphWheels.exe"
+    ${IfNot} ${Errors}
+      WriteRegStr HKCU "${ARP}" "DesktopShortcut" "$DESKTOP\MorphWheels.lnk"
+    ${Else}
+      MessageBox MB_ICONEXCLAMATION "Ярлык на рабочем столе не создан. Открой приложение через «Пуск»."
+    ${EndIf}
+  ${EndIf}
+  Goto done
+  regerror:
+    MessageBox MB_ICONSTOP "Файлы установлены, но не удалось зарегистрировать удаление в Windows. Повтори установку."
+    SetErrorLevel 1
+    Abort
+  done:
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+  !insertmacro MUI_DESCRIPTION_TEXT ${CORE} "Приложение, два пака и локальный файл GSI для определения матча. При необходимости установится WebView2."
+  !insertmacro MUI_DESCRIPTION_TEXT ${AUTO} "Запускает фоновый процесс при входе в Windows. Колёса активируются в матче."
+  !insertmacro MUI_DESCRIPTION_TEXT ${GAME} "Добавляет -gamestateintegration для определения матча. Перезапуск Steam требует подтверждения."
+  !insertmacro MUI_DESCRIPTION_TEXT ${DESK} "Добавляет ярлык для запуска MorphWheels."
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+Function un.onInit
+  !insertmacro scope
+  !insertmacro single
+  StrCmp $INSTDIR "${DEST}" locationOK
+  MessageBox MB_ICONSTOP "Запусти удаление из параметров Windows."
+  Abort
+  locationOK:
+  ReadRegStr $0 HKCU "${ARP}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} $0 != $INSTDIR
+    MessageBox MB_ICONSTOP "Обнаружена другая установленная версия. Открой список приложений Windows."
+    Abort
+  ${EndIf}
+FunctionEnd
+Section "Uninstall"
+  SetOutPath "$TEMP"
+  DetailPrint "Отключаем автозапуск и проверяем настройки игры…"
+  ClearErrors
+  ExecWait '"$INSTDIR\MorphWheels.exe" -uninstall' $0
+  IfErrors blocked
+  StrCmp $0 0 remove
+  blocked:
+    SetErrorLevel 1
+    Abort "Удаление не завершено. Закрой игру и приложение и повтори попытку."
+  remove:
+  ClearErrors
+  Delete "$INSTDIR\MorphWheelsClient.exe"
+  IfErrors busyApp
+  Delete "$INSTDIR\MorphWheels.exe"
+  IfErrors busyApp removedApp
+  busyApp:
+    MessageBox MB_ICONSTOP "Приложение ещё занято. Закрой его и повтори удаление."
+    SetErrorLevel 1
+    Abort
+  removedApp:
+  ReadRegStr $0 HKCU "${ARP}" "DesktopShortcut"
+  ${If} $0 == "$DESKTOP\MorphWheels.lnk"
+    Delete "$DESKTOP\MorphWheels.lnk"
+  ${EndIf}
+  Delete "$INSTDIR\MorphAudioSend.exe"
+  Delete "$INSTDIR\MorphAudioCapture.dll"
+  Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
+  Delete "$INSTDIR\Uninstall.exe"
+  DeleteRegKey HKCU "${ARP}"
+  RMDir "$INSTDIR"
+  RMDir "$LOCALAPPDATA\MorphWheels"
+SectionEnd

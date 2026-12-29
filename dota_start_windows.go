@@ -1,0 +1,141 @@
+package main
+
+import (
+	"example.com/gachiduo/internal/dotakeys"
+	"fmt"
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const runPath = `Software\Microsoft\Windows\CurrentVersion\Run`
+
+func watchCommand(exe string) string { return `"` + exe + `" -watch-dota` }
+func watcherEnabled(exe string) bool {
+	k, e := registry.OpenKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE)
+	if e != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, e := k.GetStringValue("GachiDuo")
+	return e == nil && strings.EqualFold(v, watchCommand(exe))
+}
+func launchWorker(exe string, arg string) error {
+	c := exec.Command(exe, arg)
+	if err := c.Start(); err != nil {
+		return err
+	}
+	return c.Process.Release()
+}
+func watchDota() error {
+	exe, e := os.Executable()
+	if e != nil {
+		return e
+	}
+	lock, e := windows.CreateMutex(nil, false, wide(`Local\MorphWheels-Watch-`+version))
+	if lock != 0 {
+		defer windows.CloseHandle(lock)
+	}
+	if e == windows.ERROR_ALREADY_EXISTS {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	root, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(root, "GachiDuo", "library.json")
+	var previous uint32
+	var cache launchCache
+	var nextRefresh time.Time
+	var active string
+	defer func() {
+		if !watcherEnabled(exe) || dotaClosed() {
+			clearStages(file, "")
+		}
+	}()
+	for watcherEnabled(exe) {
+		pid, known := dotaProcess()
+		if known && pid == 0 {
+			id := dotakeys.ActiveSteamUser()
+			if previous != 0 || id != active || time.Now().After(nextRefresh) {
+				active = id
+				cache.prepare(file, id)
+				nextRefresh = time.Now().Add(3 * time.Second)
+			}
+		} else if known && pid != previous {
+			activateStage(file)
+		}
+		if shouldJoin(&previous, pid, known, isStudioOnline) {
+			if e := launchWorker(exe, "-join-dota"); e != nil {
+				return e
+			}
+		}
+		if pid == 0 {
+			time.Sleep(140 * time.Millisecond)
+		} else {
+			time.Sleep(time.Second)
+		}
+	}
+	return nil
+}
+
+func initMatchGate() *matchGate {
+	g := new(matchGate)
+	token, e := setupGSI(dotakeys.SteamRoots(), false)
+	if e != nil {
+		g.problem = "Ошибка GSI · " + e.Error()
+	} else {
+		g.token = token
+	}
+	return g
+}
+func launchDota() error {
+	pid, ok := dotaProcess()
+	if !ok {
+		return fmt.Errorf("Не удалось проверить запуск Dota 2")
+	}
+	if pid != 0 {
+		return nil
+	}
+	profile := dotakeys.ActiveSteamUser()
+	if err := beforeLaunch(); err != nil {
+		return err
+	}
+	if profile != dotakeys.ActiveSteamUser() {
+		return fmt.Errorf("Сменился профиль Steam. Повтори запуск")
+	}
+	if t, e := steamTarget(); e == nil && profile == t.id {
+		if b, e := readSteam(t.file); e == nil {
+			if _, change, e := planFlag(b); e == nil && change.After == "" {
+				return openSteam("steam://rungameid/570")
+			}
+		}
+	}
+	return openSteam("steam://run/570//-gamestateintegration/")
+}
+func (s *Studio) startGameSession(play, join bool) error {
+	if s.gate == nil {
+		return nil
+	}
+	var timeout time.Duration
+	if play {
+		if s.gate.problem != "" {
+			return fmt.Errorf("%s", s.gate.problem)
+		}
+		if e := launchDota(); e != nil {
+			return e
+		}
+		timeout = 3 * time.Minute
+	} else if join {
+		timeout = 20 * time.Second
+	}
+	go s.followDota(dotaProcess, 800*time.Millisecond, timeout)
+	return nil
+}

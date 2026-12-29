@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=MorphWheels
+Type=Application
+Exec=morphwheels
+Icon=morphwheels
+NoDisplay=false
+Terminal=false
+Categories=Audio;Utility;
+
