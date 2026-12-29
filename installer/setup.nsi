@@ -30,6 +30,7 @@ Var Startup
 Var Steam
 Var ReadyMs
 Var Link
+Var ResultText
 Var Lock
 !define MUI_ICON "..\brand\MorphWheels.ico"
 !define MUI_UNICON "..\brand\MorphWheels.ico"
@@ -44,7 +45,7 @@ Var Lock
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "MorphWheels установлен"
-!define MUI_FINISHPAGE_TEXT "Текст отправляется после выбора. Авто-PTT открывает микрофон. Изменить режимы можно в «Дополнительно → Чат и PTT».$\r$\n$\r$\nНастроенный микрофон подключится автоматически. Для смены входа открой «Пуск → Настройка микрофона MorphWheels». В Dota 2 нужен тот же вход."
+!define MUI_FINISHPAGE_TEXT "$ResultText"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MorphWheels.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить MorphWheels"
 !insertmacro MUI_PAGE_FINISH
@@ -80,7 +81,7 @@ Function .onInit
   StrCpy $Mic ""
   StrCpy $Startup 0
   StrCpy $Steam 0
-  StrCpy $Link 0
+  StrCpy $Link ""
 FunctionEnd
 
 Function ChoicesReady
@@ -162,12 +163,12 @@ Section "Параметры запуска в Steam" GAME
   StrCpy $Steam 1
 SectionEnd
 Section "Ярлык на рабочем столе" DESK
-  StrCpy $Link 1
+  StrCpy $Link "desk"
 SectionEnd
 Section "-Setup"
   DetailPrint "Проверяем WebView2 и настраиваем MorphWheels…"
   ClearErrors
-  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Mic$Startup$Steam' $0
+  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=prepare' $0
   IfErrors cannotRun
   StrCmp $0 0 success
   SetErrorLevel 1
@@ -178,7 +179,7 @@ Section "-Setup"
   Abort
   success:
   SetOutPath "$INSTDIR"
-  DetailPrint "Создаём ярлыки и регистрируем приложение…"
+  DetailPrint "Регистрируем удаление до изменения настроек…"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors regerror
@@ -197,16 +198,21 @@ Section "-Setup"
     WriteRegDWORD HKCU "${ARP}" "SetupProcessToPageMs" $ReadyMs
   ${EndIf}
   ClearErrors
-  ${If} $Link == 1
-  ${AndIfNot} ${FileExists} "$DESKTOP\MorphWheels.lnk"
-    ClearErrors
-    CreateShortcut "$DESKTOP\MorphWheels.lnk" "$INSTDIR\MorphWheels.exe"
-    ${IfNot} ${Errors}
-      WriteRegStr HKCU "${ARP}" "DesktopShortcut" "$DESKTOP\MorphWheels.lnk"
-    ${Else}
-      MessageBox MB_ICONEXCLAMATION "Ярлык на рабочем столе не создан. Открой приложение через «Пуск»."
-    ${EndIf}
+  WriteRegDWORD HKCU "${ARP}" "SetupPending" 1
+  IfErrors regerror
+  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Link$Mic$Startup$Steam' $0
+  IfErrors cannotRun
+  StrCpy $ResultText "Клиент установлен. Параметры чата и PTT доступны в разделе «Дополнительно». Для настройки микрофона открой меню «Пуск»."
+  ${If} $0 == 3
+    StrCpy $ResultText "Клиент установлен. Настройка микрофона не завершена. Закрой клиент и открой «Пуск → Настройка микрофона MorphWheels»."
+  ${ElseIf} $0 != 0
+    SetErrorLevel 1
+    Abort "Пакет зарегистрирован. Повтори установку для завершения настройки или удали приложение через параметры Windows."
+  ${ElseIf} $Mic == "mic"
+    StrCpy $ResultText "Клиент и эффект установлены. В Dota 2 выбери тот же микрофон. Авто-PTT управляется в разделе «Дополнительно → Чат и PTT»."
   ${EndIf}
+  WriteRegDWORD HKCU "${ARP}" "SetupPending" $0
+  IfErrors regerror
   Goto done
   regerror:
     MessageBox MB_ICONSTOP "Файлы установлены, но не удалось зарегистрировать удаление в Windows. Повтори установку."
@@ -249,19 +255,6 @@ Section "Uninstall"
     Abort "Удаление не завершено. Закрой игру и приложение и повтори попытку."
   remove:
   ClearErrors
-  Delete "$INSTDIR\MorphWheelsClient.exe"
-  IfErrors busyApp
-  Delete "$INSTDIR\MorphWheels.exe"
-  IfErrors busyApp removedApp
-  busyApp:
-    MessageBox MB_ICONSTOP "Приложение ещё занято. Закрой его и повтори удаление."
-    SetErrorLevel 1
-    Abort
-  removedApp:
-  ReadRegStr $0 HKCU "${ARP}" "DesktopShortcut"
-  ${If} $0 == "$DESKTOP\MorphWheels.lnk"
-    Delete "$DESKTOP\MorphWheels.lnk"
-  ${EndIf}
   Delete "$INSTDIR\MorphSession.exe"
   Delete "$INSTDIR\MorphAudioSend.exe"
   Delete "$INSTDIR\MorphAudioCapture.dll"
@@ -273,8 +266,19 @@ Section "Uninstall"
 !endif
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
+  Delete "$INSTDIR\MorphWheelsClient.exe"
+  IfErrors busyApp
+  Delete "$INSTDIR\MorphWheels.exe"
+  IfErrors busyApp
   Delete "$INSTDIR\Uninstall.exe"
+  IfErrors busyApp
   DeleteRegKey HKCU "${ARP}"
   RMDir "$INSTDIR"
   RMDir "$LOCALAPPDATA\MorphWheels"
+  Goto finished
+  busyApp:
+    MessageBox MB_ICONSTOP "Не все файлы удалены. Закрой MorphWheels, повтори удаление или восстанови приложение через установщик."
+    SetErrorLevel 1
+    Abort
+  finished:
 SectionEnd

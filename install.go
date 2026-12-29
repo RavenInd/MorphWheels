@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 )
 
 // Install only bundle assets, never nearby user files or another version.
@@ -191,4 +193,17 @@ func ensureBundle(src, local string) (string, error) {
 		}
 	}
 	return dest, nil
+}
+
+var installVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// The application lives directly under its own versioned directory.
+func ownShortcut(target, args, existing, existingArgs string) bool {
+	if existingArgs != args || !filepath.IsAbs(existing) || filepath.Clean(existing) != existing {
+		return false
+	}
+	versionDir := filepath.Dir(existing)
+	return strings.EqualFold(filepath.Base(existing), "MorphWheels.exe") &&
+		installVersion.MatchString(filepath.Base(versionDir)) &&
+		strings.EqualFold(filepath.Dir(versionDir), filepath.Dir(filepath.Dir(target)))
 }

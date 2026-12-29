@@ -50,9 +50,9 @@ void drop(wstring x){point();reg.erase(x);}
 wstring directory(){return L"dir";}
 wstring library(){return L"dll";}
 struct Embedded{
- void write(wstring){point();dll=true;}
- wstring digest(){return L"known";}
- bool matches(wstring){return dll;}
+ void write(wstring)const{point();dll=true;}
+ wstring digest()const{return L"known";}
+ bool matches(wstring)const{return dll;}
 };
 bool filePresent(wstring s){return s==L"dir"?folder:dll;}
 void checkImage(Key& j,wstring path){

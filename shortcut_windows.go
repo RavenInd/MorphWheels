@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"golang.org/x/sys/windows/registry"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -12,7 +15,7 @@ import (
 
 // Create a per-user shortcut using IShellLinkW and IPersistFile. The icon
 // comes from our executable; Steam's game command is left independent.
-func writeShortcut(file, target, args string) error {
+func manageShortcut(file, target, args string, remove bool) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, 2); err != nil && err != syscall.Errno(1) {
@@ -36,6 +39,37 @@ func writeShortcut(file, target, args string) error {
 		return e
 	}
 	defer syscall.SyscallN(link.vt[2], uintptr(unsafe.Pointer(link)))
+	hr, _, _ = syscall.SyscallN(link.vt[0], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&persist)), uintptr(unsafe.Pointer(&saver)))
+	if e := check(hr); e != nil {
+		return e
+	}
+	defer syscall.SyscallN(saver.vt[2], uintptr(unsafe.Pointer(saver)))
+	// Check the actual path AND arguments before changing an existing .lnk.
+	if st, err := os.Lstat(file); err == nil {
+		if !st.Mode().IsRegular() {
+			return nil
+		}
+		hr, _, _ = syscall.SyscallN(saver.vt[5], uintptr(unsafe.Pointer(saver)), uintptr(unsafe.Pointer(wide(file))), 0)
+		if hr != 0 {
+			return nil
+		}
+		var pathBuf, argBuf [32768]uint16
+		hr, _, _ = syscall.SyscallN(link.vt[3], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&pathBuf[0])), uintptr(len(pathBuf)), 0, 4)
+		if hr != 0 {
+			return nil
+		}
+		hr, _, _ = syscall.SyscallN(link.vt[10], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&argBuf[0])), uintptr(len(argBuf)))
+		if hr != 0 || !ownShortcut(target, args, windows.UTF16ToString(pathBuf[:]), windows.UTF16ToString(argBuf[:])) {
+			return nil
+		}
+		if remove {
+			return os.Remove(file)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	} else if remove {
+		return nil
+	}
 	for _, v := range []struct {
 		index int
 		value string
@@ -49,11 +83,36 @@ func writeShortcut(file, target, args string) error {
 	if e := check(hr); e != nil {
 		return e
 	}
-	hr, _, _ = syscall.SyscallN(link.vt[0], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&persist)), uintptr(unsafe.Pointer(&saver)))
-	if e := check(hr); e != nil {
-		return e
-	}
-	defer syscall.SyscallN(saver.vt[2], uintptr(unsafe.Pointer(saver)))
 	hr, _, _ = syscall.SyscallN(saver.vt[6], uintptr(unsafe.Pointer(saver)), uintptr(unsafe.Pointer(wide(file))), 1)
 	return check(hr)
+}
+
+func desktopShortcut(target string, create, remove bool) error {
+	dir, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0)
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(dir, "MorphWheels.lnk")
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall\MorphWheels`, registry.QUERY_VALUE|registry.SET_VALUE|registry.WOW64_64KEY)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	prior, _, _ := k.GetStringValue("DesktopShortcut")
+	if _, err = os.Lstat(file); err == nil {
+		if !strings.EqualFold(prior, file) {
+			return nil
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	} else if !create || remove {
+		return nil
+	}
+	if err = manageShortcut(file, target, "", remove); err != nil {
+		return err
+	}
+	if !remove {
+		return k.SetStringValue("DesktopShortcut", file)
+	}
+	return nil
 }

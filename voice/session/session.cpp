@@ -5,6 +5,7 @@
 #include "box.hpp"
 using namespace setup;
 #include "watch.hpp"
+#include "replacement.hpp"
 namespace mw {
 constexpr auto title=L"MorphWheels · Микрофон";
 struct Bridge{
@@ -238,6 +239,7 @@ wstring value(const wchar_t* name){
 }
 // Called only by the installer, without opening a live capture stream.
 void inspectInstall(Bridge& br){
+ Key saved;expect(!saved.open(backupKey)||!saved.has(L"Ready"),L"Заверши восстановление микрофона.");
  Key j,proc,meta,fx;
  expect(j.open(journal)&&committed(j)&&j.eq(L"Owner",classId)&&j.eq(L"Account",br.account),L"Профиль требует настройки.");
  auto id=value(L"Endpoint");
@@ -266,6 +268,30 @@ void playback(Bridge& br){
  run(br,d);
  br.box->state.store(Closed);
 }
+void installVerified(Bridge& br,const Device& d,bool aura,wstring& log,const Embedded& image){
+ const auto id=endpoint(d);
+ expect(returns(d)&&fxSummary(id,log,false),L"Проверь доступность микрофона и улучшения звука.");
+ GUID t{};wchar_t token[40]{};
+ check(CoCreateGuid(&t),L"Создание идентификатора");
+ expect(StringFromGUID2(t,token,40)>0,L"Неверный номер профиля.");
+ Install inst;Svc svc(aura);
+ wstring problem;
+ try{
+  inst.begin(id,token,svc,log,br.account,image);
+  Key j;expect(j.open(journal,KEY_QUERY_VALUE|KEY_SET_VALUE),L"Нет доступа к записи установки.");
+  if(aura)svc.restore(j,log);
+  expect(returns(d)&&fxSummary(id,log,true),L"Не удалось подтвердить привязку микрофона.");
+  verifyEffect(d,log);
+  j.str(L"Label",d.name.substr(0,240));j.num(L"Installed",1);j.flush();
+  return;
+ }catch(const Problem& e){problem=e.message;}catch(...){problem=L"Ошибка проверки микрофона.";}
+ if(inst.ours){
+  Svc cleanup(aura);
+  try{undo(cleanup,log);}
+  catch(const Problem& e){throw Problem{e.message+L"\nПовтори настройку из меню «Пуск» или удали программу через параметры Windows."};}
+ }
+ throw Problem{problem+L"\nНовая привязка не установлена."};
+}
 // Only an explicitly approved setup or uninstall reaches these routines.
 // Neither an endpoint identifier nor a file path is accepted from the caller.
 int configure(Bridge& br,bool remove){
@@ -276,19 +302,26 @@ int configure(Bridge& br,bool remove){
  auto ec=GetLastError();
  expect(lock.h&&ec!=ERROR_ALREADY_EXISTS,L"Уже идёт настройка микрофона.");
  wstring log,previous;
- bool present=false;
+ bool present=false,complete=false;
  {
   Key k;present=k.open(journal);
   if(present){
    expect(k.eq(L"Owner",classId)&&k.eq(L"Account",br.account),L"Профиль микрофона принадлежит другой установке или учётной записи.");
+   complete=committed(k);
    previous=value(L"Endpoint");
    expect(trial::guidString(previous.c_str()),L"Не удалось проверить профиль микрофона.");
   }
  }
- if(remove&&!present)return 0;
+ Previous prior;
+ bool saved=prior.load(br.account);
+ if(remove&&!present&&!saved)return 0;
+ bool restore=saved&&!complete&&!remove;
  Device d{};
  if(!remove){
-  d=selectMic(previous,br.account);
+  if(restore){
+   if(!ask(L"Предыдущая замена микрофона прервалась. Восстановить прежний вход и проверить эффект?"))return 2;
+   d=chosenInput(prior.endpoint);
+  }else d=selectMic(previous,br.account);
   if(d.id.empty())return 2;
  }
  Svc preview;
@@ -307,30 +340,33 @@ int configure(Bridge& br,bool remove){
    if(fx.open(cap+endpoint(d)+L"\\FxProperties"))checkEmpty(fx);
   }
  }
- if(present){Svc cleanup(aura);undo(cleanup,log);}
- if(remove)return 0;
- const auto id=endpoint(d);
- expect(returns(d)&&fxSummary(id,log,false),L"Проверь доступность микрофона и улучшения звука.");
- GUID t{};wchar_t token[40]{};
- check(CoCreateGuid(&t),L"Создание идентификатора");
- expect(StringFromGUID2(t,token,40)>0,L"Неверный номер профиля.");
- Install inst;Svc svc(aura);
- wstring problem;
- try{
-  inst.begin(id,token,svc,log,br.account);
-  Key j;expect(j.open(journal,KEY_QUERY_VALUE|KEY_SET_VALUE),L"Нет доступа к записи установки.");
-  if(aura)svc.restore(j,log);
-  expect(returns(d)&&fxSummary(id,log,true),L"Не удалось подтвердить привязку микрофона.");
-  verifyEffect(d,log);
-  j.str(L"Label",d.name.substr(0,240));j.num(L"Installed",1);j.flush();
+ if(remove){
+  if(present){Svc cleanup(aura);undo(cleanup,log);}
+  if(saved)drop(backupKey);
   return 0;
- }catch(const Problem& e){problem=e.message;}catch(...){problem=L"Ошибка проверки микрофона.";}
- if(inst.ours){
-  Svc cleanup(aura);
-  try{undo(cleanup,log);}
-  catch(const Problem& e){throw Problem{e.message+L"\nПовтори настройку из меню «Пуск» или удали программу через параметры Windows."};}
  }
- throw Problem{problem+L"\nНовая привязка не установлена."};
+ // Completed registration wins over leftover backup after a crash at commit.
+ if(complete){
+  if(saved)drop(backupKey);
+  saved=prior.save(previous,br.account);
+ }
+ if(present){Svc cleanup(aura);undo(cleanup,log);}
+ try{
+  installVerified(br,d,aura,log,restore?prior.image():Embedded());
+ }catch(const Problem& failure){
+  if(!saved||restore)throw;
+  try{
+   const auto old=chosenInput(prior.endpoint);
+   before(old,log);
+   installVerified(br,old,aura,log,prior.image());
+  }catch(const Problem& retry){
+   throw Problem{failure.message+L"\nПрежний вход сохранён. Подключи его и повтори настройку.\n"+retry.message};
+  }
+  drop(backupKey);
+  throw Problem{failure.message+L"\nПрежний микрофон восстановлен и проверен."};
+ }
+ if(saved)drop(backupKey);
+ return 0;
 }
 }
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){

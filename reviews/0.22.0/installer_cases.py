@@ -16,9 +16,12 @@ scaffold = Path("tests/recovery.py").read_text().split("with TemporaryDirectory(
 env = {}
 exec(compile(scaffold, "tests/recovery.py", "exec"), env)
 source = env["m"].split("int main(){")[0]
-assert "bool matches(wstring){return dll;}" in source
+assert "bool matches(wstring)const{return dll;}" in source
 source = source.replace("bool folder,dll,audio;", "bool folder,dll,audio,binaryMismatch;")
-source = source.replace("bool matches(wstring){return dll;}", "bool matches(wstring){return dll&&!binaryMismatch;}")
+source = source.replace("bool matches(wstring)const{return dll;}", "bool matches(wstring)const{return dll&&!binaryMismatch;}")
+# Exercise the real replacement catch/restore path with a simulated endpoint.
+configure = Path("session.cpp").read_text()
+swap = configure[configure.index(" // Completed registration wins"):configure.index("\n}\n}", configure.index(" // Completed registration wins"))]
 source += r"""
 const wstring device=L"dev", base=cap+device, path=base+L"\\FxProperties";
 wstring logbook;
@@ -37,6 +40,26 @@ bool removeEffect(){
  Svc preview;Svc remove(preview.needsAura());
  try{undo(remove,logbook);return true;}catch(int){}catch(const Problem&){}
  return false;
+}
+struct Previous{
+ wstring endpoint;bool retained=false;
+ bool save(wstring id,wstring){endpoint=id;retained=true;return true;}
+ Embedded image(){assert(retained);return {};}
+};
+wstring backupKey=L"backup";
+struct Bridge{wstring account=L"test-account";};
+wstring chosenInput(wstring id){return id;}
+void before(wstring,wstring&){}
+bool failOld;
+void installVerified(Bridge& b,wstring id,bool aura,wstring& log,const Embedded& image){
+ if(id==L"bad"||failOld)throw Problem{L"verification failed"};
+ Install next;Svc svc(aura);next.begin(id,L"replacement",svc,log,b.account,image);
+ Key j;assert(j.open(journal));j.num(L"Installed",1);
+}
+int replaceMic(Previous& prior){
+ bool complete=true,saved=false,present=true,restore=false,aura=false;
+ Bridge br;wstring d=L"bad",log,previous=device;
+""" + swap + r"""
 }
 int main(){
  install(true);assert(removeEffect());assert(audio&&lighting&&!dll&&!reg.count(journal));
@@ -77,14 +100,14 @@ int main(){
   assert(audio&&lighting&&!dll&&!reg.count(journal)&&!reg.count(apo)&&!reg[path].count(effect));
  }
  cout<<"U1/U2: 48 interrupted removal and retry cases passed"<<endl;
- install(false);assert(removeEffect());scenario=0;
- Install next;Svc svc(false);
- // An exception in the next begin() after undo() is equivalent to failing
- // the new device's setup. The orchestrator has no old-profile restore.
- fault=step+1;
- try{next.begin(device,L"other",svc,logbook,L"test-account");assert(false);}catch(int){}
- assert(!reg.count(journal)&&!dll&&!reg[path].count(effect));
- cout<<"U3 modeled replacement failure: previous registration is gone"<<endl;
+ for(bool disconnected:{false,true}){
+  install(false);Previous previous;failOld=disconnected;
+  try{replaceMic(previous);assert(false);}catch(const Problem&){}
+  assert(previous.retained);
+  if(!disconnected)assert(reg[path].count(effect)&&reg[journal][L"Installed"]==L"1"&&dll);
+  else assert(!reg.count(journal)&&!dll);
+ }
+ cout<<"U3: previous input restored on failure or retained for retry when offline"<<endl;
 }
 """
 with TemporaryDirectory() as d:

@@ -101,14 +101,14 @@ struct Embedded{
   if(r){size=SizeofResource(nullptr,r);data=(const BYTE*)LockResource(LoadResource(nullptr,r));}
   expect(data&&size>4096&&data[0]=='M'&&data[1]=='Z',L"Повреждён встроенный эффект.");
  }
- bool matches(const wstring& path){
+ bool matches(const wstring& path)const{
   Handle h;h.h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
   if(h.h==INVALID_HANDLE_VALUE)error(L"Чтение DLL");
   DWORD n=0;vector<BYTE> buf(size);
   return GetFileSize(h.h,nullptr)==size&&ReadFile(h.h,buf.data(),size,&n,nullptr)&&n==size&&!memcmp(buf.data(),data,n);
  }
  wstring digest()const{return fingerprint(data,size);}
- void write(const wstring& path){
+ void write(const wstring& path)const{
   Handle f;f.h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
   if(f.h==INVALID_HANDLE_VALUE)error(L"Создание DLL");
   DWORD n=0;
@@ -166,7 +166,7 @@ void preflightRemoval(Key& j,const wstring& fx){
 }
 struct Install {
  bool ours=false;
- void begin(const wstring& id,const wstring& token,Svc& svc,wstring& log,const wstring& account){
+ void begin(const wstring& id,const wstring& token,Svc& svc,wstring& log,const wstring& account,const Embedded& res=Embedded()){
   expect(admin()&&trial::guidString(id.c_str())&&trial::guidString(token.c_str()),L"Требуются права администратора.");
   auto base=cap+id,fx=base+L"\\FxProperties",file=library();
   expect(exists(base),L"Вход больше не существует.");
@@ -182,12 +182,12 @@ struct Install {
   try{
    j.str(L"Endpoint",id);j.str(L"Token",token);j.num(L"Plans",mask);j.num(L"Cycle",0);
    j.str(L"Account",account);j.str(L"Owner",classId);
-   j.num(L"EffectABI",trial::abi);j.str(L"ImageSHA256",Embedded().digest());j.flush();
+   j.num(L"EffectABI",trial::abi);j.str(L"ImageSHA256",res.digest());j.flush();
   }catch(...){drop(journal);throw;}
   ours=true;
   if(!hasFx)k.create(fx);
   if(!CreateDirectoryW(directory().c_str(),nullptr))error(L"Папка теста");
-  Embedded res;res.write(file);
+  res.write(file);
   expect(res.matches(file),L"Проверка встроенной DLL не пройдена.");
   // Do not load from a user-controlled folder or search user DLL paths.
   HMODULE mod=LoadLibraryExW(file.c_str(),nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);

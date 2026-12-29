@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"example.com/gachiduo/internal/dotakeys"
 	"fmt"
 	"golang.org/x/sys/windows"
@@ -44,6 +45,7 @@ func installation(remove bool, flags string) error {
 		windows.MessageBox(0, wide("Микрофон настроен. Запусти MorphWheels без прав администратора."), wide("MorphWheels"), 0x40)
 		return nil
 	}
+	links := []struct{ file, arg string }{{shortcut, ""}, {playShortcut, "-play-dota"}, {micShortcut, "-wizard=microphone"}}
 	if remove {
 		if !strings.EqualFold(filepath.Dir(src), dest) {
 			return fmt.Errorf("Запусти удаление из установленной папки")
@@ -62,7 +64,7 @@ func installation(remove bool, flags string) error {
 			if err := setupMicEffect("remove"); err != nil {
 				return err
 			}
-		} else if checkErr != nil {
+		} else if checkErr != nil && !errors.Is(checkErr, errOtherMicOwner) {
 			return checkErr
 		}
 		if err := configureSteam(config, steamUninstall); err != nil {
@@ -71,9 +73,14 @@ func installation(remove bool, flags string) error {
 		if err := setStartup(false); err != nil {
 			return err
 		}
-		os.Remove(shortcut)
-		os.Remove(playShortcut)
-		os.Remove(micShortcut)
+		for _, v := range links {
+			if err := manageShortcut(v.file, src, v.arg, true); err != nil {
+				return err
+			}
+		}
+		if err := desktopShortcut(src, false, true); err != nil {
+			return err
+		}
 		if _, err := setupGSI(dotakeys.SteamRoots(), true); err != nil {
 			fatalNotice("Проверь файл " + gsiFile + " · " + err.Error())
 		}
@@ -86,6 +93,11 @@ func installation(remove bool, flags string) error {
 		os.Remove(filepath.Join(config, cablePending))
 		return nil
 	}
+	prepare := flags == "prepare"
+	if prepare {
+		flags = "00"
+	}
+	flags, withDesktop := strings.CutPrefix(flags, "desk")
 	flags, withMic := strings.CutPrefix(flags, "mic")
 	choices, err := parseChoices(flags)
 	if err != nil {
@@ -117,9 +129,15 @@ func installation(remove bool, flags string) error {
 	if e != nil {
 		return e
 	}
+	if prepare {
+		return nil
+	}
 	target := filepath.Join(path, "MorphWheels.exe")
-	for _, v := range []struct{ file, arg string }{{shortcut, ""}, {playShortcut, "-play-dota"}, {micShortcut, "-wizard=microphone"}} {
-		if err := writeShortcut(v.file, target, v.arg); err != nil {
+	if err := desktopShortcut(target, withDesktop, false); err != nil {
+		fatalNotice("Проверь ярлык рабочего стола. " + err.Error())
+	}
+	for _, v := range links {
+		if err := manageShortcut(v.file, target, v.arg, false); err != nil {
 			fatalNotice("Не удалось создать ярлык " + v.file + ". Папка программы · " + path)
 		}
 	}
@@ -137,8 +155,14 @@ func installation(remove bool, flags string) error {
 		}
 	}
 	// Skip elevation only for an intact binding with the same effect binary.
-	if withMic && !reusableMic() {
+	micFailed := false
+	_, _, _, profileErr := installedMic()
+	if withMic && errors.Is(profileErr, errOtherMicOwner) {
+		micFailed = true
+		fatalNotice(profileErr.Error())
+	} else if withMic && !reusableMic() {
 		if e := setupMicEffect("install"); e != nil {
+			micFailed = true
 			fatalNotice(e.Error() + ". Клиент установлен. Повторить можно через «Пуск → Настройка микрофона MorphWheels».")
 		}
 	}
@@ -155,6 +179,9 @@ func installation(remove bool, flags string) error {
 			fatalNotice("Не удалось включить наблюдение за Dota 2. Проверь автозапуск в настройках. " + err.Error())
 		}
 	}
+	if micFailed {
+		os.Exit(3)
+	} // partial success, NSIS keeps the repair path
 	return nil
 }
 func steamSetupNotice(msg string) {

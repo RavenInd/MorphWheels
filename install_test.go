@@ -119,3 +119,20 @@ func TestWizardUpgrade(t *testing.T) {
 		t.Fatal("staging left behind", files, e)
 	}
 }
+
+func TestUpdateShortcuts(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, version, "MorphWheels.exe")
+	old := filepath.Join(dir, "0.21.1", "MorphWheels.exe")
+	if !ownShortcut(target, "", old, "") || !ownShortcut(target, "-play-dota", old, "-play-dota") {
+		t.Fatal("missed previous version")
+	}
+	for _, path := range []string{filepath.Join(dir, "custom", "MorphWheels.exe"), filepath.Join(dir, version, "other.exe"), filepath.Join(t.TempDir(), "0.21.1", "MorphWheels.exe")} {
+		if ownShortcut(target, "", path, "") {
+			t.Fatal("foreign shortcut", path)
+		}
+	}
+	if ownShortcut(target, "", old, "-play-dota") {
+		t.Fatal("user modified arguments")
+	}
+}

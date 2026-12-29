@@ -19,6 +19,8 @@ import (
 )
 
 var quadHash string // SHA-256 of the bundled helper, supplied by the release build
+var errOtherMicOwner = errors.New("Микрофон настроен для другого пользователя Windows")
+
 const micConfig = `SOFTWARE\MorphWheelsMic21`
 const micOwner = "{B13D2B68-3421-477A-B66E-6E5D2D2902F9}"
 
@@ -33,7 +35,11 @@ func init() {
 func installedMic() (id, name string, present bool, err error) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, micConfig, registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if errors.Is(err, registry.ErrNotExist) {
-		return "", "", false, nil
+		// A crash between removal of A and registration of B can leave only the recovery record.
+		k, err = registry.OpenKey(registry.LOCAL_MACHINE, micConfig+"Rollback", registry.QUERY_VALUE|registry.WOW64_64KEY)
+		if errors.Is(err, registry.ErrNotExist) {
+			return "", "", false, nil
+		}
 	}
 	if err != nil {
 		return "", "", false, err
@@ -48,8 +54,12 @@ func installedMic() (id, name string, present bool, err error) {
 	if owner != micOwner {
 		return "", "", false, errors.New("Установка микрофона не опознана")
 	}
+	account, e := windows.StringToSid(sid)
+	if e != nil || account.String() != sid {
+		return "", "", false, errors.New("Не распознан владелец профиля микрофона")
+	}
 	if sid != user.User.Sid.String() {
-		return "", "", false, errors.New("Микрофон настроен для другого пользователя Windows")
+		return "", "", false, errOtherMicOwner
 	}
 	guid, _, _ := k.GetStringValue("Endpoint")
 	id = "{0.0.1.00000000}." + guid
