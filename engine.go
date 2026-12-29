@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"example.com/gachiduo/internal/audio"
@@ -13,6 +14,8 @@ import (
 
 // Only the platform event loop mutates this state.
 type live struct {
+	listen       func(context.Context, audio.Route, []byte) error // injectable for isolated tests
+	monitor      *atomic.Pointer[string]
 	directTarget string
 	st           *Studio
 	active       *session
@@ -106,7 +109,9 @@ func (a *app) begin(hot string, p wheel.Point) bool {
 	d.Hint = a.bindings.Hint(name)
 	o := a.active.lib.Options
 	if k == wheel.Sound {
-		if !o.AutoPTT {
+		if q := a.st.quad.Load(); q != nil {
+			d.Hint = "Микрофон · PTT " + a.bindings.TeamPTT
+		} else if !o.AutoPTT {
 			d.Hint = "PTT вручную"
 		} else if a.bindings.TeamPTT == "" {
 			d.Hint = "Назначь PTT команды"
@@ -211,6 +216,34 @@ func (a *app) perform(k wheel.Key, n int) {
 		}
 		return
 	}
+	q := a.st.quad.Load()
+	if q == nil && startQuad != nil && !a.st.webOnly && wantsMic(o) {
+		// Never open a live mic with a bare PTT when auto-connection failed.
+		if o.MuteHeadphones {
+			report("Микрофон не подключён. Проверь раздел «Звук»")
+			return
+		}
+		// Ignore legacy endpoints on this copy even when the installed mic
+		// could not be opened. A local copy may use only the headphone sink.
+		o.Output, o.Mic, o.Monitor = "", "", ""
+		o.AutoPTT, o.LocalPTT = false, false
+	}
+	if q != nil {
+		if !q.active() {
+			report("Дождись подключения микрофона в разделе «Звук»")
+			return
+		}
+		if a.release != nil {
+			report("Дождись окончания фразы")
+			return
+		}
+		// This mode applies to committed sound slots only, never to editor previews.
+		// Keep the saved route intact for the next launch.
+		o.Direct, o.AutoPTT, o.Virtual, o.LocalPTT = true, true, false, false
+		o.Output, o.Mic, o.Monitor = "", "", ""
+		o.Before = max(150, o.Before)
+		o.After = max(150, o.After)
+	}
 	a.stop()
 	route := audio.Route{Output: o.Output, Mic: o.Mic}
 	if o.Virtual {
@@ -225,7 +258,17 @@ func (a *app) perform(k wheel.Key, n int) {
 		return
 	}
 	play := a.play
-	if o.Direct {
+	localOnly := q == nil && startQuad != nil && !a.st.webOnly && !o.Virtual && !o.Direct && o.Output == ""
+	if localOnly {
+		if o.MuteHeadphones {
+			report("Прослушивание отключено. Подключи микрофон в разделе «Звук»")
+			return
+		}
+		// Select the local output after PTT validation. It is not a voice route.
+	}
+	if q != nil {
+		play = q.play
+	} else if o.Direct {
 		var err error
 		play, err = prepareDirect(o, a.directTarget)
 		if err != nil {
@@ -242,12 +285,8 @@ func (a *app) perform(k wheel.Key, n int) {
 			report("Назначь командный PTT в «Клавиши Dota 2»")
 			return
 		}
-		if a.ptt == nil || (!o.Direct && route.Output == "" && !o.LocalPTT) || !a.inputAllowed() || strings.Contains(a.bindings.TeamPTT, "+") || !validHot(a.bindings.TeamPTT) || a.bindings.TeamPTT == a.bindings.PartyPTT || a.bindings.TeamPTT == a.bindings.TeamChat || a.bindings.TeamPTT == a.bindings.AllChat {
+		if a.ptt == nil || (!o.Direct && route.Output == "" && !o.LocalPTT) || !a.inputAllowed() || !validVoiceKey(a.active, a.bindings.TeamPTT, a.bindings.PartyPTT, a.bindings.TeamChat, a.bindings.AllChat) {
 			report("Проверь кнопку командного PTT и маршрут клипа")
-			return
-		}
-		if occupied(a.active, a.bindings.TeamPTT) {
-			report("Клавиша PTT занята")
 			return
 		}
 		release, e := a.ptt(a.bindings.TeamPTT)
@@ -263,20 +302,60 @@ func (a *app) perform(k wheel.Key, n int) {
 	}
 	a.serial++
 	id := a.serial
-	ctx, cancel := context.WithTimeout(a.st.ctx, 15*time.Second)
+	limit := 15 * time.Second
+	if q != nil {
+		limit = 18 * time.Second
+	} // 10 s PCM + warm-up, stream discovery, tail and drain
+	ctx, cancel := context.WithTimeout(a.st.ctx, limit)
 	a.cancel = cancel
-	a.deadline = time.Now().Add(15 * time.Second)
+	a.deadline = time.Now().Add(limit)
 	a.st.playing.Store(true)
 	a.st.note("Звук · " + it.Label)
 	if play == nil {
 		play = audio.Play
 	}
 	raw := gain(it.Sound[44:], it.Gain*o.Volume/100)
+	if localOnly {
+		route.Output = o.Headphones
+	}
+	if q != nil && !o.MuteHeadphones {
+		// Use the same immutable post-gain PCM and no mic. The cue is sent after
+		// the game opens the stream, not at key-down. Never gate PTT on headphones.
+		status := new(atomic.Pointer[string])
+		a.monitor = status
+		sink := a.listen
+		if sink == nil {
+			sink = audio.Play
+		}
+		play = func(ctx context.Context, _ audio.Route, b []byte) error {
+			return q.send(ctx, b, func() {
+				a.wg.Add(1)
+				go func() {
+					defer a.wg.Done()
+					value := "ok"
+					if err := sink(ctx, audio.Route{Output: o.Headphones}, b); err != nil {
+						value = "unavailable"
+						if ctx.Err() != nil {
+							value = "interrupted"
+						}
+					}
+					status.Store(&value)
+				}()
+			})
+		}
+	}
 	duration := time.Duration(len(raw)) * time.Second / (audio.Rate * 2)
 	a.clip = clipReport{ClipMs: duration.Milliseconds(), Route: "local", Result: "playing"}
-	if o.Direct {
+	if q != nil {
+		a.clip.Route = "microphone"
+		if o.MuteHeadphones {
+			a.clip.Monitor = "off"
+		} else {
+			a.clip.Monitor = "pending"
+		}
+	} else if o.Direct {
 		a.clip.Route = "direct"
-	} else if route.Output != "" {
+	} else if route.Output != "" && !localOnly {
 		a.clip.Route = "output"
 	}
 	snapshot := a.clip
@@ -351,10 +430,12 @@ func waitFor(ctx context.Context, d time.Duration) error {
 // Only the platform event loop owns these timings. Persist no user strings,
 // file paths, device identifiers, or shortcut names in exported diagnostics.
 type clipReport struct {
-	Route  string `json:"route"`
-	Result string `json:"result"`
-	ClipMs int64  `json:"clipMs"`
-	HeldMs int64  `json:"pttHeldMs"`
+	Monitor string `json:"monitor,omitempty"`
+	Code    string `json:"code,omitempty"`
+	Route   string `json:"route"`
+	Result  string `json:"result"`
+	ClipMs  int64  `json:"clipMs"`
+	HeldMs  int64  `json:"pttHeldMs"`
 }
 
 func (a *app) releaseVoice(state string, err error) {
@@ -373,21 +454,40 @@ func (a *app) releaseVoice(state string, err error) {
 		return
 	}
 	report := a.clip
+	if a.monitor != nil {
+		if result := a.monitor.Load(); result != nil {
+			report.Monitor = *result
+		}
+		a.monitor = nil
+	}
 	a.clip = clipReport{}
 	report.Result = state
 	stage := "Остановлено"
 	if err != nil {
 		report.Result = "error"
+		if why, ok := err.(*routeFailure); ok {
+			report.Code = why.code
+		}
 		stage = "Ошибка звука · " + err.Error()
 	} else if state == "complete" {
 		stage = "Воспроизведение завершено"
 	}
 	dest := "Только у тебя · клип не направлялся в Dota"
 	switch report.Route {
+	case "microphone":
+		dest = "Микрофон · передача прервана"
+		if state == "complete" && err == nil {
+			dest = "Микрофон · эффект обработал фразу. Приём командой не подтверждён"
+		}
 	case "direct":
 		dest = "Прямой режим · приём командой не подтверждён"
 	case "output":
 		dest = "Выбранный выход · приём командой не подтверждён"
+	}
+	if report.Monitor == "ok" {
+		dest += " · Копия воспроизведена в наушниках"
+	} else if report.Monitor == "unavailable" {
+		dest += " · Проверь выход наушников"
 	}
 	a.st.lastClip.Store(&report)
 	if a.st.english() {
@@ -397,10 +497,17 @@ func (a *app) releaseVoice(state string, err error) {
 			held = strings.ReplaceAll(held, " мс", " ms")
 		}
 		dest = "Local playback only"
-		if report.Route == "direct" {
+		if report.Route == "microphone" {
+			dest = "Microphone · reception unconfirmed"
+		} else if report.Route == "direct" {
 			dest = "Direct · reception unconfirmed"
 		} else if report.Route == "output" {
 			dest = "Selected output · reception unconfirmed"
+		}
+		if report.Monitor == "ok" {
+			dest += " · Headphones playback complete"
+		} else if report.Monitor == "unavailable" {
+			dest += " · Check headphones output"
 		}
 		a.st.outcome(wheel.Sound, fmt.Sprintf("%s · clip %d ms · %s · %s", englishStatus(stage), report.ClipMs, held, dest))
 	} else {

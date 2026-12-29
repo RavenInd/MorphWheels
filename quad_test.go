@@ -1,0 +1,155 @@
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+	"unsafe"
+
+	"example.com/gachiduo/internal/audio"
+	"example.com/gachiduo/internal/wheel"
+)
+
+func testQuad() (*quadRun, *quadBox) {
+	b := new(quadBox)
+	b.Magic.Store(quadMagic)
+	b.State.Store(quadReady)
+	q := &quadRun{box: b}
+	q.phase.Store(quadReady)
+	return q, b
+}
+func awaitSeq(t *testing.T, b *quadBox) uint32 {
+	t.Helper()
+	until := time.Now().Add(3 * time.Second)
+	for b.Seq.Load() == 0 && time.Now().Before(until) {
+		time.Sleep(time.Millisecond)
+	}
+	if b.Seq.Load() == 0 {
+		t.Fatal("no request")
+	}
+	return b.Seq.Load()
+}
+func TestQuadWheel(t *testing.T) {
+	for _, mode := range []string{"drain", "esc", "other", "nosamples", "stop", "disconnect"} {
+		t.Run(mode, func(t *testing.T) {
+			s, a := enabledFixture(t)
+			q, b := testQuad()
+			s.quad.Store(q)
+			o := &a.active.lib.Options
+			o.AutoPTT, o.LocalPTT = false, false
+			o.Before, o.After = 0, 0
+			o.Output = "other output"
+			r := a.active.wheels()[len(a.active.wheels())-1]
+			r.Items[0].Sound[44] = 100
+			a.play = func(context.Context, audio.Route, []byte) error { t.Error("local fallback"); return nil }
+			var down, up time.Time
+			releases := 0
+			a.ptt = func(k string) (func(), error) {
+				if k != "MOUSE4" || !down.IsZero() {
+					t.Fatal(k)
+				}
+				down = time.Now()
+				return func() { up = time.Now(); releases++ }, nil
+			}
+			if !a.begin("F11", wheel.Point{}) {
+				t.Fatal("no wheel")
+			}
+			a.finish("F11", wheel.Point{Y: -210}, true)
+			seq := awaitSeq(t, b)
+			if b.Size.Load() != 9600 || b.PCM[0] != 80 || !up.IsZero() || time.Since(down) < 149*time.Millisecond {
+				t.Fatal(b.Size.Load(), b.PCM[0], up)
+			}
+			var drained time.Time
+			switch mode {
+			case "esc":
+				a.abort()
+			case "stop":
+				q.stopping.Store(true)
+				s.stopAll()
+				a.syncLibrary()
+			case "disconnect":
+				b.State.Store(quadFailed)
+			case "other":
+				b.Result.Store(4)
+				b.Ack.Store(seq)
+			case "nosamples":
+				b.Ack.Store(seq)
+			default:
+				time.Sleep(210 * time.Millisecond)
+				a.poll()
+				if releases != 0 {
+					t.Fatal("PTT released before acknowledgement")
+				}
+				a.perform(wheel.Sound, 1)
+				if releases != 0 {
+					t.Fatal("second clip interrupted the first")
+				}
+				drained = time.Now()
+				b.Blocks.Store(20)
+				b.Ack.Store(seq)
+			}
+			a.wg.Wait()
+			a.poll()
+			report := s.lastClip.Load()
+			if o.AutoPTT || o.LocalPTT || o.Output != "other output" || report == nil || report.Route != "microphone" || report.ClipMs != 100 || releases != 1 || up.IsZero() || a.release != nil {
+				t.Fatal(report, up, down)
+			}
+			switch mode {
+			case "esc", "stop":
+				if report.Result != "cancelled" || b.Cancel.Load() != seq {
+					t.Fatal(report, b.Cancel.Load())
+				}
+			case "drain":
+				if report.Result != "complete" || up.Sub(drained) < 149*time.Millisecond || report.HeldMs < 500 {
+					t.Fatal(report)
+				}
+				t.Logf("PTT held for %d ms, including %d ms after acknowledgement", report.HeldMs, up.Sub(drained).Milliseconds())
+			default:
+				if report.Result != "error" {
+					t.Fatal(report)
+				}
+			}
+		})
+	}
+}
+func TestQuadFrame(t *testing.T) {
+	q, b := testQuad()
+	if unsafe.Sizeof(*b) != 960044 || unsafe.Offsetof(b.PCM) != 44 {
+		t.Fatal("ABI")
+	}
+	for _, n := range []int{0, 1, 960001, 960002} {
+		if q.play(t.Context(), audio.Route{}, make([]byte, n)) == nil {
+			t.Fatal(n)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	result := make(chan error, 1)
+	go func() { result <- q.play(ctx, audio.Route{}, make([]byte, 960000)) }()
+	seq := awaitSeq(t, b)
+	if b.Size.Load() != 960000 {
+		t.Fatal("10 s")
+	}
+	cancel()
+	if <-result == nil || b.Cancel.Load() != seq {
+		t.Fatal("missing cancel")
+	}
+	if q.play(t.Context(), audio.Route{}, make([]byte, 256)) == nil {
+		t.Fatal("unacknowledged overwrite")
+	}
+}
+func TestQuadGuard(t *testing.T) {
+	s, a := enabledFixture(t)
+	q, _ := testQuad()
+	s.quad.Store(q)
+	a.ptt = func(string) (func(), error) { t.Fatal("unexpected PTT"); return nil, nil }
+	for _, k := range []string{"", "MOUSE5", "ENTER", "F11", "CTRL+V"} {
+		a.bindings.TeamPTT = k
+		a.perform(wheel.Sound, 1)
+	}
+	q.phase.Store(quadStarting)
+	a.bindings.TeamPTT = "MOUSE4"
+	a.perform(wheel.Sound, 1)
+	if s.lastClip.Load() != nil {
+		t.Fatal("unexpected clip")
+	}
+}

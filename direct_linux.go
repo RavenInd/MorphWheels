@@ -26,6 +26,7 @@ type pwItem struct {
 	Info struct {
 		Props      map[string]any
 		State      string
+		Direction  string
 		InputPort  uint32 `json:"input-port-id"`
 		InputNode  uint32 `json:"input-node-id"`
 		OutputNode uint32 `json:"output-node-id"`
@@ -47,83 +48,134 @@ func (p pwItem) pair() []string { return []string{fmt.Sprint(p.ID), p.prop("obje
 
 var noStream = errors.New("Не найден единственный активный вход Dota 2 с подключённым микрофоном")
 
+// pw-dump from the native client and pipewire-pulse may expose a different
+// set of properties. Verify the process against the active Hyprland window;
+// never fall back to the only recorder or to an application display name.
 func pwTarget(b []byte, pid string) ([]string, string, error) {
 	var graph []pwItem
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
-	if dec.Decode(&graph) != nil || pid == "" || pid == "0" {
+	if pid == "" || pid == "0" {
 		return nil, "", noStream
 	}
-	ids := map[uint32]pwItem{}
+	if dec.Decode(&graph) != nil || graph == nil || dec.Decode(new(any)) != io.EOF {
+		return nil, "", routeFail("PW01", "Не удалось разобрать граф PipeWire", false)
+	}
+	ids := make(map[uint32]pwItem, len(graph))
 	for _, n := range graph {
 		ids[n.ID] = n
 	}
 	var dest pwItem
+	streams, active, other, paused, unknown := 0, 0, 0, 0, 0
 	for _, n := range graph {
-		if !n.kind("Node") || n.prop("media.class") != "Stream/Input/Audio" || n.Info.State != "running" {
+		if !n.kind("Node") || n.prop("media.class") != "Stream/Input/Audio" {
 			continue
 		}
+		streams++
 		client := ids[n.number("client.id")]
-		proc, binary := n.prop("application.process.id"), n.prop("application.process.binary")
-		if proc == "" {
-			proc = client.prop("application.process.id")
+		if !client.kind("Client") {
+			client = pwItem{}
 		}
-		if binary == "" {
-			binary = client.prop("application.process.binary")
+		prop := func(key string) string {
+			if v := n.prop(key); v != "" {
+				return v
+			}
+			return client.prop(key)
 		}
-		if proc != pid || !(strings.EqualFold(binary, "dota2") || strings.EqualFold(binary, "dota2.exe")) {
+		proc, binary := prop("application.process.id"), prop("application.process.binary")
+		peer := prop("pipewire.sec.pid")
+		// A host PID from PipeWire can disambiguate the PID seen inside the game runtime.
+		// Only use this fallback if the binary is Dota or was omitted by the producer.
+		isGame := strings.EqualFold(filepath.Base(binary), "dota2") || strings.EqualFold(filepath.Base(binary), "dota2.exe")
+		own := (proc == pid && isGame) || (peer == pid && (isGame || binary == ""))
+		if n.Info.State != "running" {
+			if own {
+				paused++
+			}
+			continue
+		}
+		active++
+		if !own {
+			if isGame {
+				other++
+			} else if proc == pid || peer == pid {
+				unknown++
+			}
 			continue
 		}
 		if dest.ID != 0 {
-			return nil, "", noStream
+			return nil, "", routeFail("PW06", "Несколько активных входов Dota. Закрой тест микрофона в игре", false)
 		}
 		dest = n
 	}
 	if dest.ID == 0 {
-		return nil, "", noStream
+		if paused > 0 {
+			return nil, "", routeFail("PW04", "Поток Dota найден, но запись не началась", true)
+		}
+		if other > 0 {
+			return nil, "", routeFail("PW05", "PID записи Dota отличается от PID окна", true)
+		}
+		if unknown > 0 {
+			return nil, "", routeFail("PW15", "Имя процесса записи не подтверждено", true)
+		}
+		if active > 0 {
+			return nil, "", routeFail("PW03", fmt.Sprintf("Активных входов %d, поток Dota не опознан", active), true)
+		}
+		return nil, "", routeFail("PW02", fmt.Sprintf("Нет активной записи. Потоков ввода %d", streams), true)
 	}
 	args := dest.pair()
 	var name string
 	var mic uint32
 	ports := []pwItem{}
 	for _, n := range graph {
-		if n.kind("Port") && n.number("node.id") == dest.ID && n.prop("port.direction") == "in" {
-			if n.prop("format.dsp") != "32 bit float mono audio" {
-				return nil, "", noStream
-			}
-			ports = append(ports, n)
+		if !n.kind("Port") || n.number("node.id") != dest.ID {
+			continue
 		}
+		dir := n.prop("port.direction")
+		if dir != "in" && !(dir == "" && n.Info.Direction == "input") {
+			continue
+		}
+		if n.prop("format.dsp") != "32 bit float mono audio" {
+			return nil, "", routeFail("PW07", "Порт записи Dota не поддерживает DSP float32", true)
+		}
+		ports = append(ports, n)
 	}
 	if len(ports) < 1 || len(ports) > 2 {
-		return nil, "", noStream
+		return nil, "", routeFail("PW08", fmt.Sprintf("Портов ввода Dota %d, нужно 1 или 2", len(ports)), len(ports) == 0)
 	}
 	sort.Slice(ports, func(i, j int) bool { return ports[i].ID < ports[j].ID })
-	for _, p := range ports {
+	for _, port := range ports {
 		var link pwItem
 		for _, l := range graph {
-			if !l.kind("Link") || l.Info.InputNode != dest.ID || l.Info.InputPort != p.ID {
+			if !l.kind("Link") || l.Info.InputNode != dest.ID || l.Info.InputPort != port.ID {
 				continue
 			}
-			source := ids[l.Info.OutputNode]
-			if link.ID != 0 || l.Info.State != "active" || !source.kind("Node") || source.prop("media.class") != "Audio/Source" || source.prop("node.virtual") == "true" || mic != 0 && mic != source.ID {
-				return nil, "", noStream
+			src := ids[l.Info.OutputNode]
+			if link.ID != 0 || mic != 0 && mic != src.ID {
+				return nil, "", routeFail("PW09", "У входа Dota несколько источников", false)
 			}
-			mic = source.ID
+			if l.Info.State != "active" || !src.kind("Node") {
+				return nil, "", routeFail("PW10", "Подключение микрофона к игре ещё не активно", true)
+			}
+			if src.prop("media.class") != "Audio/Source" || src.prop("node.virtual") == "true" || src.prop("node.virtual") == "1" {
+				return nil, "", routeFail("PW11", "В игре нужен обычный микрофон без виртуального источника и мониторинга", false)
+			}
 			link = l
-			name = source.prop("node.description")
+			mic = src.ID
+			name = src.prop("node.description")
 			if name == "" {
-				name = source.prop("node.name")
+				name = src.prop("node.name")
 			}
 		}
 		if link.ID == 0 {
-			return nil, "", noStream
+			return nil, "", routeFail("PW12", "К входу Dota не подключён микрофон", true)
 		}
-		args = append(args, p.pair()...)
+		args = append(args, port.pair()...)
 		args = append(args, link.pair()...)
 	}
 	for _, v := range args {
 		if n, e := strconv.ParseUint(v, 10, 64); e != nil || n == 0 {
-			return nil, "", noStream
+			return nil, "", routeFail("PW13", "PipeWire не предоставил серийный номер соединения", true)
 		}
 	}
 	return args, name, nil
@@ -138,9 +190,9 @@ func isDotaPID(pid string) bool {
 }
 func probePW(ctx context.Context, pid string) ([]string, string, error) {
 	if !isDotaPID(pid) {
-		return nil, "", noStream
+		return nil, "", routeFail("PW14", "Окно Dota сменило процесс", false)
 	}
-	c, cancel := context.WithTimeout(ctx, 650*time.Millisecond)
+	c, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
 	defer cancel()
 	cmd := exec.CommandContext(c, "pw-dump", "-N")
 	out, e := cmd.StdoutPipe()
@@ -150,10 +202,14 @@ func probePW(ctx context.Context, pid string) ([]string, string, error) {
 	if e = cmd.Start(); e != nil {
 		return nil, "", e
 	}
-	data, e := io.ReadAll(io.LimitReader(out, 16<<20))
+	data, e := io.ReadAll(io.LimitReader(out, (32<<20)+1))
 	out.Close()
-	if cmd.Wait() != nil || e != nil {
-		return nil, "", errors.New("Не удалось прочитать граф PipeWire")
+	end := cmd.Wait()
+	if len(data) > 32<<20 {
+		return nil, "", routeFail("PW16", "Граф PipeWire больше 32 МБ", false)
+	}
+	if end != nil || e != nil {
+		return nil, "", routeFail("PW17", "Не удалось получить граф через pw-dump", true)
 	}
 	return pwTarget(data, pid)
 }
@@ -187,19 +243,15 @@ func prepareDirect(_ Preferences, target string) (func(context.Context, audio.Ro
 		return nil, e
 	}
 	return func(ctx context.Context, _ audio.Route, pcm []byte) error {
-		var args []string
-		var e error
-		for i := 0; i < 4; i++ {
-			args, _, e = probePW(ctx, m[2])
-			if e == nil {
-				break
-			}
-			if err := waitDelay(ctx, 60); err != nil {
-				return err
-			}
-		}
+		args, e := awaitPW(ctx, m[2], probePW, 1650*time.Millisecond, 110*time.Millisecond)
 		if e != nil {
 			return e
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !isDotaPID(m[2]) {
+			return routeFail("PW14", "Процесс Dota завершился", false)
 		}
 		return voiceSend(ctx, path, args, pcm)
 	}, nil
@@ -241,19 +293,32 @@ func hyprKey(k string) string {
 	}
 	return ""
 }
+
+var hyprAddress = regexp.MustCompile(`^0x[0-9a-fA-F]{1,16}$`)
+var hyprToken = regexp.MustCompile(`^([A-Za-z0-9_]{1,16}|mouse:27[56])$`)
+
 func keyStateCmd(lua bool, key, state, addr string) string {
+	if !hyprAddress.MatchString(addr) || !hyprToken.MatchString(key) || (state != "down" && state != "up") {
+		return ""
+	}
 	if lua {
 		return fmt.Sprintf("hl.dsp.send_key_state({ mods = \"\", key = %q, state = %q, window = %q })", key, state, "address:"+addr)
 	}
 	return "sendkeystate ," + key + "," + state + ",address:" + addr
 }
 func shortcutCmd(lua bool, mods, key, addr string) string {
+	if !hyprAddress.MatchString(addr) || (!hyprToken.MatchString(key) && key != "code:55") || (mods != "" && mods != "SHIFT" && mods != "CTRL") {
+		return ""
+	}
 	if lua {
 		return fmt.Sprintf("hl.dsp.send_shortcut({ mods = %q, key = %q, window = %q })", mods, key, "address:"+addr)
 	}
 	return "sendshortcut " + mods + "," + key + ",address:" + addr
 }
 func (p *portal) dispatch(command string) error {
+	if command == "" {
+		return errors.New("Invalid shortcut")
+	}
 	conn, e := net.DialTimeout("unix", filepath.Join(p.dir, ".socket.sock"), 150*time.Millisecond)
 	if e != nil {
 		return e

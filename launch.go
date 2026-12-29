@@ -36,7 +36,7 @@ func (m *launchMode) useOverlay(fs *flag.FlagSet, snapshot bool) (bool, error) {
 type point struct{ X, Y int32 }
 type rect struct{ L, T, R, B int32 }
 
-// Place relative to the client area, irrespective of the mouse or window chrome.
+// Center inside the supplied signed rectangle, independent of the pointer.
 func placeWheel(r rect, size int32) (point, string) {
 	if size <= 0 || r.R-r.L < size || r.B-r.T < size {
 		return point{}, "WINDOW_TOO_SMALL"

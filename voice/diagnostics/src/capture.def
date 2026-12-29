@@ -1,0 +1,5 @@
+LIBRARY MorphAudioCapture
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE
+    MorphAudioOfflineTest

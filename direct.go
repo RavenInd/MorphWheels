@@ -95,6 +95,12 @@ func voiceSend(ctx context.Context, path string, args []string, pcm []byte) erro
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if len(args) == 6 || len(args) == 10 {
+			if ex, ok := err.(*exec.ExitError); ok {
+				return helperProblem(ex.ExitCode())
+			}
+			return routeFail("MV01", "Не удалось запустить MorphVoice", false)
+		}
 		if ex, ok := err.(*exec.ExitError); ok && ex.ExitCode() == 6 && len(args) == 2 {
 			return errors.New("Клип остановлен. Закрой другие приложения записи и проверь голосовой чат Dota")
 		}

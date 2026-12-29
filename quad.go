@@ -1,0 +1,198 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"example.com/gachiduo/internal/audio"
+)
+
+// Mirror of voice/session/box.hpp. Only the helper sees the APO mapping.
+const quadMagic = 0x4d572001
+const (
+	quadStarting uint32 = iota + 1
+	quadReady
+	quadClosing
+	quadClosed
+	quadFailed
+)
+
+type quadBox struct {
+	Magic, State, Stop, Pulse, Seq, Ack, Cancel, Size, Result, Blocks, Started atomic.Uint32
+	PCM                                                                        [960000]byte
+}
+type quadRun struct {
+	input    atomic.Pointer[audio.Endpoint]
+	phase    atomic.Uint32
+	stopping atomic.Bool
+	mu       sync.RWMutex // do not release the mapping while a clip still uses it
+	box      *quadBox
+}
+
+var configuredMic = func() string { return "" }
+var checkEffect func(context.Context) error
+var startQuad func(*Studio, *quadRun, string) error
+
+func (s *Studio) quadStatus() uint32 {
+	if q := s.quad.Load(); q != nil {
+		return q.phase.Load()
+	}
+	return 0
+}
+
+func (s *Studio) sessionInput() string {
+	if q := s.quad.Load(); q != nil {
+		if d := q.input.Load(); d != nil {
+			return d.Name
+		}
+	}
+	return configuredMic()
+}
+func (s *Studio) setQuad(action string) error {
+	if s.webOnly || startQuad == nil {
+		return errors.New("Нужна настольная версия MorphWheels для Windows")
+	}
+	if action == "stop" {
+		if q := s.quad.Load(); q != nil {
+			q.stopping.Store(true)
+			q.phase.Store(quadClosing)
+			s.stopAll()
+		}
+		return nil
+	}
+	if action == "check" {
+		if checkEffect == nil || s.keyPath != "" || s.leaving() || configuredMic() == "" {
+			return errors.New("Сначала настрой микрофон через меню «Пуск»")
+		}
+		if !s.configuring.CompareAndSwap(false, true) {
+			return errors.New("Уже открыт запрос на изменение микрофона")
+		}
+		defer s.configuring.Store(false)
+		if s.game.Load() || s.playing.Load() || !dotaClosed() {
+			return errors.New("Для проверки закрой Dota 2 и останови воспроизведение")
+		}
+		if q := s.quad.Load(); q != nil && !q.active() {
+			return errors.New("Дождись подключения микрофона в разделе «Звук»")
+		}
+		ctx, cancel := context.WithTimeout(s.ctx, 8*time.Second)
+		defer cancel()
+		return checkEffect(ctx)
+	}
+	if action != "start" {
+		return errors.New("Неизвестное действие")
+	}
+	if !s.configuring.CompareAndSwap(false, true) {
+		return errors.New("Уже открыт запрос на изменение микрофона")
+	}
+	defer s.configuring.Store(false)
+	if action == "start" {
+		if s.cableWarning.Load() || s.pendingVoice() || s.relay.Load() != nil {
+			return errors.New("Сначала заверши прежнюю настройку звука")
+		}
+		lib := s.current.Load()
+		k := s.effective(lib.lib.Options)
+		if k.TeamPTT == "" || !validVoiceKey(lib, k.TeamPTT, k.PartyPTT, k.TeamChat, k.AllChat) {
+			return errors.New("Назначь свободную кнопку «PTT команды» в настройках MorphWheels и Dota 2")
+		}
+	}
+	q := new(quadRun)
+	s.quadMessage.Store("")
+	q.phase.Store(quadStarting)
+	if !s.quad.CompareAndSwap(nil, q) {
+		return errors.New("Сеанс уже запущен")
+	}
+	s.stopAll()
+	go func() {
+		err := startQuad(s, q, action)
+		q.stopping.Store(true)
+		s.stopAll()
+		if err != nil {
+			s.note(err.Error())
+			s.quadMessage.Store(err.Error())
+		} else {
+			s.quadMessage.Store("Сеанс завершён")
+		}
+		s.quad.CompareAndSwap(q, nil)
+	}()
+	return nil
+}
+
+func (q *quadRun) active() bool {
+	return !q.stopping.Load() && q.phase.Load() == quadReady
+}
+func (q *quadRun) play(ctx context.Context, _ audio.Route, pcm []byte) error {
+	return q.send(ctx, pcm, nil)
+}
+func (q *quadRun) send(ctx context.Context, pcm []byte, cue func()) error {
+	q.mu.RLock()
+	defer q.mu.RUnlock()
+	b := q.box
+	if !q.active() || b == nil || b.State.Load() != quadReady || b.Magic.Load() != quadMagic {
+		return errors.New("Сеанс микрофона завершён")
+	}
+	if len(pcm) == 0 || len(pcm) > len(b.PCM) || len(pcm)%2 != 0 {
+		return errors.New("Неверный размер клипа")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	prev := b.Seq.Load()
+	if prev != b.Ack.Load() {
+		return errors.New("Микрофон ещё завершает предыдущую фразу")
+	}
+	seq := prev + 1
+	if seq == 0 {
+		seq = 1
+	}
+	b.Cancel.Store(0)
+	b.Started.Store(0)
+	copy(b.PCM[:], pcm)
+	b.Size.Store(uint32(len(pcm)))
+	b.Seq.Store(seq)
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			b.Cancel.Store(seq)
+			return ctx.Err()
+		case <-tick.C:
+			if !q.active() || b.State.Load() != quadReady || b.Stop.Load() != 0 {
+				b.Cancel.Store(seq)
+				return errors.New("Сеанс микрофона остановлен")
+			}
+			if cue != nil && b.Started.Load() == seq && ctx.Err() == nil {
+				cue()
+				cue = nil
+			}
+			if b.Ack.Load() == seq {
+				if b.Result.Load() == 0 && b.Blocks.Load() > 0 {
+					return nil
+				}
+				return quadProblem(b.Result.Load())
+			}
+		}
+	}
+}
+func quadProblem(code uint32) error {
+	reasons := []string{
+		"Эффект не подтвердил обработку звука",
+		"Окно Dota 2 потеряло фокус",
+		"Dota 2 не открыла выбранный микрофон. Проверь вход и клавишу командного чата",
+		"Несколько сеансов записи. Закрой другие приложения с микрофоном",
+		"Микрофон использует другое приложение. Проверь вход в Dota 2",
+		"Микрофон заглушён или громкость на нуле",
+		"Эффект микрофона сообщил об ошибке",
+		"Dota открыла вход, но эффект не подключился",
+		"Аудиопоток прервался до конца фразы",
+		"Передача отменена",
+		"Не удалось проверить сеанс записи микрофона",
+	}
+	if code >= uint32(len(reasons)) {
+		code = 0
+	}
+	return errors.New(reasons[code])
+}

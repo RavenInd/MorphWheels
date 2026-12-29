@@ -3,9 +3,32 @@ package main
 import (
 	"example.com/gachiduo/internal/dotakeys"
 	"fmt"
+	"strings"
 )
 
 func installation(remove bool, flags string) error {
+	if !remove {
+		switch {
+		case flags == "nix-auto":
+			return nixConfigure(true, "")
+		case flags == "nix-status":
+			return nixConfigure(false, "")
+		case strings.HasPrefix(flags, "nix-auto-"):
+			id := strings.TrimPrefix(flags, "nix-auto-")
+			if validSteamID.MatchString(id) {
+				return nixConfigure(true, id)
+			}
+		case flags == "nix-remove":
+			return nixRemove()
+		}
+	}
+	if remove && flags == "" {
+		if gameRunning() || isStudioOnline() {
+			return fmt.Errorf("Сначала закрой игру и MorphWheels")
+		}
+		_, err := setupGSI(dotakeys.SteamRoots(), true)
+		return err
+	}
 	return fmt.Errorf("Для NixOS используй пакет Nix")
 }
 

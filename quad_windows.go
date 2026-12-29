@@ -1,0 +1,279 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+var quadHash string // SHA-256 of the bundled helper, supplied by the release build
+const micConfig = `SOFTWARE\MorphWheelsMic21`
+const micOwner = "{B13D2B68-3421-477A-B66E-6E5D2D2902F9}"
+
+func init() {
+	startQuad = launchQuad
+	checkEffect = checkInstalledEffect
+	configuredMic = func() string { _, name, _, _ := installedMic(); return name }
+}
+
+// Persistent registration is distinct from a pending Mic Check rollback.
+// This code reads the installer-owned values only.
+func installedMic() (id, name string, present bool, err error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, micConfig, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if errors.Is(err, registry.ErrNotExist) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	defer k.Close()
+	owner, _, _ := k.GetStringValue("Owner")
+	sid, _, _ := k.GetStringValue("Account")
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", "", false, err
+	}
+	if owner != micOwner {
+		return "", "", false, errors.New("Установка микрофона не опознана")
+	}
+	if sid != user.User.Sid.String() {
+		return "", "", false, errors.New("Микрофон настроен для другого пользователя Windows")
+	}
+	guid, _, _ := k.GetStringValue("Endpoint")
+	id = "{0.0.1.00000000}." + guid
+	installed, _, _ := k.GetIntegerValue("Installed")
+	if installed != 1 || !micEndpoint.MatchString(id) {
+		return "", "", true, errors.New("Установка эффекта не завершена. Открой «Настройка микрофона MorphWheels» в меню «Пуск»")
+	}
+	name, _, _ = k.GetStringValue("Label")
+	if name == "" {
+		name = "Микрофон Windows"
+	}
+	return id, name, true, nil
+}
+
+type quadShell struct {
+	size, mask                    uint32
+	hwnd                          uintptr
+	verb, file, args, cwd         *uint16
+	show                          int32
+	inst, idList, class, classKey uintptr
+	hot                           uint32
+	icon                          uintptr
+	process                       windows.Handle
+}
+
+var shellExQuad = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
+var openQuadMap = windows.NewLazySystemDLL("kernel32.dll").NewProc("OpenFileMappingW")
+
+func micProgram() (string, error) {
+	path, err := voiceTool("MorphSession.exe")
+	if err != nil {
+		return "", errors.New("Переустанови MorphWheels. Модуль MorphSession.exe не найден")
+	}
+	hash, err := bundleHash(path)
+	if err != nil || hex.EncodeToString(hash[:]) != quadHash {
+		return "", errors.New("Проверка MorphSession.exe не пройдена. Переустанови MorphWheels")
+	}
+	return path, nil
+}
+
+// Start the audio player as a normal child process. No shell verb or
+// implicit elevation, even on errors. Arguments cannot choose a setup mode.
+func quadProcess(nonce string) (windows.Handle, error) {
+	path, err := micProgram()
+	if err != nil {
+		return 0, err
+	}
+	cmd := exec.Command(path, "start", strconv.Itoa(os.Getpid()), nonce)
+	cmd.Dir = filepath.Dir(path)
+	if err = cmd.Start(); err != nil {
+		return 0, err
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
+	go func() { _ = cmd.Wait() }()
+	return h, err
+}
+
+// This optional check never handles PCM in Go and cannot change the binding.
+func checkInstalledEffect(ctx context.Context) error {
+	path, err := micProgram()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, path, "check", strconv.Itoa(os.Getpid()))
+	cmd.Dir = filepath.Dir(path)
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return errors.New("Проверка микрофона прервана")
+		}
+		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 21 {
+			return errors.New("Эффект не ответил. Закрой другие приложения записи и проверь улучшения звука Windows")
+		}
+		return errors.New("Не удалось проверить установленный микрофон. Проверь подключение и настройку эффекта")
+	}
+	return nil
+}
+
+// Called exclusively by installation(), including explicit maintenance.
+// There is no elevated server and no command IPC on this path.
+func adminMicProcess(action string) (windows.Handle, error) {
+	if action != "install" && action != "remove" {
+		return 0, errors.New("Недопустимое действие установки")
+	}
+	path, err := micProgram()
+	if err != nil {
+		return 0, err
+	}
+	arg := fmt.Sprintf("%s %d", action, os.Getpid())
+	info := quadShell{mask: 0x40 | 0x100 | 0x400, verb: wide("runas"), file: wide(path), args: wide(arg), cwd: wide(filepath.Dir(path)), show: 1}
+	info.size = uint32(unsafe.Sizeof(info))
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if hr := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); hr == nil || hr == windows.Errno(1) {
+		defer windows.CoUninitialize()
+	}
+	ret, _, e := shellExQuad.Call(uintptr(unsafe.Pointer(&info)))
+	runtime.KeepAlive(&info)
+	if ret == 0 || info.process == 0 {
+		return 0, fmt.Errorf("Настройка микрофона отменена или недоступна · %v", e)
+	}
+	return info.process, nil
+}
+func setupMicEffect(action string) error {
+	proc, err := adminMicProcess(action)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(proc)
+	if state, e := windows.WaitForSingleObject(proc, windows.INFINITE); e != nil || state != windows.WAIT_OBJECT_0 {
+		return errors.New("Не удалось дождаться настройки микрофона")
+	}
+	var code uint32
+	if e := windows.GetExitCodeProcess(proc, &code); e != nil {
+		return e
+	}
+	if code == 2 {
+		return errors.New("Настройка микрофона отменена")
+	}
+	if code != 0 {
+		return errors.New("Настройка микрофона не завершена")
+	}
+	return nil
+}
+func quadMap(nonce string) (*quadBox, func()) {
+	const rights = windows.FILE_MAP_READ | windows.FILE_MAP_WRITE
+	name := wide(`Local\MorphWheels.Quad.` + nonce)
+	v, _, _ := openQuadMap.Call(rights, 0, uintptr(unsafe.Pointer(name)))
+	runtime.KeepAlive(name)
+	if v == 0 {
+		return nil, nil
+	}
+	defer windows.CloseHandle(windows.Handle(v))
+	ptr, e := windows.MapViewOfFile(windows.Handle(v), rights, 0, 0, unsafe.Sizeof(quadBox{}))
+	if e != nil || ptr == 0 {
+		return nil, nil
+	}
+	// MapViewOfFile returns a native LPVOID represented by x/sys as a machine
+	// word. Read it as a pointer to the pointer-free IPC layout. Windows owns
+	// this view until UnmapViewOfFile, guarded by quadRun.mu.
+	release := func() { windows.UnmapViewOfFile(ptr) }
+	if ptr%unsafe.Alignof(quadBox{}) != 0 || unsafe.Sizeof(quadBox{}) != 960044 {
+		release()
+		return nil, nil
+	}
+	box := *(**quadBox)(unsafe.Pointer(&ptr))
+	if box.Magic.Load() != quadMagic {
+		release()
+		return nil, nil
+	}
+	return box, release
+}
+func launchQuad(s *Studio, q *quadRun, action string) error {
+	var token [16]byte
+	if _, e := rand.Read(token[:]); e != nil {
+		return e
+	}
+	nonce := hex.EncodeToString(token[:])
+	if action != "start" {
+		return errors.New("Выбери настройку через меню «Пуск»")
+	}
+	target, _, present, err := installedMic()
+	if err != nil {
+		return err
+	}
+	if !present {
+		return errors.New("Чтобы установить эффект, открой «Настройка микрофона MorphWheels» в меню «Пуск»")
+	}
+	d, err := q.waitInput(s.ctx, target, endpointChoice, 400*time.Millisecond)
+	if err != nil {
+		if q.stopping.Load() || s.ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+	q.input.Store(&d)
+	if q.stopping.Load() || s.ctx.Err() != nil {
+		return nil
+	}
+	proc, err := quadProcess(nonce)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(proc)
+	var box *quadBox
+	var unmap func()
+	defer func() {
+		q.stopping.Store(true)
+		q.mu.Lock()
+		q.box = nil
+		if unmap != nil {
+			unmap()
+		}
+		q.mu.Unlock()
+	}()
+	for {
+		rc, err := windows.WaitForSingleObject(proc, 65)
+		if err != nil {
+			return err
+		}
+		if rc == windows.WAIT_OBJECT_0 {
+			if box != nil && box.State.Load() == quadClosed {
+				return nil
+			}
+			return errors.New("Не удалось подключить микрофон. Проверь вход и его эффекты в Windows")
+		}
+		if box == nil {
+			box, unmap = quadMap(nonce)
+			if box == nil {
+				continue
+			}
+			q.mu.Lock()
+			q.box = box
+			q.mu.Unlock()
+		}
+		if s.ctx.Err() != nil || q.stopping.Load() {
+			box.Stop.Store(1)
+			q.phase.Store(quadClosing)
+		} else {
+			box.Pulse.Add(1)
+			state := box.State.Load()
+			if state == quadReady && q.phase.Load() != quadReady {
+				s.note("Подключён вход · " + s.sessionInput())
+			}
+			q.phase.Store(state)
+		}
+	}
+}

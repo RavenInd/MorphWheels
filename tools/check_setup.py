@@ -27,11 +27,17 @@ while pos < len(blob)-4:
     blocks.append(data)
 assert pos == len(blob)-4 and len(blocks[0]) == header_len
 header = blocks[0].decode('utf-16-le',errors='ignore')
-for text in ['Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
+for text in ['Эффект микрофона (нужны права администратора)','Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
     assert text in header,text
 for text in ['VB-CABLE','Использовать имеющийся','MorphAudioExtension.inf','MorphAudioCapture.cat','pnputil']:
     assert text.lower() not in header.lower(),text
-for f in ['dist/MorphWheels.exe','dist/MorphWheelsClient.exe','dist/MorphAudioSend.exe','dist/MorphAudioCapture.dll','README.md','THIRD_PARTY_NOTICES.txt']:
+for f in ['dist/MorphWheels.exe','dist/MorphWheelsClient.exe','dist/MorphSession.exe','dist/MorphAudioSend.exe','dist/MorphAudioCapture.dll','README.md','THIRD_PARTY_NOTICES.txt']:
     assert (root/f).read_bytes() in blocks,f
-print('Checked NSIS CRC, components, six exact payload files, no INF/CAT')
+helper=(root/'dist/MorphSession.exe').read_bytes()
+assert hashlib.sha256(helper).hexdigest().encode() in (root/'dist/MorphWheels.exe').read_bytes()
+assert b'asInvoker' in helper
+dll=root/'voice/session/MorphWheelsCheck.dll'
+if dll.exists():
+    assert helper.count(dll.read_bytes())==1
+print('Checked NSIS CRC, components, seven exact payload files, no INF/CAT')
 print(len(blob),hashlib.sha256(blob).hexdigest())

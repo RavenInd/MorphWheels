@@ -30,17 +30,20 @@ import (
 var ui embed.FS
 
 type Studio struct {
-	drawStats    frameStats
-	logbook      logbook
-	gate         *matchGate
-	finishOnce   sync.Once
-	voiceSession atomic.Pointer[voiceSession]
-	exitMode     atomic.Int32
-	background   bool
-	webOnly      bool
-	relay        atomic.Pointer[voiceBackup]
-	configuring  atomic.Bool
-	cableWarning atomic.Bool
+	lastPlacement atomic.Pointer[placementReport]
+	quad          atomic.Pointer[quadRun]
+	quadMessage   atomic.Value
+	drawStats     frameStats
+	logbook       logbook
+	gate          *matchGate
+	finishOnce    sync.Once
+	voiceSession  atomic.Pointer[voiceSession]
+	exitMode      atomic.Int32
+	background    bool
+	webOnly       bool
+	relay         atomic.Pointer[voiceBackup]
+	configuring   atomic.Bool
+	cableWarning  atomic.Bool
 
 	current                                atomic.Pointer[session]
 	bindings                               atomic.Pointer[dotakeys.Keys]
@@ -111,12 +114,15 @@ func (s *Studio) status() any {
 	if active.lib.Options.Language == "en" {
 		match = englishStatus(match)
 	}
-	return map[string]any{"CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
 }
 func (s *Studio) store(l Library) error {
 	s.save.Lock()
 	defer s.save.Unlock()
 	old := s.current.Load().lib
+	if q := s.quad.Load(); q != nil && (l.Options.SessionMic != old.Options.SessionMic || old.Options.AutoPTT && !l.Options.AutoPTT) {
+		return errors.New("Сначала отключи микрофон в разделе «Звук»")
+	}
 	if l.Revision != old.Revision {
 		return errors.New("Настройки уже изменились. Перезагрузи страницу")
 	}
@@ -157,6 +163,9 @@ func (s *Studio) store(l Library) error {
 	s.stopAll()
 	s.current.Store(next)
 	s.note("Изменения сохранены")
+	if !o.ManualSession && (old.Options.ManualSession || old.Options.Direct != o.Direct || old.Options.Output != o.Output || old.Options.SessionMic != o.SessionMic || old.Options.VoiceKey != o.VoiceKey || !old.Options.AutoPTT && o.AutoPTT) && s.quad.Load() == nil && dotaClosed() {
+		s.autoMic()
+	}
 	return nil
 }
 func response(w http.ResponseWriter, data any, e error) {
@@ -233,6 +242,14 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		out(s.export(path == "/diagnostic", arg.Revision))
 		return
+	case "/quad":
+		var req struct{ Action string }
+		if e := parseJSON(r, &req); e != nil {
+			out(nil, e)
+			return
+		}
+		out(true, s.setQuad(req.Action))
+		return
 	case "/direct-status":
 		var a struct{ ID string }
 		if e := parseJSON(r, &a); e != nil {
@@ -274,6 +291,10 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out(s.repairSteam())
 		return
 	case "/play":
+		if state := s.quadStatus(); state != 0 && state != quadReady {
+			out(nil, errors.New("Проверь подключение микрофона в разделе «Звук»"))
+			return
+		}
 		if s.webOnly || s.gate == nil || s.gate.problem != "" || s.configuring.Load() {
 			out(nil, errors.New("Проверь настройку GSI в разделе «Дополнительно»"))
 			return
@@ -289,6 +310,10 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.configuring.Store(false)
+		if s.quad.Load() != nil {
+			out(nil, errors.New("Сначала отключи микрофон MorphWheels"))
+			return
+		}
 		message, err := s.changeDota(path == "/dota-restore", path == "/dota-suggest")
 		if err == nil && message != "" {
 			s.note(message)
@@ -465,12 +490,17 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 		s.note("Восстановлена предыдущая запись")
 	}
 	s.detect()
+	if runtime.GOOS == "linux" && !webOnly {
+		// Installation can set up login before the first library.json exists.
+		st, err := os.Lstat(filepath.Join(filepath.Dir(dir), "autostart", "io.gachiduo.WheelLab.desktop"))
+		session.lib.Options.Autostart = err == nil && st.Mode().IsRegular()
+	}
 	if runtime.GOOS == "windows" && !webOnly {
 		var notice string
-		if !systemUsesCable() {
-			session, notice = applyPendingCable(dir, session, audio.List)
-		} else {
+		if systemUsesCable() {
 			s.cableWarning.Store(true)
+		} else if !usesBoundMic(session.lib.Options) {
+			session, notice = applyPendingCable(dir, session, audio.List)
 		}
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
@@ -496,7 +526,7 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 		defer s.finishOnce.Do(s.finishVoice)
 		defer quit()
 	}
-	if runtime.GOOS == "windows" && !webOnly && keyPath == "" && !s.recoverVoice() && session.lib.Options.Output != "" {
+	if runtime.GOOS == "windows" && !webOnly && keyPath == "" && !s.recoverVoice() && session.lib.Options.Output != "" && !usesBoundMic(session.lib.Options) {
 		if result, e := s.changeDota(false, true); e == nil && result != "" {
 			s.note(result)
 		}

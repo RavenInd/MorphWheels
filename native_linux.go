@@ -235,6 +235,9 @@ func native(ctx context.Context, a *app) error {
 		if a.overlay {
 			if a.st != nil {
 				if !a.st.matchAllowed() && (a.trigger != "" || a.cancel != nil) {
+					if a.cancel != nil {
+						a.releaseVoice("cancelled", routeFail("PT01", "Пропало подтверждение активного матча", false))
+					}
 					a.abort()
 				}
 				if a.syncLibrary() {
@@ -272,6 +275,9 @@ func native(ctx context.Context, a *app) error {
 				return fmt.Errorf("Hyprland или D-Bus отключён")
 			}
 			if epoch != portal.epoch.Load() && (a.trigger != "" || a.cancel != nil || a.g.Active != 0) {
+				if a.cancel != nil {
+					a.releaseVoice("cancelled", routeFail("PT02", "Hyprland сообщил о смене окна или рабочего стола", false))
+				}
 				a.abort()
 			}
 			select {

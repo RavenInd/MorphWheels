@@ -2,7 +2,7 @@ Target amd64-unicode
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
-!define VER "0.18.0"
+!define VER "0.21.1"
 !define DEST "$LOCALAPPDATA\MorphWheels\${VER}"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\MorphWheels"
 Name "MorphWheels"
@@ -25,6 +25,7 @@ VIAddVersionKey "FileDescription" "MorphWheels Setup"
 VIAddVersionKey "LegalCopyright" "MorphWheels"
 VIAddVersionKey "FileVersion" "${VER}"
 VIAddVersionKey "ProductVersion" "${VER}"
+Var Mic
 Var Startup
 Var Steam
 Var ReadyMs
@@ -37,17 +38,17 @@ Var Lock
 !define MUI_ABORTWARNING
 !define MUI_PAGE_HEADER_TEXT "Установка MorphWheels"
 !define MUI_PAGE_HEADER_SUBTEXT "По умолчанию выбор фразы отправляет текст или открывает микрофон."
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Паки и клавиши сохранятся. Аудиодрайверы и системный звук останутся без изменений."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Паки, клавиши и настроенный микрофон сохранятся. При первой установке выбери вход после запроса Windows."
 !define MUI_COMPONENTSPAGE_TEXT_COMPLIST "Компоненты"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ChoicesReady
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "MorphWheels установлен"
-!define MUI_FINISHPAGE_TEXT "Текст отправляется после выбора. Авто-PTT открывает микрофон. Изменить режимы можно в «Дополнительно → Чат и PTT».$\r$\n$\r$\nДля прямой передачи клипов нужен отдельный подписанный пакет APO для микрофона. В этой версии доступна диагностика."
+!define MUI_FINISHPAGE_TEXT "Текст отправляется после выбора. Авто-PTT открывает микрофон. Изменить режимы можно в «Дополнительно → Чат и PTT».$\r$\n$\r$\nНастроенный микрофон подключится автоматически. Для смены входа открой «Пуск → Настройка микрофона MorphWheels». В Dota 2 нужен тот же вход."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MorphWheels.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить MorphWheels"
 !insertmacro MUI_PAGE_FINISH
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Мастер уберёт эту версию, её ярлыки и автозапуск. Паки и настройки сохранятся. Установленные аудиодрайверы останутся без изменений."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Мастер уберёт эту версию, её ярлыки и автозапуск. Паки и настройки сохранятся. Для снятия эффекта микрофона потребуется подтверждение Windows."
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "MorphWheels удалён"
@@ -76,6 +77,7 @@ Var Lock
 
 Function .onInit
   !insertmacro scope
+  StrCpy $Mic ""
   StrCpy $Startup 0
   StrCpy $Steam 0
   StrCpy $Link 0
@@ -134,6 +136,7 @@ Section "MorphWheels и определение матча" CORE
   File "..\dist\MorphWheels.exe"
   File "..\dist\MorphWheelsClient.exe"
   File "..\dist\MorphAudioSend.exe"
+  File "..\dist\MorphSession.exe"
 !ifdef MORPHAUDIO_STAGE
   ; Verified files for offline staging only. The Go installer checks its
   ; linked pin again before publishing the versioned directory.
@@ -149,6 +152,9 @@ Section "MorphWheels и определение матча" CORE
   File "..\THIRD_PARTY_NOTICES.txt"
   SetDetailsPrint both
 SectionEnd
+Section "Эффект микрофона (нужны права администратора)" MICROPHONE
+  StrCpy $Mic "mic"
+SectionEnd
 Section "Автозапуск с Dota 2" AUTO
   StrCpy $Startup 1
 SectionEnd
@@ -161,7 +167,7 @@ SectionEnd
 Section "-Setup"
   DetailPrint "Проверяем WebView2 и настраиваем MorphWheels…"
   ClearErrors
-  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Startup$Steam' $0
+  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Mic$Startup$Steam' $0
   IfErrors cannotRun
   StrCmp $0 0 success
   SetErrorLevel 1
@@ -211,6 +217,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${CORE} "Приложение, два пака и локальный файл GSI для определения матча. При необходимости установится WebView2."
+  !insertmacro MUI_DESCRIPTION_TEXT ${MICROPHONE} "Микрофон подключается при запуске. При обновлении с 0.21.0 выбор сохранится. При первой настройке звук ненадолго прервётся."
   !insertmacro MUI_DESCRIPTION_TEXT ${AUTO} "Запускает фоновый процесс при входе в Windows. Колёса активируются в матче."
   !insertmacro MUI_DESCRIPTION_TEXT ${GAME} "Добавляет -gamestateintegration для определения матча. Перезапуск Steam требует подтверждения."
   !insertmacro MUI_DESCRIPTION_TEXT ${DESK} "Добавляет ярлык для запуска MorphWheels."
@@ -255,6 +262,7 @@ Section "Uninstall"
   ${If} $0 == "$DESKTOP\MorphWheels.lnk"
     Delete "$DESKTOP\MorphWheels.lnk"
   ${EndIf}
+  Delete "$INSTDIR\MorphSession.exe"
   Delete "$INSTDIR\MorphAudioSend.exe"
   Delete "$INSTDIR\MorphAudioCapture.dll"
 !ifdef MORPHAUDIO_STAGE

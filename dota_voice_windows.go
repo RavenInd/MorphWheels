@@ -73,7 +73,7 @@ func (s *Studio) changeDota(undo, first bool) (string, error) {
 func (s *Studio) changeVoice(undo, first bool, mode voiceMode, expectedID string) (string, error) {
 	s.save.Lock()
 	defer s.save.Unlock()
-	if !undo && s.current.Load() != nil && s.current.Load().lib.Options.Direct {
+	if v := s.current.Load(); !undo && v != nil && (v.lib.Options.Direct || usesBoundMic(v.lib.Options)) {
 		return "", errors.New("В прямом режиме используется текущий микрофон Dota")
 	}
 	if !undo && systemUsesCable() {
@@ -274,7 +274,7 @@ func (s *Studio) changeVoice(undo, first bool, mode voiceMode, expectedID string
 // consent, output pair and the approved input on each game launch.
 func (s *Studio) refreshRelay() {
 	s.relay.Store(nil)
-	if s.webOnly || s.keyPath != "" {
+	if s.webOnly || s.keyPath != "" || s.quad.Load() != nil || usesBoundMic(s.current.Load().lib.Options) {
 		return
 	}
 	dir, id, e := dotakeys.LocalConfig()

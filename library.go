@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.18.0"
+const version = "0.21.1"
 const maxLibrary = 96 << 20
 
 //go:embed examples/*.md packs/*/audio/*.wav
@@ -40,6 +40,9 @@ type Profile struct {
 	Wheels []Ring
 }
 type Preferences struct {
+	// Negative flags keep defaults on in existing libraries.
+	ManualSession, MuteHeadphones                             bool
+	SessionMic, Headphones                                    string
 	Language                                                  string
 	InputConfirmed, InputPreset                               bool
 	Direct                                                    bool
@@ -242,6 +245,11 @@ func validProfile(p Profile) (map[string]mapping, error) {
 	}
 	return keys, nil
 }
+
+// Validate the entire endpoint and direction before passing a GUID to the helper.
+var micEndpoint = regexp.MustCompile(`(?i)^\{0\.0\.1\.00000000\}\.\{[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}$`)
+var speakerEndpoint = regexp.MustCompile(`(?i)^\{0\.0\.0\.00000000\}\.\{[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}$`)
+
 func compile(l Library) (*session, error) {
 	if l.Version != 1 || len(l.Packs) > 32 || l.Active < 0 || l.Active >= len(l.Packs) {
 		return nil, errors.New("Версия или список паков не поддерживается")
@@ -261,6 +269,9 @@ func compile(l Library) (*session, error) {
 	}
 	if o.TextMode != "copy" && o.TextMode != "local" && o.TextMode != "send" {
 		return nil, errors.New("Неизвестный режим чата")
+	}
+	if o.SessionMic != "" && !micEndpoint.MatchString(o.SessionMic) || o.Headphones != "" && !speakerEndpoint.MatchString(o.Headphones) {
+		return nil, fmt.Errorf("Проверь выбор микрофона и наушников")
 	}
 	if o.Direct && (o.Virtual || o.Mic != "" || o.Output != "" || o.LocalPTT || o.Monitor != "") {
 		return nil, errors.New("Прямой режим использует только вход игры")

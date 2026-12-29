@@ -174,7 +174,12 @@ async function status(){
  statusInfo=await api('status');const s=statusInfo;offline=false
  $('#soundWarning').hidden=!s.CableWarning
  if(s.CableWarning)hit('windowsSound',()=>api('sound-settings'))
+ if(s.Version){
+  $('#buildTag').textContent='v'+s.Version
+  $('#buildTag').hidden=false
+ }
  showResults(s)
+ paintQuad(s)
  showWaiting(s)
  $('#game').className=(s.Match?s.Match==='На карте':s.Game)?'live':''
  $('#gameInfo').textContent=s.Match?.startsWith('Ошибка')?'Ошибка GSI':s.Match||(s.Game?'Запущена':'Ожидание игры')
@@ -186,7 +191,7 @@ async function status(){
  if($('#pause').title!==(s.Paused?'Возобновить':'Пауза'))$('#pause').innerHTML=icon(s.Paused?'play':'pause',16)
  $('#pause').title=s.Paused?'Возобновить':'Пауза'
  $('#pause').setAttribute('aria-label',$('#pause').title)
- $('#playGame').hidden=s.OS!=='windows'||s.Game||s.Waiting
+ $('#playGame').hidden=s.OS!=='windows'||s.Game||s.Waiting||!!s.Quad&&s.Quad!==2
  $('#stop').hidden=!s.Playing&&!player
  $('#gameInfo').textContent=s.Paused?'Пауза':s.Match==='Нет данных GSI'?'Ожидание матча':s.Match?.startsWith('Ошибка')?'Проверь настройки':$('#gameInfo').textContent
  $('#stop').className=s.Playing?'activeKey':''
@@ -710,34 +715,105 @@ function wire(o){
  await save({...lib,Options:o},restart?'Закрой и заново запусти MorphWheels для изменения PipeWire':'Настройки сохранены')
  })
 }
+function paintQuad(s){
+ const button=$('#quadAction')
+ if(!button)return
+ const state=s.Quad||0, active=state===2
+ const key=s.TeamVoice||'не назначена'
+ const action=s.QuadRunning?'stop':'start'
+ const title={start:'Подключить микрофон',stop:'Отключить микрофон'}[action]
+ button.dataset.action=action
+ button.textContent=title
+ button.setAttribute('aria-label',title)
+ button.title=title
+ button.classList.toggle('primary',action!=='stop')
+ button.disabled=[1,3,4,5].includes(state)||!s.SessionInput
+ const checkMic=$('#checkMic')
+ if(checkMic)checkMic.disabled=!!(s.Game||s.Playing||!s.SessionInput||[1,3,4,5].includes(state)||checkMic.hasAttribute('aria-busy'))
+ $('#activeInput').textContent=s.SessionInput||'Эффект не установлен'
+ $('#quadKey').textContent='PTT команды · '+key
+ const badge=$('#quadBadge')
+ badge.textContent=['Выключен','Подключение…','Подключён','Отключение…','Завершён','Проверь сеанс'][state]
+ badge.classList.toggle('on',active)
+ const info=$('#quadInfo')
+ info.textContent=state===1?'Подключаем установленный эффект…':
+  state===2?'В Dota 2 выбери этот же микрофон. Фраза добавится к голосу, а PTT останется нажатой до конца. Для отмены нажми Esc.':
+  state===3?'Останавливаем передачу фраз…':
+  'Автоподключение использует установленный эффект без запроса прав администратора.'
+ $('#micMessage').textContent=!s.QuadRunning&&s.QuadMessage?s.QuadMessage:''
+ $('#quadNote').textContent='Чтобы выбрать другой вход, закрой игру и MorphWheels. В меню «Пуск» открой «Настройка микрофона MorphWheels».'
+}
+function wireQuad(o){
+ const sync=()=>{
+  o.ManualSession=!$('#autoMic').checked
+  o.MuteHeadphones=!$('#hearClips').checked
+  $('#Headphones').disabled=o.MuteHeadphones
+ }
+ for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
+ sync()
+ paintQuad(statusInfo)
+ hit('checkMic',async()=>{
+  const result=$('#micCheckResult'),button=$('#checkMic')
+  button.disabled=true
+  result.textContent='Проверяем эффект…'
+  try{
+   await api('quad',{Action:'check'})
+   result.textContent='Эффект обрабатывает звук. Приём в игре не проверялся.'
+  }catch(e){result.textContent=e.message}
+  finally{button.disabled=!!(statusInfo.Game||statusInfo.Playing||!statusInfo.SessionInput)}
+ })
+ hit('quadAction',async()=>{
+  const action=$('#quadAction').dataset.action
+  if(action!=='stop'&&changed)throw Error('Сначала сохрани изменения звука')
+  await api('quad',{Action:action})
+  await status()
+ })
+}
+
 function audioPage(list,msg){
  const o={...lib.Options},win=statusInfo.OS==='windows'
+ const preferMic=win&&statusInfo.SessionInput&&!o.ManualSession&&o.AutoPTT&&!o.Direct&&!o.Virtual
  function devices(id,title,input,zero){
- const a=[['',zero],...list.filter(v=>v.Input===input).map(v=>[v.ID,id==='CaptureID'&&list.some(x=>x!==v&&x.Input&&x.Name===v.Name)?v.Name+' · '+v.ID.slice(-9,-1):v.Name])]
+ const a=[['',zero],...list.filter(v=>v.Input===input).map(v=>[v.ID,list.some(x=>x!==v&&x.Input===input&&x.Name===v.Name)?v.Name+' · '+v.ID.slice(-9,-1):v.Name])]
  if(!a.some(v=>v[0]===o[id]))a.push([o[id],'Сохранённое устройство недоступно'])
  return options(id,title,a,o[id])
  }
  page.innerHTML=heading('Звук','Микрофон и громкость',btn('refresh','','Обновить')+btn('apply','','Сохранить','primary'))+
  `<div class="form">${msg?'<p class="callout alert">Аудиосервер недоступен · '+esc(msg)+'</p>':''}
  <section class="box"><div class="row"><h3>Микрофон игры</h3><small>${win?'Windows APO':'PipeWire'} · эксперимент</small></div>
+ ${win?`<div class="quadTop"><b id="activeInput"></b><span id="quadBadge" role="status"></span></div>
+ ${check('autoMic','Подключать микрофон при запуске MorphWheels',!o.ManualSession)}
+ <p id="quadInfo" class="soft"></p><small id="micMessage" role="status"></small>
+ <div class="actions">${btn('quadAction','','Подключить микрофон','primary')}<small id="quadKey"></small></div>
+ <small id="quadNote"></small>
+ <div class="listenOptions">
+ ${check('hearClips','Воспроизводить фразы в наушниках',!o.MuteHeadphones)}
+ ${devices('Headphones','Куда выводить фразы',false,'По умолчанию в Windows')}
+ <small>Ты услышишь только фразу, без своего голоса. Громкость можно изменить в разделе «Воспроизведение».</small>
+ </div>`:''}
+ <div id="lastVoice" class="callout" style="user-select:text" role="status"></div>
+ ${win?'<details class="legacyRoute"><summary>Дополнительная диагностика</summary>':''}
+ ${win?'<div class="actions">'+btn('checkMic','','Проверить эффект без Dota')+'<small id="micCheckResult" role="status"></small></div><small>Закрой игру. Проверка ненадолго откроет микрофон без записи в файл и нажатия PTT.</small>':''}
  ${check('Direct','Передавать клипы в голосовой чат',o.Direct)}
  ${win?devices('CaptureID','Вход Dota 2',true,'Определять автоматически'):''}
- ${o.Output||o.Mic||o.Virtual||o.Monitor?`<div class="callout">Сохранён прежний маршрут звука. ${btn('resetRoute','','Перейти на локальный звук')}</div>`:''}
+ ${o.Output||o.Mic||o.Virtual||o.Monitor?`<div class="callout">${preferMic?'Микрофон из установщика имеет приоритет над прежним выходом.':'Сохранён прежний маршрут звука.'} ${btn('resetRoute','',preferMic?'Забыть прежний выход':'Перейти на локальный звук')}</div>`:''}
  <div id="directState" class="callout" role="status">Проверяем доступные устройства…</div>
- <small>${win?'Для передачи нужен подписанный пакет APO для твоего устройства. В этой сборке доступна проверка входа. Другие приложения с этим микрофоном тоже могут услышать клип.':'MorphWheels ищет поток записи Dota 2. Вход игры и системные устройства не меняются. Для колёс в Steam добавь -gamestateintegration в параметры запуска Dota 2.'}</small>
+ <small>${win?'Здесь проверяется отдельный пакет драйвера MorphAudio. Для эффекта из установщика он не нужен.':'MorphWheels ищет поток записи Dota 2. Вход игры и системные устройства не меняются. Для колёс в Steam добавь -gamestateintegration в параметры запуска Dota 2.'}</small>
+ ${win?'</details>':''}
  </section>
  <section class="box"><h3>Воспроизведение</h3>
  <label>Громкость клипов <b id="loud">${o.Volume}%</b><input type="range" id="Volume" value="${o.Volume}"></label>
- <p class="soft">Проверка воспроизведёт короткий сигнал на системном выходе. Микрофон и PTT останутся выключенными.</p>
+ <p class="soft">Проверка воспроизведёт сигнал на выбранном выходе без микрофона и PTT.</p>
  <div class="actions">${btn('test','play','Проверить звук')}${btn('stopTest','stop','Стоп')}</div><small id="testState" role="status"></small>
  </section>${win&&statusInfo.ManagedVoice?`<section class="box"><h3>Восстановление</h3>
  <p class="soft">Закрой Dota 2, чтобы вернуть прежний вход игры.</p>
  ${btn('undoDota','','Вернуть микрофон')}<small id="voiceState" role="status"></small></section>`:''}</div>`
  wire(o)
+ if(win)wireQuad(o)
  if($('#resetRoute'))hit('resetRoute',async()=>{
   if(changed)throw Error('Сначала сохрани изменения звука')
   if(statusInfo.ManagedVoice)throw Error('Сначала верни микрофон в разделе «Звук»')
-  if(!await confirmAction('Сбросить прежний маршрут? Клип будет слышен только у тебя. Авто-PTT откроет твой микрофон, если эта настройка включена.'))return
+  if(!await confirmAction(preferMic?'Удалить прежний маршрут? Микрофон и наушники сохранятся.':'Сбросить прежний маршрут? Клип будет слышен только у тебя. Авто-PTT откроет твой микрофон, если эта настройка включена.'))return
   const next={...lib.Options,Virtual:false,Direct:false,Mic:'',Output:'',Monitor:'',CaptureID:''}
   if(await prepareInput(next))await save({...lib,Options:next},lib.Options.Virtual?'Закрой и заново запусти MorphWheels для изменения PipeWire':'Настройки сохранены')
  })
@@ -783,9 +859,10 @@ function audioPage(list,msg){
  hit('refresh',async()=>{if(await switchable())return render()})
  hit('test',async()=>{
  const state=$('#testState')
- await api('test',{Output:'',Mic:''})
+ await api('test',{Output:win?o.Headphones:'',Mic:''})
  if(state.isConnected)state.textContent='Проверка запущена. Результат появится внизу страницы.'
  })
+ showResults(statusInfo)
  hit('stopTest',()=>api('stop'))
 }
 function settings(){
@@ -862,12 +939,12 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.18.0 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.21.1 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>
  <details><summary>Как отправить сообщение?</summary><p>По умолчанию включена отправка в чат. Изменить режим можно в «Дополнительно → Чат и PTT». Выбор при отпускании открывает нужный чат, вставляет фразу и нажимает Enter. В режиме копирования вставляй текст вручную.</p></details>
- <details><summary>Как передать звук?</summary><p>Открой «Дополнительно → Звук». Вверху показан найденный вход игры. На NixOS включи прямую передачу через PipeWire. Для прямой передачи в Windows нужен совместимый подписанный драйвер APO. В этой сборке доступны обнаружение входа и локальное воспроизведение. Авто-PTT включён по умолчанию. Проверь длительность и маршрут в «Чат и PTT → Последние действия». Само нажатие не передаёт локальный клип. Для остановки нажми Esc или кнопку «Стоп».</p></details>
+ <details><summary>Как передать звук?</summary><p>Открой «Дополнительно → Звук». Вверху показан найденный вход игры. На NixOS включи прямую передачу через PipeWire. В Windows выбери микрофон при установке и укажи тот же вход в Dota 2. В разделе «Звук» можно выбрать наушники или отключить локальное воспроизведение. Авто-PTT включён по умолчанию. Проверь длительность и маршрут в «Чат и PTT → Последние действия». Само нажатие не передаёт локальный клип. Для остановки нажми Esc или кнопку «Стоп».</p></details>
  <details><summary>Hyprland и Wayland</summary><p>Проверь XDG Portal GlobalShortcuts, затем hyprctl globalshortcuts. Настрой привязки с фактическими ID, включая события отпускания. Запрошенные клавиши могут отличаться от назначения композитора. Отмена через центр или действие cancel.</p></details>
  </section></div>`
  hit('diagnostic',async()=>{

@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
 
 namespace {
 using namespace std::chrono;
@@ -84,7 +85,12 @@ int execute(Job& j,pw_loop* loop,pw_filter* f){
   pw_properties_new(PW_KEY_FORMAT_DSP,"32 bit float mono audio",PW_KEY_PORT_NAME,"clip",nullptr),nullptr,0);
  if(!j.port||pw_filter_connect(f,PW_FILTER_FLAG_RT_PROCESS,nullptr,0)<0)return 3;
  auto end=steady_clock::now()+milliseconds(1600);
- auto pump=[&](){return pw_loop_iterate(loop,15)>=0 && pw_filter_get_state(f,nullptr)!=PW_FILTER_STATE_ERROR && !j.failed&&!j.fault.load();};
+ bool serverError=false;
+ auto pump=[&](){
+  auto n=pw_loop_iterate(loop,15);
+  serverError=(n<0&&n!=-EINTR)||pw_filter_get_state(f,nullptr)==PW_FILTER_STATE_ERROR;
+  return !serverError&&!j.failed&&!j.fault.load();
+ };
  while((j.own=pw_filter_get_node_id(f))==SPA_ID_INVALID)if(!pump()||steady_clock::now()>end)return 3;
  auto *core=pw_filter_get_core(f);
  auto *reg=pw_core_get_registry(core,PW_VERSION_REGISTRY,0);
@@ -115,11 +121,22 @@ int execute(Job& j,pw_loop* loop,pw_filter* f){
    j.armed=true;
    auto until=steady_clock::now()+milliseconds(1300+j.pcm.size()/48);
    while(!j.finished.load()&&steady_clock::now()<until&&pump()){}
-   if(j.finished.load()&&!j.failed&&!j.fault.load())rc=0;
+   if(j.finished.load()&&!j.failed&&!j.fault.load()&&!serverError)rc=0;else rc=9;
    break;
   }
  }
  j.armed=false;
+ if(rc!=0){
+  if(j.fault.load())rc=10;
+  else if(serverError)rc=11;
+  else if(!j.found)rc=5;
+  else if(j.failed)rc=6;
+  else if(rc!=9){
+   bool ready=true,joined=true;
+   for(auto& t:j.ports){ready&=t.seen&&t.original;joined&=t.joined;}
+   rc=!ready?6:!j.connecting?4:!joined?7:8;
+  }
+ }
  spa_hook_remove(&listener);
  for(auto* p:j.links)pw_proxy_destroy(p);
  pw_proxy_destroy(reinterpret_cast<pw_proxy*>(reg));

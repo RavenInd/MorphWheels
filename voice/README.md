@@ -1,3 +1,7 @@
+# Микрофоны Windows x64
+
+Системный эффект из установщика описан в [session/README.md](session/README.md). Далее описана отдельная диагностика и интеграция постоянного пакета.
+
 # Голосовой модуль
 
 Для Windows нужна отдельная сборка [MorphAudio v0.1.0](https://github.com/RavenInd/MorphAudio) для x64. В x64 Native Tools собери модуль из соседнего каталога командой `tools\build.cmd`. Затем в PowerShell из корня MorphWheels запусти

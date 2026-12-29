@@ -120,6 +120,10 @@ func native(ctx context.Context, a *app) error {
 	} else {
 		user("SetProcessDPIAware")
 	}
+	if a.overlay {
+		restoreDPI := overlayDPI()
+		defer restoreDPI()
+	}
 	appName, _ := windows.UTF16PtrFromString("MorphWheelsWheelLab")
 	caption, _ := windows.UTF16PtrFromString(title)
 	var hwnd, target uintptr
@@ -146,15 +150,22 @@ func native(ctx context.Context, a *app) error {
 
 	width, height := a.size()
 	info := bitmap{Size: 40, W: int32(width), H: -int32(height), Planes: 1, Bits: 32}
-	var origin point
-	var bounds rect
+	var frameRect rect
+	var bounds gameSurface
+	aligned := func() bool {
+		if !visible || !painted {
+			return false
+		}
+		actual, ok := windowFrame(hwnd)
+		return ok && actual == frameRect && user("IsWindowVisible", hwnd) != 0
+	}
 	mouse := func() wheel.Point {
 		var p point
 		if user("GetCursorPos", uintptr(unsafe.Pointer(&p))) == 0 {
 			return wheel.Point{X: 9999}
 		}
 		if a.overlay {
-			return a.point(int(p.X-origin.X), int(p.Y-origin.Y))
+			return frameRect.relative(p)
 		}
 		var r rect
 		if user("ScreenToClient", hwnd, uintptr(unsafe.Pointer(&p))) == 0 || user("GetClientRect", hwnd, uintptr(unsafe.Pointer(&r))) == 0 || r.R <= 0 || r.B <= 0 {
@@ -173,8 +184,8 @@ func native(ctx context.Context, a *app) error {
 		if front == 0 || front != target {
 			return false
 		}
-		r, ok := gameArea(front)
-		return ok && r == bounds && !isMin(front)
+		r, ok := surfaceForGame(front)
+		return ok && r == bounds
 	}
 	handle := func(v uintptr, down bool) {
 		if a.st != nil {
@@ -194,7 +205,7 @@ func native(ctx context.Context, a *app) error {
 			if !down {
 				held[v] = false
 				if a.trigger != "" && baseVK(a.trigger) == v {
-					a.finish(a.trigger, mouse(), eligible() && (a.quickMode || visible && painted))
+					a.finish(a.trigger, mouse(), eligible() && (a.quickMode || aligned()))
 				}
 				return
 			}
@@ -217,18 +228,18 @@ func native(ctx context.Context, a *app) error {
 			if checkDota(front) != "" {
 				return
 			}
-			r, ok := gameArea(front)
+			r, ok := surfaceForGame(front)
 			if !ok {
 				return
 			}
-			pos, reason := placeWheel(r, int32(width))
+			pos, reason := r.wheelFrame(int32(width))
 			if reason != "" {
-				a.st.note(fmt.Sprintf("Для колеса нужно окно от %d × %d. Уменьши колесо в настройках", width, height))
+				a.st.note(fmt.Sprintf("Для колеса нужен экран от %d × %d. Уменьши колесо в настройках", width, height))
 				return
 			}
 			target = front
 			bounds = r
-			origin = pos
+			frameRect = pos
 			painted = false
 			if eligible() {
 				a.begin(hot, mouse())
@@ -263,7 +274,7 @@ func native(ctx context.Context, a *app) error {
 			if a.overlay && a.g.Active == k && !painted {
 				fmt.Println("[SHORT_TAP] Hold the key until the wheel appears.")
 			}
-			a.up(k, mouse(), eligible() && (!a.overlay || (visible && painted)))
+			a.up(k, mouse(), eligible() && (!a.overlay || aligned()))
 			return
 		}
 		if a.overlay && a.g.Active == 0 {
@@ -273,20 +284,20 @@ func native(ctx context.Context, a *app) error {
 				return
 			}
 			fmt.Printf("[INPUT F%d] [DOTA]\n", v-0x6f)
-			r, ok := gameArea(front)
+			r, ok := surfaceForGame(front)
 			if !ok {
 				fmt.Println("[POSITION_ERROR] Cannot read the game area.")
 				return
 			}
-			pos, reason := placeWheel(r, int32(width))
+			pos, reason := r.wheelFrame(int32(width))
 			if reason != "" {
-				fmt.Printf("[%s] %dx%d\n", reason, r.R-r.L, r.B-r.T)
+				fmt.Printf("[%s] %dx%d\n", reason, r.monitor.R-r.monitor.L, r.monitor.B-r.monitor.T)
 				return
 			}
 			target = front
 			bounds = r
-			origin = pos
-			fmt.Printf("[CENTER] %dx%d at %d,%d\n", r.R-r.L, r.B-r.T, origin.X+int32(width/2), origin.Y+int32(height/2))
+			frameRect = pos
+			fmt.Printf("[CENTER] %dx%d at %d,%d\n", r.monitor.R-r.monitor.L, r.monitor.B-r.monitor.T, frameRect.center().X, frameRect.center().Y)
 			painted = false
 		}
 		if eligible() {
@@ -494,6 +505,12 @@ func native(ctx context.Context, a *app) error {
 				}
 				a.abort()
 			} else if a.g.Active != 0 {
+				// A DPI transition can move the overlay between two paints, even if
+				// the cursor has not changed sectors. Recheck before accepting input.
+				if a.overlay && visible && !aligned() {
+					a.dirty = true
+					painted = false
+				}
 				a.move(mouse())
 				if a.g.Active == 0 {
 					a.trigger = ""
@@ -514,9 +531,14 @@ func native(ctx context.Context, a *app) error {
 				frame = render.BGRA(m)
 				if a.overlay {
 					painted = false
+					origin := point{frameRect.L, frameRect.T}
 					ok := eligible() && paintLayer(hwnd, origin, width, height, frame)
-					if ok && !visible {
-						ok = user("SetWindowPos", hwnd, ^uintptr(0), 0, 0, 0, 0, 0x53) != 0
+					var actual rect
+					if ok {
+						actual, ok = showAt(hwnd, frameRect, !visible)
+					}
+					if a.st != nil {
+						a.st.lastPlacement.Store(reportFrame(bounds.monitor, frameRect, actual, ok))
 					}
 					visible = ok && user("IsWindowVisible", hwnd) != 0
 					painted = visible && eligible()

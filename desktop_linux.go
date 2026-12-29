@@ -13,32 +13,6 @@ import (
 )
 
 func fatalNotice(message string) { fmt.Fprintln(os.Stderr, message) }
-func setStartup(enable bool) error {
-	root, e := os.UserConfigDir()
-	if e != nil {
-		return e
-	}
-	file := filepath.Join(root, "autostart", "io.gachiduo.WheelLab.desktop")
-	if !enable {
-		e := os.Remove(file)
-		if os.IsNotExist(e) {
-			return nil
-		}
-		return e
-	}
-	exe, e := os.Executable()
-	if e != nil {
-		return e
-	}
-	if target := os.Getenv("GACHIDUO_LAUNCHER"); filepath.IsAbs(target) {
-		exe = target
-	}
-	if strings.ContainsAny(exe, "\n\r\"%$\\\x60") {
-		return fmt.Errorf("Недопустимый путь автозапуска")
-	}
-	return writeAtomic(file, []byte("[Desktop Entry]\nType=Application\nName=MorphWheels\nIcon=morphwheels\nExec=\""+exe+"\" -background\nTerminal=false\n"))
-}
-
 func copyText(text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

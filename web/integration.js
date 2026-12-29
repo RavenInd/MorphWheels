@@ -12,7 +12,7 @@ function modePanel(){
  ${numeric('Before','До клипа, мс',o.Before,1500)}${numeric('After','После клипа, мс',o.After,1500)}
  ${numeric('Interval','Между действиями одного типа, мс',o.Interval,30000)}
  </div></details>
- <details><summary>Последние действия</summary><div class="stack"><small id="lastChat"></small><small id="lastVoice"></small></div></details></section>`
+ <details open><summary>Последние действия</summary><div class="stack"><small id="lastChat"></small><small id="lastVoice"></small></div></details></section>`
 }
 function describeMode(o){
  const keys=statusInfo.Keys||{}
@@ -23,6 +23,16 @@ function describeMode(o){
  $('#autoBoth').hidden=enabled&&$('#TextMode').value==='send' 
  const route=o.Direct?'Прямой режим':(o.Output||o.Virtual)?'Проверь вход игры и выход клипов':'Клип слышишь только ты. Команда может слышать твой микрофон'
  const hint=$('#voiceModeHint')
+ if(statusInfo.Quad===2){
+  hint.textContent=(statusInfo.SessionInput||'PTT')+' · '+voice+' · '+ 'Сеанс удерживает клавишу автоматически.'
+  hint.classList.remove('warn')
+  return
+ }
+ if(statusInfo.OS==='windows'&&enabled&&!o.ManualSession&&!o.Direct&&(!o.Output||statusInfo.SessionInput)&&!o.Virtual){
+  hint.textContent='Проверь подключение микрофона в разделе «Звук».'
+  hint.classList.add('warn')
+  return
+ }
  hint.textContent='Кнопка команды · '+voice+'. '+(enabled?route+'.':'PTT вручную.')
  if(enabled&&voice==='не определена')hint.textContent='Авто-PTT ждёт назначения кнопки. Выбери «Клавиши Dota 2 → PTT команды».'
  hint.classList.toggle('warn',enabled&&(!o.Direct&&!o.Output&&!o.Virtual||voice==='не определена'))
@@ -39,7 +49,7 @@ async function prepareInput(o){
   const lines=['Разрешить действия после выбора в Dota 2?']
   if(chat)lines.push('Отправка в выбранный чат с заменой буфера обмена.')
   if(voice&& !o.VoiceKey && !k.TeamPTT)lines.push('Укажи командный PTT в разделе «Клавиши Dota 2». Пока кнопка неизвестна, авто-PTT недоступен.')
-  else if(voice)lines.push('Удержание командной кнопки '+(o.VoiceKey||k.TeamPTT)+' на время клипа.'+(o.LocalPTT?' Откроется твой микрофон. Сам клип останется локальным.':''))
+  else if(voice)lines.push('Удержание командной кнопки '+(o.VoiceKey||k.TeamPTT)+' на время клипа.'+(o.LocalPTT&&statusInfo.Quad!==2&&o.ManualSession?' Откроется твой микрофон. Сам клип останется локальным.':''))
   lines.push('Правила Steam ограничивают автоматизацию. Возможны санкции.')
   if(!await confirmAction(lines.join('\n\n')))return false
  }

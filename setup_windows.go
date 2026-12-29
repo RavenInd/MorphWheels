@@ -27,11 +27,22 @@ func installation(remove bool, flags string) error {
 	dest := filepath.Join(local, "MorphWheels", version)
 	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
 	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
+	micShortcut := filepath.Join(filepath.Dir(shortcut), "Настройка микрофона MorphWheels.lnk")
 	if !dotaClosed() {
 		return fmt.Errorf("Сначала закрой Dota 2, затем повтори попытку")
 	}
 	if isStudioOnline() {
 		return fmt.Errorf("Заверши MorphWheels через значок в трее и повтори попытку")
+	}
+	if !remove && flags == "microphone" {
+		if !strings.EqualFold(filepath.Dir(src), dest) {
+			return fmt.Errorf("Открой настройку из меню «Пуск»")
+		}
+		if err := setupMicEffect("install"); err != nil {
+			return err
+		}
+		windows.MessageBox(0, wide("Микрофон настроен. Запусти MorphWheels без прав администратора."), wide("MorphWheels"), 0x40)
+		return nil
 	}
 	if remove {
 		if !strings.EqualFold(filepath.Dir(src), dest) {
@@ -45,6 +56,15 @@ func installation(remove bool, flags string) error {
 				}
 			}
 		}
+		// Do not remove the app or uninstaller on failed system cleanup.
+		_, _, ours, checkErr := installedMic()
+		if ours {
+			if err := setupMicEffect("remove"); err != nil {
+				return err
+			}
+		} else if checkErr != nil {
+			return checkErr
+		}
 		if err := configureSteam(config, steamUninstall); err != nil {
 			fatalNotice("Не все параметры Steam удалось вернуть. " + err.Error())
 		}
@@ -53,6 +73,7 @@ func installation(remove bool, flags string) error {
 		}
 		os.Remove(shortcut)
 		os.Remove(playShortcut)
+		os.Remove(micShortcut)
 		if _, err := setupGSI(dotakeys.SteamRoots(), true); err != nil {
 			fatalNotice("Проверь файл " + gsiFile + " · " + err.Error())
 		}
@@ -65,6 +86,7 @@ func installation(remove bool, flags string) error {
 		os.Remove(filepath.Join(config, cablePending))
 		return nil
 	}
+	flags, withMic := strings.CutPrefix(flags, "mic")
 	choices, err := parseChoices(flags)
 	if err != nil {
 		return err
@@ -73,8 +95,9 @@ func installation(remove bool, flags string) error {
 	// Validate upgrades before any changes. On a fresh install installedStartup
 	// will create the default library, so avoid decoding all clips twice.
 	file := filepath.Join(config, "library.json")
+	var prior *session
 	if _, err = os.Stat(file); err == nil {
-		_, err = loadLibrary(file)
+		prior, err = loadLibrary(file)
 	} else if os.IsNotExist(err) {
 		err = nil
 	}
@@ -95,7 +118,7 @@ func installation(remove bool, flags string) error {
 		return e
 	}
 	target := filepath.Join(path, "MorphWheels.exe")
-	for _, v := range []struct{ file, arg string }{{shortcut, ""}, {playShortcut, "-play-dota"}} {
+	for _, v := range []struct{ file, arg string }{{shortcut, ""}, {playShortcut, "-play-dota"}, {micShortcut, "-wizard=microphone"}} {
 		if err := writeShortcut(v.file, target, v.arg); err != nil {
 			fatalNotice("Не удалось создать ярлык " + v.file + ". Папка программы · " + path)
 		}
@@ -112,6 +135,17 @@ func installation(remove bool, flags string) error {
 		if err := configureSteam(config, steamBasic); err != nil {
 			steamSetupNotice(err.Error() + "\n\nПриложение установлено. Повтори настройку Steam через «Дополнительно → Настройки». Если стояла 0.9.7, сохрани её до проверки параметров запуска Dota.")
 		}
+	}
+	// The 0.21 microphone effect and its ABI are unchanged. Reuse an
+	// installation owned by this Windows account without a second UAC dialog.
+	if withMic && configuredMic() == "" {
+		if e := setupMicEffect("install"); e != nil {
+			fatalNotice(e.Error() + ". Клиент установлен. Повторить можно через «Пуск → Настройка микрофона MorphWheels».")
+		}
+	}
+	// A previously staged cable CFG must not select a different Dota input.
+	if prior != nil && usesBoundMic(prior.lib.Options) && dotaClosed() {
+		clearStages(file, "")
 	}
 	// Cancel any old driver setup request left by older installers.
 	if err := os.Remove(filepath.Join(config, cablePending)); err != nil && !os.IsNotExist(err) {

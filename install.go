@@ -10,7 +10,7 @@ import (
 )
 
 // Install only bundle assets, never nearby user files or another version.
-var assets = []string{"MorphWheels.exe", "MorphWheelsClient.exe", "MorphAudioSend.exe", "MorphAudioCapture.dll", "README.md", "THIRD_PARTY_NOTICES.txt"}
+var assets = []string{"MorphWheels.exe", "MorphWheelsClient.exe", "MorphSession.exe", "MorphAudioSend.exe", "MorphAudioCapture.dll", "README.md", "THIRD_PARTY_NOTICES.txt"}
 
 // Only the release builder passes this pin via the Go linker. A diagnostic
 // DLL on its own is never a driver package. No user-editable trust switch.

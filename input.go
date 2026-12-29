@@ -24,12 +24,15 @@ func checkChat(s *session, key string, same bool) error {
 	}
 	return nil
 }
+func validVoiceKey(s *session, key, party, team, all string) bool {
+	return key != "" && validHot(key) && !strings.Contains(key, "+") && key != party && key != team && key != all && !occupied(s, key)
+}
 func checkBinds(s *session, k dotakeys.Keys) error {
 	o := s.lib.Options
 	// An unknown game binding disables only automatic voice input at runtime.
 	if o.AutoPTT && k.TeamPTT != "" {
 		key := k.TeamPTT
-		if !validHot(key) || strings.Contains(key, "+") || key == k.PartyPTT || key == k.TeamChat || key == k.AllChat || occupied(s, key) {
+		if !validVoiceKey(s, key, k.PartyPTT, k.TeamChat, k.AllChat) {
 			return errors.New("В «Клавиши Dota 2» выбери свободную кнопку командного PTT, например Mouse4 или Mouse5")
 		}
 	}

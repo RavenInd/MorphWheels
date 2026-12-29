@@ -2,7 +2,7 @@
 { pkgs ? import <nixpkgs> {} }:
 pkgs.stdenv.mkDerivation {
   pname = "morphwheels-launcher";
-  version = "0.18.0";
+  version = "0.21.1";
   dontUnpack = true;
   buildInputs = [ pkgs.pipewire ];
   nativeBuildInputs = [ pkgs.stdenv.cc pkgs.pkg-config pkgs.makeWrapper pkgs.patchelf ];

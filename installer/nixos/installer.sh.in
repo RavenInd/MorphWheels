@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# MorphWheels 0.21.1 for NixOS x86_64. Embedded payload follows the exit below.
+set -euo pipefail
+umask 077
+action=${1:---install}
+case "$action" in
+ --help|-h) echo "MorphWheels 0.21.1 · --install | --no-launch | --check | --keys | --start | --verify | --configure | --status | --uninstall";exit 0;;
+ --install|--no-launch|--check|--keys|--start|--verify|--configure|--status|--uninstall) ;;
+ *) echo "Неизвестный параметр. См. --help." >&2;exit 2;;
+esac
+fail(){ printf '\nОшибка · %s\n' "$*" >&2;exit 1; }
+check(){ printf '  ✓ %s\n' "$*"; }
+warn(){ printf '  ! %s\n' "$*" >&2; }
+[[ $(uname -m) == x86_64 && $(uname -s) == Linux ]] || fail "Нужен Linux x86_64."
+[[ $HOME == /* && ${XDG_DATA_HOME:-/} == /* && ${XDG_STATE_HOME:-/} == /* ]] || fail "Нужны абсолютные пути профиля."
+printf '\nMorphWheels   0.21.1    /    NixOS  ·  Hyprland\n\n'
+pin='@SHA256@'
+state="${XDG_STATE_HOME:-$HOME/.local/state}/morphwheels-nixos"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+desktop="$data/applications/io.gachiduo.WheelLab.desktop"
+bin="$HOME/.local/bin/morphwheels"
+current="$state/current"
+app="$current/bin/morphwheels"
+entry="$current/share/applications/io.gachiduo.WheelLab.desktop"
+link="$state/pkg-$pin"
+is_link(){ [[ -L $1 && $(readlink -- "$1") == "$2" ]]; }
+vacant(){ [[ ! -e $1 && ! -L $1 ]]; }
+owned_root(){ [[ -L $1 && $(readlink -- "$1") =~ ^/nix/store/[a-z0-9]{32}-morphwheels-[0-9.]+$ ]]; }
+root_ok(){ [[ -L $current && $(readlink -- "$current") =~ ^pkg-[0-9a-f]{64}$ ]]; }
+installed(){ root_ok && owned_root "$state/$(readlink -- "$current")" && [[ -x $app ]]; }
+info(){
+ if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && -n ${WAYLAND_DISPLAY:-} ]] && command -v hyprctl >/dev/null;then
+  check "Hyprland / Wayland"
+ else warn "Для колёс открой сеанс Hyprland с hyprctl.";fi
+ if [[ -S ${XDG_RUNTIME_DIR:-/nonexistent}/pipewire-0 ]];then check "Сокет PipeWire"
+ else warn "Проверь PipeWire и WirePlumber.";fi
+ if command -v busctl >/dev/null && timeout 5 busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.GlobalShortcuts >/dev/null 2>&1;then
+  check "Портал GlobalShortcuts"
+ else warn "Проверь xdg-desktop-portal-hyprland и GlobalShortcuts.";fi
+}
+start_app(){
+ installed || fail "Сначала запусти установку."
+ if [[ -z ${WAYLAND_DISPLAY:-} || -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]];then
+  fail "Войди в Hyprland и запусти MorphWheels через меню приложений."
+ fi
+ nohup "$app" </dev/null >"$state/session.log" 2>&1 &
+ local pid=$!
+ sleep 1
+ if ! kill -0 "$pid" 2>/dev/null;then
+  wait "$pid" || fail "Ошибка запуска. Журнал $state/session.log"
+ fi
+ printf 'Открой MorphWheels. Выбери «Белый мастер». Если колёса не вызываются, запусти этот файл с --keys.\n'
+}
+verify_payload(){
+ local offset
+ offset=$(LC_ALL=C awk '/^__MORPHWHEELS_PAYLOAD__$/{print NR+1;exit}' "$0")
+ [[ $offset =~ ^[0-9]+$ ]] || fail "Нет архива."
+ work=$(mktemp -d)
+ trap 'rm -rf -- "$work"' EXIT
+ tail -n "+$offset" -- "$0" > "$work/archive.tar.xz"
+ [[ $(sha256sum "$work/archive.tar.xz" | cut -c1-64) == "$pin" ]] || fail "Контрольная сумма не совпала. Скачай файл заново."
+ check "Целостность архива"
+}
+configure_steam(){
+ # Hold the setup lock in this shell, never pass it to a restarted Steam.
+ GACHIDUO_LAUNCHER="$app" "$current/bin/morphwheels-setup" "$@" 9>&-
+}
+case "$action" in
+ --configure|--status)
+   installed || fail "Сначала установи MorphWheels."
+   if [[ -x $current/bin/morphwheels-setup ]];then
+    if [[ $action == --status ]];then exec "$app" -wizard=nix-status;fi
+    if command -v flock >/dev/null;then exec 9>"$state/setup.lock"; flock -n 9 || fail "Установка уже идёт.";fi
+    if [[ -n ${2:-} ]];then
+      [[ $2 =~ ^[1-9][0-9]{0,9}$ ]] || fail "Неверный ID."
+      configure_steam "-wizard=nix-auto-$2"; exit $?
+    fi
+    configure_steam -wizard=nix-auto; exit $?
+   fi
+   if [[ $action == --status ]];then echo MW_STEAM=upgrade;exit 0;fi
+   action=--no-launch;;
+ --verify) verify_payload;tar -tJf "$work/archive.tar.xz" >/dev/null;exit 0;;
+ --start) start_app;exit 0;;
+ --check) installed || fail "Программа ещё не установлена."
+   "$app" -selftest -data "$current/share/morphwheels"
+   info
+   "$current/bin/morphwheels-keys" --check || warn "Открой приложение и проверь горячие клавиши."
+   exit 0;;
+ --keys) installed || fail "Сначала установи MorphWheels."
+   printf 'Временные глобальные F8, F10 и F11. Перезагрузка конфигурации Hyprland удалит их.\n'
+   exec "$current/bin/morphwheels-keys" --apply;;
+ --uninstall)
+   installed || fail "Не найдена установка этого мастера."
+   if command -v pgrep >/dev/null && { pgrep -u "$UID" -x 'dota2|dota2.exe' >/dev/null || pgrep -u "$UID" -x 'morphwheels|\.morphwheels-wr' >/dev/null; };then
+     fail "Сначала закрой Dota 2 и заверши MorphWheels через меню."
+   fi
+   if command -v flock >/dev/null;then exec 9>"$state/setup.lock"; flock -n 9 || fail "Установка уже идёт.";fi
+   if [[ -f $current/share/morphwheels/auto-v1 ]];then
+    "$app" -wizard=nix-remove || fail "Закрой Steam, игру и клиент. Повтори удаление."
+   else
+   pkg=$(readlink -f -- "$current")
+   "$app" -uninstall || warn "Файл GSI не удалён. Проверь его вручную при закрытой игре."
+   auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/io.gachiduo.WheelLab.desktop"
+   if [[ -f $auto && ! -L $auto ]] && grep -Fqx "Exec=\"$pkg/bin/morphwheels\" -background" "$auto";then rm -- "$auto";fi
+   fi
+   if is_link "$desktop" "$entry";then rm -- "$desktop";fi
+   if is_link "$bin" "$app";then rm -- "$bin";fi
+   rm -- "$current"
+   for path in "$state"/pkg-*;do
+    if [[ ${path##*/} =~ ^pkg-[0-9a-f]{64}$ ]] && owned_root "$path";then rm -- "$path";fi
+   done
+   check "Приложение удалено. Паки и настройки сохранены."
+   echo "Временные клавиши сбросятся при перезагрузке конфигурации Hyprland."
+   exit 0;;
+esac
+(( EUID != 0 )) || fail "Запусти от своего пользователя без sudo."
+command -v nix-build >/dev/null || fail "Нужен nix-build из NixOS."
+verify_payload
+mkdir -p "$state" "$data/applications" "$HOME/.local/bin"
+if command -v flock >/dev/null; then exec 9>"$state/setup.lock";flock -n 9 || fail "Другой установщик уже запущен.";fi
+vacant "$current" || root_ok || fail "Чужой файл $current. Ничего не заменено."
+vacant "$link" || owned_root "$link" || fail "Неизвестная ссылка $link."
+vacant "$bin" || is_link "$bin" "$app" || fail "Уже есть другой файл $bin."
+vacant "$desktop" || is_link "$desktop" "$entry" || fail "Уже есть другой ярлык $desktop."
+tar -xJf "$work/archive.tar.xz" --no-same-owner -C "$work"
+printf 'Подготавливаю приложение и зависимости Nix. При первом запуске нужен интернет.\n'
+args=()
+if ! nix-instantiate --find-file nixpkgs >/dev/null 2>&1;then
+ echo "Локальный nixpkgs не найден. Использую проверенный снимок с releases.nixos.org."
+ args=(--arg pkgs 'import (builtins.fetchTarball {url="https://releases.nixos.org/nixos/unstable/nixos-27.05pre1152056.08188e722768/nixexprs.tar.xz"; sha256="014424wdk8bw33qi6m02cbdilfvx56vrdjkpl44c8lrfblqg6r92";}) {}')
+fi
+if ! nix-build --out-link "$link" "${args[@]}" "$work/package.nix" 2>&1 | tee "$state/install.log" | awk '/copying path/{n++; if (n%15==1){print "  Загружено или загружается пакетов: " n;fflush()}} /Running phase: installCheckPhase/{print "  Проверяю приложение и аудиомодуль…";fflush()}';then
+ tail -n 8 "$state/install.log" >&2;fail "Ошибка Nix. Подробности в $state/install.log"
+fi
+owned_root "$link" || fail "Неизвестный результат nix-build."
+"$link/bin/morphwheels" -selftest -data "$link/share/morphwheels" >/dev/null || fail "Проверка паков не пройдена."
+check "Оба пака и шесть колёс проверены"
+if vacant "$bin";then ln -s -- "$app" "$bin";fi
+if vacant "$desktop";then ln -s -- "$entry" "$desktop";fi
+ln -s -- "pkg-$pin" "$state/.next-$$"
+mv -Tf -- "$state/.next-$$" "$current"
+check "Установлено. Ищи MorphWheels в меню приложений."
+info
+printf 'Настраиваю Steam и запуск при входе в Hyprland.\n'
+configure_steam -wizard=nix-auto || warn "Автонастройка не завершена. Нажми «Повторить» в мастере."
+if command -v flock >/dev/null; then flock -u 9;exec 9>&-;fi
+if [[ $action == --install && -n ${WAYLAND_DISPLAY:-} && -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]];then start_app;fi
+exit 0
+__MORPHWHEELS_PAYLOAD__

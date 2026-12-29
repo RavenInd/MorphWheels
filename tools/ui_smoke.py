@@ -13,11 +13,22 @@ def check(page,url):
     page.set_default_timeout(5500)
     page.on('pageerror',lambda err: errors.append(str(err)))
     page.on('dialog',lambda d:(errors.append(d.message), d.dismiss()))
+    q={'state':2,'checks':0}
+    def session(route):
+        action=route.request.post_data_json['Action']
+        if action=='check':
+            q['checks']+=1
+        else:
+            q['state']={'start':2,'stop':0}[action]
+        route.fulfill(json=True)
+    page.route('**/quad',session)
     def status(route):
         reply=route.fetch().json()
-        route.fulfill(json={**reply, 'OS':'windows','Game':False})
+        route.fulfill(json={**reply, 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
     page.route('**/status',status)
-    page.route('**/devices',lambda r:r.fulfill(json=[]))
+    mic='{0.0.1.00000000}.{10000000-1111-2222-3333-444444444444}'
+    output='{0.0.0.00000000}.{20000000-1111-2222-3333-444444444444}'
+    page.route('**/devices',lambda r:r.fulfill(json=[dict(ID=mic,Name='Microphone USB',Input=True),dict(ID=output,Name='INZONE Buds - Game',Input=False)]))
     page.route('**/direct-status',lambda r:r.fulfill(json={'Name':'USB Mic','ProfileMatch':True, 'Authorized':False, 'Ready':False}))
     page.goto(url)
     def click(id):
@@ -31,6 +42,7 @@ def check(page,url):
             page.wait_for_timeout(180)
             page.screenshot(path=str(args.screenshots/(name+'.png')))
     page.wait_for_selector('#wheel')
+    expect(page.locator('#buildTag')).to_have_text('v0.21.1')
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
     for lang in ('ru','en'):
@@ -68,7 +80,45 @@ def check(page,url):
         click('x')
         page.locator('#modal *').first.wait_for(state='detached')
         menu('tabaudio')
+        page.wait_for_selector('#quadAction')
+        expect(page.locator('#quadKey')).to_contain_text('MOUSE4')
+        expect(page.locator('#autoMic')).to_be_checked()
+        expect(page.locator('#hearClips')).to_be_checked()
+        if lang=='ru':
+            expect(page.locator('#activeInput')).to_have_text('Microphone USB')
+            page.locator('#Headphones').select_option(output)
+            click('autoMic')
+            click('hearClips')
+            expect(page.locator('#Headphones')).to_be_disabled()
+            old=page.locator('#apply').element_handle()
+            click('apply')
+            old.wait_for_element_state('hidden')
+            page.wait_for_selector('#autoMic')
+            assert page.evaluate('lib.Options.MuteHeadphones && lib.Options.ManualSession')
+            expect(page.locator('#hearClips')).not_to_be_checked()
+            expect(page.locator('#activeInput')).to_have_text('Microphone USB')
+            expect(page.locator('#Headphones')).to_have_value(output)
+            click('autoMic')
+            click('hearClips')
+            old=page.locator('#apply').element_handle()
+            click('apply')
+            old.wait_for_element_state('hidden')
+            page.wait_for_selector('#autoMic')
+            assert page.evaluate('!lib.Options.MuteHeadphones && !lib.Options.ManualSession')
+        if lang=='ru':
+            assert q['checks']==0
+        expect(page.locator('#quadAction')).to_have_attribute('data-action','stop')
+        expect(page.locator('#activeInput')).to_have_text('Microphone USB')
+        shot(lang+'-connected')
+        click('quadAction')
+        expect(page.locator('#quadAction')).to_have_attribute('data-action','start')
+        page.locator('.legacyRoute summary').click()
         page.wait_for_selector('#Direct')
+        click('checkMic')
+        expect(page.locator('#micCheckResult')).to_contain_text('обрабатывает' if lang=='ru' else 'confirmed')
+        expect(page.locator('#quadAction')).to_have_attribute('data-action','start')
+        click('quadAction')
+        expect(page.locator('#quadAction')).to_have_attribute('data-action','stop')
         expect(page.locator('#directState')).to_contain_text('QuadCast S')
         assert page.locator('#Direct').is_disabled()
         assert not re.search('кабел|CABLE',page.locator('#page').inner_text(),re.I)

@@ -1,0 +1,85 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"example.com/gachiduo/internal/audio"
+)
+
+// A saved WASAPI output predates the microphone installer. Only a verified
+// registration for this account may supersede it. Never replace an explicit
+// manual session, disabled PTT, direct driver or PipeWire route.
+func micAutoEnabled(o Preferences) bool {
+	return !o.ManualSession && o.AutoPTT && !o.Direct && !o.Virtual
+}
+
+func usesBoundMic(o Preferences) bool {
+	return micAutoEnabled(o) && configuredMic() != ""
+}
+
+func wantsMic(o Preferences) bool {
+	if o.Output != "" || o.Mic != "" || o.Monitor != "" {
+		return usesBoundMic(o)
+	}
+	return micAutoEnabled(o)
+}
+
+// Called once per launch or deliberate settings change, never by the polling
+// loop. Ordinary playback never starts setup or requests elevation.
+func (s *Studio) autoMic() {
+	if s.webOnly || startQuad == nil || s.keyPath != "" || s.leaving() || s.quad.Load() != nil || s.gate == nil || s.gate.problem != "" {
+		return
+	}
+	active := s.current.Load()
+	if active == nil || !wantsMic(active.lib.Options) {
+		return
+	}
+	if err := s.setQuad("start"); err != nil {
+		s.quadMessage.Store(err.Error())
+		s.note(err.Error())
+	}
+}
+
+// USB devices can appear shortly after the audio service or the desktop.
+// Do not fall back to another input or launch multiple players while waiting.
+func (q *quadRun) waitInput(ctx context.Context, target string, lookup func(string) (audio.Endpoint, string, error), delay time.Duration) (audio.Endpoint, error) {
+	for n := 0; n < 5; n++ {
+		if n > 0 {
+			select {
+			case <-ctx.Done():
+				return audio.Endpoint{}, ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+		if q.stopping.Load() || ctx.Err() != nil {
+			return audio.Endpoint{}, context.Canceled
+		}
+		if d, _, err := lookup(target); err == nil && d.Input && strings.EqualFold(d.ID, target) {
+			return d, nil
+		}
+	}
+	return audio.Endpoint{}, errors.New("Подключи установленный микрофон и выбери тот же вход в Dota 2")
+}
+
+// Only used before the launcher's Steam request. Wait for the normal player to finish checking the installed device.
+func (s *Studio) waitForMic() error {
+	tick := time.NewTicker(75 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		q := s.quad.Load()
+		if q == nil {
+			return nil
+		}
+		if q.active() {
+			return nil
+		}
+		select {
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		case <-tick.C:
+		}
+	}
+}

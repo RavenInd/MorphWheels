@@ -21,7 +21,7 @@ import (
 )
 
 const prefix = "http://127.0.0.1:47381/#"
-const name = "MorphWheels.Studio.0180"
+const name = "MorphWheels.Studio.0191"
 
 var dll = windows.NewLazySystemDLL("user32.dll")
 
@@ -88,7 +88,7 @@ func run() error {
 	if url == "" {
 		return errors.New("Сеанс завершён. Запусти MorphWheels заново.")
 	}
-	lock, e := windows.CreateMutex(nil, false, str(`Local\MorphWheels.Client.0180`))
+	lock, e := windows.CreateMutex(nil, false, str(`Local\MorphWheels.Client.0191`))
 	if lock != 0 {
 		defer windows.CloseHandle(lock)
 	}
@@ -119,7 +119,7 @@ func run() error {
 	// WebView2 process is replaced. Never send the session URL as an argument.
 	if dir, e := os.UserCacheDir(); e == nil {
 		_ = os.MkdirAll(filepath.Join(dir, "MorphWheels"), 0700)
-		_ = os.WriteFile(filepath.Join(dir, "MorphWheels", "client.log"), []byte("MorphWheels 0.18.0\n"), 0600)
+		_ = os.WriteFile(filepath.Join(dir, "MorphWheels", "client.log"), []byte("MorphWheels 0.21.1\n"), 0600)
 	}
 	for _, arg := range []string{"-view", "-fresh-view"} {
 		if current() != url {

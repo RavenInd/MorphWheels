@@ -70,7 +70,14 @@ func watchDota() error {
 				nextRefresh = time.Now().Add(3 * time.Second)
 			}
 		} else if known && pid != previous {
-			activateStage(file)
+			// Avoid decoding the sound library on a normal game launch.
+			if id := dotakeys.ActiveSteamUser(); validSteamID.MatchString(id) {
+				if _, err := os.Lstat(backupFile(filepath.Dir(file), id) + ".ready"); err == nil {
+					if state := cache.load(file); state != nil && !usesBoundMic(state.lib.Options) {
+						activateStage(file)
+					}
+				}
+			}
 		}
 		if shouldJoin(&previous, pid, known, isStudioOnline) {
 			if e := launchWorker(exe, "-join-dota"); e != nil {
@@ -125,9 +132,14 @@ func (s *Studio) startGameSession(play, join bool) error {
 		return nil
 	}
 	var timeout time.Duration
+	if play && s.gate.problem != "" {
+		return fmt.Errorf("%s", s.gate.problem)
+	}
+	s.autoMic()
 	if play {
-		if s.gate.problem != "" {
-			return fmt.Errorf("%s", s.gate.problem)
+		// Let the ordinary player check the installed endpoint before Steam opens the game.
+		if err := s.waitForMic(); err != nil {
+			return err
 		}
 		if e := launchDota(); e != nil {
 			return e

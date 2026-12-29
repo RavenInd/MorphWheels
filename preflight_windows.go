@@ -188,7 +188,7 @@ func configuredVoiceExec(t steamUser) bool {
 }
 func (c *launchCache) check(file, id string, mode voiceMode) error {
 	v := c.load(file)
-	if v == nil || !v.lib.Options.Autostart || v.lib.Options.Output == "" {
+	if v == nil || !v.lib.Options.Autostart || v.lib.Options.Output == "" || usesBoundMic(v.lib.Options) {
 		return badVoice
 	}
 	s := &Studio{file: file, ctx: context.Background(), background: true}
@@ -247,7 +247,7 @@ func beforeLaunch() error {
 	if e != nil {
 		return e
 	}
-	if state, err := loadLibrary(file); err == nil && state.lib.Options.Direct {
+	if state, err := loadLibrary(file); err == nil && (state.lib.Options.Direct || usesBoundMic(state.lib.Options)) {
 		return nil
 	}
 	record := backupFile(filepath.Dir(file), t.id)
