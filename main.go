@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const title = "MorphWheels 0.17.0"
+const title = "MorphWheels 0.18.0"
 
 type app struct {
 	live
@@ -40,6 +40,7 @@ type app struct {
 	history        [2][4]int
 	status         string
 	dirty, overlay bool
+	overlayFrame   *image.RGBA
 	copyPhrase     bool
 	onPhrase       func(wheel.Key, string) error
 	cancel         context.CancelFunc
@@ -263,7 +264,12 @@ func (a *app) draw() *image.RGBA {
 		if a.g.Active == 0 {
 			return nil
 		}
-		return a.dial[a.last].Frame(a.g.Selected, true)
+		start := time.Now()
+		a.overlayFrame = a.dial[a.last].FrameInto(a.overlayFrame, a.g.Selected, true)
+		if a.st != nil {
+			a.st.drawStats.add(time.Since(start))
+		}
+		return a.overlayFrame
 	}
 	return render.Screen(a.dial[a.last], a.g.Selected, a.g.Active != 0, a.pack().Role, a.status)
 }
@@ -483,9 +489,9 @@ func run() error {
 	a.route = route
 	defer func() { a.abort(); a.wg.Wait() }()
 	if a.overlay {
-		fmt.Println("MorphWheels 0.17.0 | DOTA 2 OVERLAY |", a.pack().Role)
+		fmt.Println("MorphWheels 0.18.0 | DOTA 2 OVERLAY |", a.pack().Role)
 	} else {
-		fmt.Println("MorphWheels 0.17.0 | TRAINER | Local window only")
+		fmt.Println("MorphWheels 0.18.0 | TRAINER | Local window only")
 	}
 	fmt.Println("F8 / F10 / F11   Esc: cancel   Ctrl+C: exit. No chat or PTT automation.")
 	return native(ctx, a)

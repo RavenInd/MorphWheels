@@ -1,8 +1,10 @@
 package render
 
 import (
+	"bytes"
 	"example.com/gachiduo/internal/wheel"
 	"golang.org/x/image/font"
+	"image"
 	"math"
 	"os"
 	"strings"
@@ -86,6 +88,24 @@ func TestLayerAlpha(t *testing.T) {
 			if dial.base.RGBAAt(d/2+int(.18*float64(d)*math.Cos(a)), d/2+int(.18*float64(d)*math.Sin(a))).A == 0 {
 				t.Fatal("empty center")
 			}
+		}
+	}
+}
+
+func TestReusedFrameMatchesFreshPixels(t *testing.T) {
+	var scratch *image.RGBA
+	for _, diameter := range []int{480, 576, 800, 576} {
+		d := NewSized(wheel.Team, []string{"One", "Two", "Три"}, diameter)
+		for _, slot := range []int{1, 3, 2, 0, 3, 0} {
+			prev := scratch
+			scratch = d.FrameInto(scratch, slot, true)
+			if prev != nil && prev.Bounds() == scratch.Bounds() && prev != scratch {
+				t.Fatal("same size reallocated")
+			}
+			if !bytes.Equal(scratch.Pix, d.Frame(slot, true).Pix) {
+				t.Fatal("stale pixels")
+			}
+			BGRA(scratch)
 		}
 	}
 }

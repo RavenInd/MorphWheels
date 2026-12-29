@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.17.0"
+const version = "0.18.0"
 const maxLibrary = 96 << 20
 
 //go:embed examples/*.md packs/*/audio/*.wav
@@ -40,6 +40,7 @@ type Profile struct {
 	Wheels []Ring
 }
 type Preferences struct {
+	Language                                                  string
 	InputConfirmed, InputPreset                               bool
 	Direct                                                    bool
 	CaptureID                                                 string
@@ -249,6 +250,9 @@ func compile(l Library) (*session, error) {
 		l.Options.WheelSize = render.DefaultDiameter
 	}
 	o := l.Options
+	if o.Language != "" && o.Language != "ru" && o.Language != "en" {
+		return nil, errors.New("Unsupported language")
+	}
 	if o.WheelSize < render.MinDiameter || o.WheelSize > render.MaxDiameter || o.WheelSize%render.Step != 0 {
 		return nil, errors.New("Выбери размер колеса от 480 до 800 с шагом 16")
 	}

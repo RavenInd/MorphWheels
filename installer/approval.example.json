@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "hardwareId": "USB\\VID_03F0&PID_0294&REV_4101&MI_00",
+  "files": {
+    "MorphAudioCapture.dll": "",
+    "MorphAudioCapture.inf": "",
+    "MorphAudioCapture.cat": "",
+    "MorphAudioExtension.inf": "",
+    "MorphAudioExtension.cat": ""
+  },
+  "signers": {
+    "MorphAudioCapture.dll": "",
+    "MorphAudioCapture.cat": "",
+    "MorphAudioExtension.cat": ""
+  }
+}

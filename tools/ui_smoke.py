@@ -1,0 +1,115 @@
+"""Run against an isolated -web-only binary. Never interact with a real Steam session."""
+import argparse, os, tempfile, subprocess, pathlib, re, shutil
+from playwright.sync_api import sync_playwright, expect
+
+parser = argparse.ArgumentParser()
+parser.add_argument("binary",type=pathlib.Path)
+parser.add_argument("--chromium")
+parser.add_argument("--screenshots",type=pathlib.Path)
+args = parser.parse_args()
+
+def check(page,url):
+    errors=[]
+    page.set_default_timeout(5500)
+    page.on('pageerror',lambda err: errors.append(str(err)))
+    page.on('dialog',lambda d:(errors.append(d.message), d.dismiss()))
+    def status(route):
+        reply=route.fetch().json()
+        route.fulfill(json={**reply, 'OS':'windows','Game':False})
+    page.route('**/status',status)
+    page.route('**/devices',lambda r:r.fulfill(json=[]))
+    page.route('**/direct-status',lambda r:r.fulfill(json={'Name':'USB Mic','ProfileMatch':True, 'Authorized':False, 'Ready':False}))
+    page.goto(url)
+    def click(id):
+        page.locator('#'+id).click()
+    def menu(id):
+        page.locator('#extras summary').click()
+        click(id)
+    def shot(name):
+        if args.screenshots:
+            args.screenshots.mkdir(exist_ok=True)
+            page.wait_for_timeout(180)
+            page.screenshot(path=str(args.screenshots/(name+'.png')))
+    page.wait_for_selector('#wheel')
+    original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
+    sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
+    for lang in ('ru','en'):
+        page.wait_for_selector(f'html[lang="{lang}"] #wheel')
+        assert original==page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
+        shot(lang+'-main')
+        for index in [0,1]:
+            click('r'+str(index))
+            for w,h in sizes:
+                page.set_viewport_size(dict(width=w,height=h))
+                bad=page.evaluate("""()=>['html','body','.main','#page','.rings','.preview','.stage','.platter','#hint'].filter(s=>{
+                  const q=document.querySelector(s),r=q.getBoundingClientRect()
+                  return q.scrollWidth-q.clientWidth>1||q.scrollHeight-q.clientHeight>1||r.bottom>innerHeight+1||r.right>innerWidth+1||r.left<0||r.top<0})""")
+                if bad:errors.append([lang,index,w,h,bad])
+        page.set_viewport_size(dict(width=1150,height=764))
+        assert page.evaluate("""()=>{
+          const c={getBoundingClientRect:()=>({top:0,left:0,width:640,height:640})}
+          for(let n=1;n<=10;n++)for(let i=0;i<n;i++)for(const dir of [-1,1]){
+            const at=offset=>{const a=((i+dir/2)*360/n+dir*offset)*Math.PI/180
+            return locate(c,n,{clientX:320+200*Math.sin(a),clientY:320-200*Math.cos(a)},i)}
+            if(at(0)!==i||at(2.4)!==i||at(3)!==(n+i+dir)%n||locate(c,n,{clientX:320,clientY:320},i)!==-1)return false
+          }return true}""")
+        click('r0')
+        click('edit')
+        orig=page.locator('#kind').input_value()
+        page.select_option('#kind','sound' if orig!='sound' else 'team')
+        page.wait_for_selector('#confirmAction')
+        assert page.evaluate("document.activeElement.id")=='decline'
+        shot(lang+'-dialog')
+        page.keyboard.press('Escape')
+        page.locator('#confirmAction').wait_for(state='detached')
+        assert page.locator('#kind').input_value()==orig and page.locator('#modal').is_visible()
+        click('remove')
+        click('decline')
+        click('x')
+        page.locator('#modal *').first.wait_for(state='detached')
+        menu('tabaudio')
+        page.wait_for_selector('#Direct')
+        expect(page.locator('#directState')).to_contain_text('QuadCast S')
+        assert page.locator('#Direct').is_disabled()
+        assert not re.search('кабел|CABLE',page.locator('#page').inner_text(),re.I)
+        shot(lang+'-audio')
+        click('panel1')
+        page.locator('#Volume').fill('39')
+        click('home')
+        click('decline')
+        assert page.locator('#Volume').input_value()=='39'
+        click('home')
+        click('accept')
+        page.wait_for_selector('#wheel')
+        menu('gameActions')
+        page.wait_for_selector('#TextMode')
+        assert page.locator('#TextMode').input_value()=='send' and page.is_checked('#AutoPTT')
+        click('home')
+        menu('tabhelp')
+        click('home')
+        with page.expect_navigation():
+            menu('language')
+    page.wait_for_selector('#wheel')
+    assert page.evaluate('document.documentElement.lang')=='ru'
+    assert not errors,errors
+    print('PASS: RU/EN roundtrip, 48 layouts, seam/release, native prompt guard, modal focus/Escape, routing, auto defaults, pack integrity')
+
+with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
+    env={**os.environ,'GD_TEST_DIR':home,'HOME':home,'XDG_CONFIG_HOME':home,'XDG_STATE_HOME':home,'XDG_DATA_HOME':home}
+    # A morphvoice helper next to a Linux binary selects PipeWire on first run.
+    # Copy the app alone for the local-output Windows fixture.
+    binary=shutil.copy2(args.binary,pathlib.Path(home)/"morphwheels")
+    app=subprocess.Popen([str(binary),'-web-only'],env=env,stdout=subprocess.PIPE,text=True)
+    try:
+        url=app.stdout.readline().strip()
+        assert url.startswith('http://127.0.0.1:') and '/#' in url
+        browser=p.chromium.launch(executable_path=args.chromium,args=['--disable-dev-shm-usage','--disable-gpu'])
+        page=browser.new_page(viewport=dict(width=1150,height=764))
+        try:check(page,url)
+        except Exception:
+            print(page.locator('body').inner_text()[:350])
+            raise
+        finally:browser.close()
+    finally:
+        app.terminate()
+        app.wait(timeout=10)

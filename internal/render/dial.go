@@ -88,7 +88,11 @@ func text(m *image.RGBA, x, y, w, size int, s string, c color.RGBA) {
 func fill(m *image.RGBA, x, y, w, h int, c color.RGBA) {
 	draw.Draw(m, image.Rect(x, y, x+w, y+h), image.NewUniform(c), image.Point{}, draw.Src)
 }
-func channel(k wheel.Key) string {
+func (d *Dial) channel() string {
+	k := d.Key
+	if d.English {
+		return []string{"", "ALL CHAT", "TEAM CHAT", "VOICE"}[k]
+	}
 	return []string{"", "ОБЩИЙ ЧАТ", "СОЮЗНИКИ", "ГОЛОС"}[k]
 }
 func rgb(v int) color.RGBA { return color.RGBA{byte(v >> 16), byte(v >> 8), byte(v), 255} }
@@ -144,12 +148,13 @@ type sample struct {
 	active color.RGBA
 }
 type Dial struct {
-	Hint   string
-	Key    wheel.Key
-	Labels []string
-	base   *image.RGBA
-	spans  [11][]sample
-	layout [][]row
+	English bool
+	Hint    string
+	Key     wheel.Key
+	Labels  []string
+	base    *image.RGBA
+	spans   [11][]sample
+	layout  [][]row
 }
 
 func New(k wheel.Key, labels []string) *Dial { return NewSized(k, labels, Size) }
@@ -418,7 +423,15 @@ func (d *Dial) label(m *image.RGBA, i int, on bool) {
 	}
 }
 func (d *Dial) Frame(slot int, held bool) *image.RGBA {
-	m := image.NewRGBA(d.base.Bounds())
+	return d.FrameInto(nil, slot, held)
+}
+
+// FrameInto is for the single-threaded overlay paint loop. The caller owns
+// the scratch image, including after BGRA has swapped its color channels.
+func (d *Dial) FrameInto(m *image.RGBA, slot int, held bool) *image.RGBA {
+	if m == nil || m.Bounds() != d.base.Bounds() || m.Stride != d.base.Stride || len(m.Pix) != len(d.base.Pix) {
+		m = image.NewRGBA(d.base.Bounds())
+	}
 	copy(m.Pix, d.base.Pix)
 	size := m.Bounds().Dx()
 	scale := func(v int) int { return int(math.Round(float64(v*size) / Size)) }
@@ -430,22 +443,31 @@ func (d *Dial) Frame(slot int, held bool) *image.RGBA {
 			q[0], q[1], q[2], q[3] = p.active.R, p.active.G, p.active.B, p.active.A
 		}
 		d.label(m, slot-1, true)
-		center(253, 148, -13, channel(d.Key), a)
+		center(253, 148, -13, d.channel(), a)
 		lines := wrap(d.Labels[slot-1], scale(173), 5, scale(-16))
 		for i, l := range lines {
 			center(326-(len(lines)-1)*10+20*i, 173, -16, l, paper)
 		}
 		hint := "Отпусти клавишу"
+		if d.English {
+			hint = "Release key"
+		}
 		if d.Hint != "" {
 			hint = d.Hint
 		}
 		center(395, 146, 14, hint, slate)
 	} else {
-		center(272, 174, -13, channel(d.Key), a)
+		center(272, 174, -13, d.channel(), a)
 		main, sub := "Удерживай", "F8   /   F10   /   F11"
+		if d.English {
+			main = "Hold"
+		}
 		if held {
 			main = "Отмена"
 			sub = "Выбери сектор"
+			if d.English {
+				main, sub = "Cancel", "Select a sector"
+			}
 			if d.Hint != "" {
 				sub = d.Hint
 			}

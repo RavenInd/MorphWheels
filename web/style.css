@@ -408,3 +408,11 @@ button.activeKey:not(#stop){background:#3a2d39;color:var(--pink);box-shadow:var(
 #rebind .transfer .warn{margin-top:7px}
 #rebind .modalHead{padding-bottom:6px}
 #collision{font-size:13px;overflow-wrap:anywhere;line-height:1.45}
+
+#confirmAction {width:min(465px,94vw)}
+#confirmMessage {white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}
+#confirmAction .modalHead {padding-bottom:4px}
+#language {justify-content:center;font-weight:700}
+@media (prefers-reduced-motion:reduce) {
+ #confirmAction,#modal,#rebind {animation:none}
+}

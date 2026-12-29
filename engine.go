@@ -120,6 +120,10 @@ func (a *app) begin(hot string, p wheel.Point) bool {
 	} else if o.TextMode == "copy" {
 		d.Hint = "Только копирование"
 	}
+	d.English = o.Language == "en"
+	if d.English {
+		d.Hint = englishStatus(d.Hint)
+	}
 	a.dial[k] = d
 	a.down(k, p)
 	return true
@@ -167,7 +171,7 @@ func (a *app) perform(k wheel.Key, n int) {
 	if k != wheel.Sound {
 		if o.TextMode == "local" {
 			a.st.outcome(k, "Отправка выключена · фраза осталась в панели")
-			a.st.note(r.Name + " · " + it.Text)
+			a.st.message.Store(r.Name + " · " + it.Text)
 			return
 		}
 		if a.release != nil {
@@ -199,7 +203,11 @@ func (a *app) perform(k wheel.Key, n int) {
 		if o.TextMode == "copy" {
 			report("Скопировано · " + r.Name)
 		} else {
-			report("Отправлен ввод · " + bind + " · доставка в Dota не подтверждена")
+			if a.st.english() {
+				report("Input sent · " + bind + " · delivery unconfirmed")
+			} else {
+				report("Отправлен ввод · " + bind + " · доставка в Dota не подтверждена")
+			}
 		}
 		return
 	}
@@ -287,7 +295,8 @@ func (a *app) perform(k wheel.Key, n int) {
 			var done chan error
 			if o.Monitor != "" {
 				done = make(chan error, 1)
-				go func() { done <- audio.Play(ctx, audio.Route{Output: o.Monitor}, raw) }()
+				a.wg.Add(1)
+				go func() { defer a.wg.Done(); done <- audio.Play(ctx, audio.Route{Output: o.Monitor}, raw) }()
 			}
 			started := time.Now()
 			err = play(ctx, route, raw)
@@ -381,7 +390,22 @@ func (a *app) releaseVoice(state string, err error) {
 		dest = "Выбранный выход · приём командой не подтверждён"
 	}
 	a.st.lastClip.Store(&report)
-	a.st.outcome(wheel.Sound, fmt.Sprintf("%s · клип %d мс · %s · %s", stage, report.ClipMs, held, dest))
+	if a.st.english() {
+		if held == "PTT вручную" {
+			held = "Manual PTT"
+		} else {
+			held = strings.ReplaceAll(held, " мс", " ms")
+		}
+		dest = "Local playback only"
+		if report.Route == "direct" {
+			dest = "Direct · reception unconfirmed"
+		} else if report.Route == "output" {
+			dest = "Selected output · reception unconfirmed"
+		}
+		a.st.outcome(wheel.Sound, fmt.Sprintf("%s · clip %d ms · %s · %s", englishStatus(stage), report.ClipMs, held, dest))
+	} else {
+		a.st.outcome(wheel.Sound, fmt.Sprintf("%s · клип %d мс · %s · %s", stage, report.ClipMs, held, dest))
+	}
 	if report.Route == "local" && err == nil && state == "complete" {
 		a.st.note("Клип воспроизведён только у тебя · проверь «Звук»")
 	} else {

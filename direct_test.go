@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"example.com/gachiduo/internal/audio"
 	"testing"
 )
@@ -49,6 +50,43 @@ func TestExclusiveRoutes(t *testing.T) {
 		f(&v.Options)
 		if _, e = compile(v); e == nil {
 			t.Fatal("conflicting route accepted")
+		}
+	}
+}
+
+func TestCaptureRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		seq   [][]string
+		want  bool
+		calls int
+	}{
+		{[][]string{nil, {}, {"mic"}}, true, 3},
+		{[][]string{{"other"}, {"mic"}}, false, 1},
+		{[][]string{{"mic", "other"}}, false, 1},
+		{[][]string{nil, nil, nil, nil}, false, 4},
+	} {
+		i := 0
+		got := awaitCapture(context.Background(), "MIC", func(context.Context) []string { i++; return tc.seq[i-1] }, 0)
+		if got != tc.want || i != tc.calls {
+			t.Fatal(tc, i, got)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if awaitCapture(ctx, "mic", func(context.Context) []string { cancel(); return []string{"mic"} }, 0) {
+		t.Fatal("cancel ignored")
+	}
+	if awaitCapture(ctx, "mic", func(context.Context) []string { t.Fatal("probing after cancel"); return nil }, 0) {
+		t.Fatal("stale")
+	}
+}
+
+func TestHardwareProfileRequiresFullRevision(t *testing.T) {
+	if !matchingAudioProfile(`usb\vid_03f0&pid_0294&rev_4101&mi_00`) {
+		t.Fatal("missing profile")
+	}
+	for _, id := range []string{"", `USB\VID_03F0&PID_0294`, `USB\VID_03F0&PID_0294&REV_4102&MI_00`, quadCastProfile + "0", "QuadCast S"} {
+		if matchingAudioProfile(id) {
+			t.Fatal("partial match", id)
 		}
 	}
 }

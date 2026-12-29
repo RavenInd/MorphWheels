@@ -27,7 +27,7 @@ function describeMode(o){
  if(enabled&&voice==='не определена')hint.textContent='Авто-PTT ждёт назначения кнопки. Выбери «Клавиши Dota 2 → PTT команды».'
  hint.classList.toggle('warn',enabled&&(!o.Direct&&!o.Output&&!o.Virtual||voice==='не определена'))
 }
-function prepareInput(o){
+async function prepareInput(o){
  const prev=lib.Options, k=statusInfo.Keys||{}
  o.DefaultTeam=o.TextMode==='send'&&!o.TeamKey
  o.DefaultAll=o.TextMode==='send'&&!o.AllKey
@@ -41,13 +41,12 @@ function prepareInput(o){
   if(voice&& !o.VoiceKey && !k.TeamPTT)lines.push('Укажи командный PTT в разделе «Клавиши Dota 2». Пока кнопка неизвестна, авто-PTT недоступен.')
   else if(voice)lines.push('Удержание командной кнопки '+(o.VoiceKey||k.TeamPTT)+' на время клипа.'+(o.LocalPTT?' Откроется твой микрофон. Сам клип останется локальным.':''))
   lines.push('Правила Steam ограничивают автоматизацию. Возможны санкции.')
-  if(!confirm(lines.join('\n\n')))return false
+  if(!await confirmAction(lines.join('\n\n')))return false
  }
  if(chat||voice||o.TextMode!==prev.TextMode||o.AutoPTT!==prev.AutoPTT){o.InputPreset=false;o.InputConfirmed=o.TextMode==='send'||o.AutoPTT;o.GameSetup=true}
  return true
 }
 function showResults(s){
- if($('#relayStatus'))$('#relayStatus').textContent=s.Relay?'Для ручного PTT настроена передача микрофона в кабель.':'Передача обычной речи через MorphWheels не подтверждена.'
  if($('#lastChat'))$('#lastChat').textContent='Чат · '+(s.ChatResult||'Нет выбора в Dota')
  if($('#lastVoice'))$('#lastVoice').textContent='Звук · '+(s.VoiceResult||'Нет выбора в Dota')
 }

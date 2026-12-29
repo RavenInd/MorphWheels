@@ -15,6 +15,30 @@ import (
 type usage struct {
 	Seconds, CPUms, ResidentKiB, PrivateKiB, Handles, GDI, HeapKiB, Goroutines int64
 }
+
+// Only measure CPU-side drawing, excluding the compositor and the game.
+type frameStats struct {
+	sync.Mutex
+	count, totalUS, peakUS, slow int64
+}
+
+func (s *frameStats) add(d time.Duration) {
+	us := d.Microseconds()
+	s.Lock()
+	s.count++
+	s.totalUS += us
+	s.peakUS = max(s.peakUS, us)
+	if us > 16667 {
+		s.slow++
+	}
+	s.Unlock()
+}
+func (s *frameStats) snapshot() map[string]int64 {
+	s.Lock()
+	defer s.Unlock()
+	return map[string]int64{"count": s.count, "meanUs": s.totalUS / max(s.count, 1), "maxUs": s.peakUS, "over16ms": s.slow}
+}
+
 type logbook struct {
 	sync.Mutex
 	start   time.Time
@@ -71,7 +95,7 @@ func (s *Studio) diagnostic() map[string]any {
 			}
 		}
 	}
-	return map[string]any{"version": version, "os": runtime.GOOS, "arch": runtime.GOARCH, "overlay": s.ready.Load(), "game": s.game.Load(), "gsi": gsi, "paused": s.paused.Load(), "playing": s.playing.Load(), "cableWarning": s.cableWarning.Load(), "direct": a.lib.Options.Direct, "packs": len(a.lib.Packs), "wheels": len(a.wheels()), "lastClip": s.lastClip.Load(), "setupProcessToPageMs": installerReadyMS(), "engineSamples": series}
+	return map[string]any{"version": version, "os": runtime.GOOS, "arch": runtime.GOARCH, "overlay": s.ready.Load(), "game": s.game.Load(), "gsi": gsi, "paused": s.paused.Load(), "playing": s.playing.Load(), "cableWarning": s.cableWarning.Load(), "audioPackagePinned": audioPackagePin != "", "direct": a.lib.Options.Direct, "packs": len(a.lib.Packs), "wheels": len(a.wheels()), "lastClip": s.lastClip.Load(), "setupProcessToPageMs": installerReadyMS(), "engineSamples": series, "overlayDraw": s.drawStats.snapshot()}
 }
 func localExport(dir, pattern string, data any) (string, error) {
 	if e := os.MkdirAll(dir, 0700); e != nil {

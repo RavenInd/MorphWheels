@@ -81,7 +81,7 @@ function show(title,html,foot='',wide=false){
  if(!modal.open)modal.showModal()
  hit('x',closeModal)
 }
-function closeModal(){$('#rebind')?.close();modal.close();rec=null;stopLocal();editing=false}
+function closeModal(){$('#confirmAction')?.close();$('#rebind')?.close();modal.close();rec=null;stopLocal();editing=false}
 modal.addEventListener('close',()=>{
  if(modal.open)return
  ++loadID;rec=null;editing=false;stopLocal()
@@ -100,8 +100,32 @@ async function save(next,msg='Сохранено'){
  lib=next;changed=false;closeModal();await render();toast(msg)
  }finally{busy=false}
 }
-function switchable(){return !changed||confirm('Закрыть страницу без сохранения изменений?')}
-function changeActive(i){if(!switchable())return;tab='rings';idx=0;return save({...lib,Active:i},'Пак активирован')}
+function confirmAction(message){
+ if($('#rebind')||$('#confirmAction'))return Promise.resolve(false)
+ const previous=document.activeElement
+ if(training?.held){training.held=false;training.demo(-1)}
+ const d=document.createElement('dialog')
+ d.id='confirmAction'
+ d.setAttribute('aria-labelledby','confirmTitle')
+ d.setAttribute('aria-describedby','confirmMessage')
+ d.innerHTML=`<div class="modalHead"><h2 id="confirmTitle">Подтверждение</h2></div>
+ <div class="modalBody" id="confirmMessage"></div>
+ <div class="modalFoot"><button autofocus id="decline">Отмена</button><button id="accept" class="primary">Продолжить</button></div>`
+ d.querySelector('#confirmMessage').textContent=message
+ document.body.append(d)
+ return new Promise(resolve=>{
+  d.onclose=()=>{
+   d.remove()
+   if(previous?.isConnected)previous.focus({preventScroll:true})
+   resolve(d.returnValue==='accept')
+  }
+  $('#decline').onclick=()=>d.close()
+  $('#accept').onclick=()=>d.close('accept')
+  d.showModal()
+ })
+}
+async function switchable(){return !changed||confirmAction('Закрыть страницу без сохранения изменений?')}
+async function changeActive(i){if(!await switchable())return;tab='rings';idx=0;return save({...lib,Active:i},'Пак активирован')}
 function editableLibrary(){
  const next={...lib,Packs:lib.Packs.slice()}
  const p=pack()
@@ -156,7 +180,7 @@ async function status(){
  $('#gameInfo').textContent=s.Match?.startsWith('Ошибка')?'Ошибка GSI':s.Match||(s.Game?'Запущена':'Ожидание игры')
  $('#gameInfo').title=s.Match||''
  const steam=$('#steamState')
- if(steam&&!$('#steamBefore')?.disabled&&Date.now()-steamAt>15000){steamAt=Date.now();api('steam-mode').then(v=>{if(steam.isConnected&&!$('#steamBefore')?.disabled)steam.textContent=v}).catch(()=>{if(steam.isConnected)steam.textContent='Не удалось прочитать настройки Steam'})}
+ if(steam&&!$('#steamSetup')?.disabled&&Date.now()-steamAt>15000){steamAt=Date.now();api('steam-mode').then(v=>{if(steam.isConnected&&!$('#steamSetup')?.disabled)steam.textContent=v}).catch(()=>{if(steam.isConnected)steam.textContent='Не удалось прочитать настройки Steam'})}
  if($('#matchState'))$('#matchState').textContent=s.Match||'Ожидание игры'
  $('#pause').className=s.Paused?'paused':''
  if($('#pause').title!==(s.Paused?'Возобновить':'Пауза'))$('#pause').innerHTML=icon(s.Paused?'play':'pause',16)
@@ -182,8 +206,8 @@ async function render(){
  rec=null;stopLocal();training=null;draw=null;changed=false
  const here=++renderID;page.scrollTop=0
  $('#nav').innerHTML=Object.entries(sections).map(([k,t])=>btn('tab'+k,k,t,k===tab?'active':'')+(k==='settings'?btn('gameActions','sound','Чат и PTT'):'')).join('')
- hit('gameActions',async()=>{if(!switchable())return;tab='settings';await render();if(tab==='settings')$('#panel1').click()})
- for(const k in sections)hit('tab'+k,()=>{if(!switchable())return;tab=k;return render()})
+ hit('gameActions',async()=>{if(!await switchable())return;tab='settings';await render();if(tab==='settings')$('#panel1').click()})
+ for(const k in sections)hit('tab'+k,async()=>{if(!await switchable())return;tab=k;return render()})
  $('#crumb').innerHTML=tab==='rings'?'':btn('back','rings','Мои колёса')+' / '+esc(sections[tab])
  if($('#back'))hit('back',()=>$('#tabrings').click())
  $('#extras').open=false
@@ -209,7 +233,7 @@ function setupPanels(){
  form.prepend(navigation)
  const buttons=panes.map((pane,i)=>{
   const b=document.createElement('button')
-  b.textContent=pane.querySelector('h3').textContent.replace('Микрофон Dota 2 · режим кабеля','Режим кабеля')
+  b.textContent=pane.querySelector('h3').textContent
   b.type='button';b.id='panel'+i
   b.onclick=()=>open(i)
   navigation.append(b)
@@ -334,22 +358,27 @@ function dashboard(){
  explain(i)
  if(it.Sound)listen(it)
  }
- canvas.onpointermove=e=>{const i=locate(canvas,r.Items.length,e);if(i!==hover){draw(i);explain(i)}}
+ canvas.onpointermove=e=>{const i=locate(canvas,r.Items.length,e,canvas.painted);if(i!==hover){draw(i);explain(i)}}
  canvas.onpointerleave=()=>{if(hover>=0){draw();rest()}}
- canvas.onpointerup=e=>{if(!training?.held&&e.button===0)demo(locate(canvas,r.Items.length,e))}
+ canvas.onpointerup=e=>{if(!training?.held&&e.button===0)demo(locate(canvas,r.Items.length,e,canvas.painted))}
  canvas.onkeydown=e=>{
   if(e.key.startsWith('Arrow')){e.preventDefault();let step=['ArrowLeft','ArrowUp'].includes(e.key)?-1:1;draw(hover===-1?step===1?0:r.Items.length-1:(hover+step+r.Items.length)%r.Items.length);explain(hover)}
   if(e.key==='Enter'||e.key===' '){e.preventDefault();demo(hover)}
  }
  hit('rand',()=>{let n=r.Items.length;let i=Math.floor(Math.random()*(n-(last>=0&&n>1?1:0)));if(i>=last&&last>=0&&n>1)i++;demo(i)})
- training={canvas,r,demo,held:false,point:null}
+ training={canvas,r,demo,held:false,point:null,get hover(){return hover}}
 }
 
-function locate(c,n,e){
+function locate(c,n,e,prev=-1){
  if(!n)return -1
  const b=c.getBoundingClientRect(),x=(e.clientX-b.left)/b.width-.5,y=(e.clientY-b.top)/b.height-.5
- if(Math.hypot(x,y)<=.205||Math.hypot(x,y)>=.485)return -1
+ const radius=Math.hypot(x,y)
+ if(!(radius>.205000001&&radius<.484999999))return -1
  const step=Math.PI*2/n,v=(Math.atan2(x,-y)+2*Math.PI+step/2)% (2*Math.PI),m=v%step
+ if(prev>=0&&prev<n){
+  const delta=Math.atan2(x,-y)-prev*step
+  if(Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))<=step/2+Math.PI/72)return prev
+ }
  if(n>1&&Math.min(m,step-m)<Math.PI/600)return -1
  return Math.floor(v/step)%n
 }
@@ -519,7 +548,7 @@ function record(e){
 window.addEventListener('mousedown',record,true)
 window.addEventListener('mousemove',e=>{if(training)training.point={clientX:e.clientX,clientY:e.clientY}})
 window.addEventListener('keydown',e=>{
- if($('#rebind'))return
+ if($('#rebind')||$('#confirmAction'))return
  if(record(e)||editing||!training||e.target.closest?.('.menu[open]')||e.repeat||e.target.matches('input,select,textarea'))return
  if(e.key==='Escape'){training.held=false;training.demo(-1);stopLocal();return}
  const key=keyOf(e)
@@ -532,7 +561,7 @@ window.addEventListener('keyup',e=>{
  const t=training;if(!t||t.held!==e.code)return
  e.preventDefault();t.held=false
  const p=t.point,s=t.start,d=t.canvas.getBoundingClientRect().width
- t.demo(p&&s&&Date.now()-t.since<8000&&Math.hypot(p.clientX-s.clientX,p.clientY-s.clientY)>=18*d/640?locate(t.canvas,t.r.Items.length,p):-1)
+ t.demo(p&&s&&Date.now()-t.since<8000&&Math.hypot(p.clientX-s.clientX,p.clientY-s.clientY)>=18*d/640?locate(t.canvas,t.r.Items.length,p,t.hover):-1)
 })
 window.onblur=()=>{if(training?.held){training.held=false;training.demo(-1)}if(rec){rec.reset();rec=null}}
 let loadID=0
@@ -566,17 +595,17 @@ function edit(index,enable=false){
  $('#save').disabled=loading||!r.Items.length||!!duplicate||noKey
  }
  canvas.onpointermove=e=>{
-  const sector=locate(canvas,r.Items.length,e)
+  const sector=locate(canvas,r.Items.length,e,canvas.painted)
   if(sector!==canvas.painted)dial(canvas,r,sector)
  }
  canvas.onpointerleave=()=>redial()
- canvas.onpointerup=e=>{const it=r.Items[locate(canvas,r.Items.length,e)];if(it){$('#testHint').textContent=it.Text||it.Label;listen(it)}}
+ canvas.onpointerup=e=>{const it=r.Items[locate(canvas,r.Items.length,e,canvas.painted)];if(it){$('#testHint').textContent=it.Text||it.Label;listen(it)}}
  $('#name').oninput=e=>r.Name=e.target.value
  $('#collision').setAttribute('aria-live','polite')
  $('#kind').value=r.Kind
- $('#kind').onchange=e=>{
+ $('#kind').onchange=async e=>{
  if((r.Kind==='sound')!==(e.target.value==='sound')){
- if(r.Items.length&&!confirm('При смене типа элементы черновика очистятся. Продолжить?')){e.target.value=r.Kind;return}
+ if(r.Items.length&&!await confirmAction('При смене типа элементы черновика очистятся. Продолжить?')){e.target.value=r.Kind;return}
  r.Items=[]
  }
  r.Kind=e.target.value;rows()
@@ -607,7 +636,8 @@ function edit(index,enable=false){
  }
  }
  if(!current())return
- if(r.Items.length&&!confirm('Заменить элементы текущего черновика?'))return
+ if(r.Items.length&&!await confirmAction('Заменить элементы текущего черновика?'))return
+ if(!current())return
  r.Items=next
  if(!r.Name){r.Name=(sound?files[0].webkitRelativePath.split('/')[0]:files[0].name.slice(0,-3)).slice(0,58);$('#name').value=r.Name}
  rows()
@@ -640,7 +670,7 @@ function edit(index,enable=false){
  redial()
  }
  rows()
- if(!fresh)hit('remove',async()=>{if(!confirm('Удалить колесо из пака?'))return;let next=editableLibrary();next.Packs[next.Active].Wheels.splice(index,1);await save(next,'Колесо удалено')})
+ if(!fresh)hit('remove',async()=>{if(!await confirmAction('Удалить колесо из пака?'))return;let next=editableLibrary();next.Packs[next.Active].Wheels.splice(index,1);await save(next,'Колесо удалено')})
  hit('save',async()=>{
  r.Name=r.Name.trim();if(!r.Name)throw Error('Укажи название колеса')
  if(r.Enabled&&!r.Key&&!r.Random)throw Error('Назначь клавишу')
@@ -671,12 +701,11 @@ function wire(o){
  if(o.AllKey)o.DefaultAll=false
  }
  if(o.Direct){
-  if(!lib.Options.Direct && statusInfo.OS==='windows' && !confirm('Во время клипа его могут слышать все приложения, использующие этот микрофон. Включить прямой режим?'))return
+  if((!lib.Options.Direct||o.CaptureID!==lib.Options.CaptureID) && statusInfo.OS==='windows' && !await confirmAction('Во время клипа его могут слышать все приложения, использующие этот микрофон. Включить прямой режим?'))return
   o.Output='';o.Mic='';o.Monitor='';o.Virtual=false
  }else o.CaptureID=''
- if(!prepareInput(o))return
+ if(!await prepareInput(o))return
 
- if(o.Mic&&!confirm('Во время воспроизведения физический микрофон будет подмешиваться к выбранному выходу. Убедись, что это виртуальный кабель, а не колонки. Продолжить?'))return
  const restart=o.Virtual!==lib.Options.Virtual
  await save({...lib,Options:o},restart?'Закрой и заново запусти MorphWheels для изменения PipeWire':'Настройки сохранены')
  })
@@ -688,29 +717,30 @@ function audioPage(list,msg){
  if(!a.some(v=>v[0]===o[id]))a.push([o[id],'Сохранённое устройство недоступно'])
  return options(id,title,a,o[id])
  }
- page.innerHTML=heading('Звук','Маршрут клипов, микрофон и громкость',btn('refresh','','Обновить')+btn('apply','','Сохранить','primary'))+
+ page.innerHTML=heading('Звук','Микрофон и громкость',btn('refresh','','Обновить')+btn('apply','','Сохранить','primary'))+
  `<div class="form">${msg?'<p class="callout alert">Аудиосервер недоступен · '+esc(msg)+'</p>':''}
  <section class="box"><div class="row"><h3>Микрофон игры</h3><small>${win?'Windows APO':'PipeWire'} · эксперимент</small></div>
- ${check('Direct','Передавать клипы без виртуального кабеля',o.Direct)}
+ ${check('Direct','Передавать клипы в голосовой чат',o.Direct)}
  ${win?devices('CaptureID','Вход Dota 2',true,'Определять автоматически'):''}
+ ${o.Output||o.Mic||o.Virtual||o.Monitor?`<div class="callout">Сохранён прежний маршрут звука. ${btn('resetRoute','','Перейти на локальный звук')}</div>`:''}
  <div id="directState" class="callout" role="status">Проверяем доступные устройства…</div>
  <small>${win?'Для передачи нужен подписанный пакет APO для твоего устройства. В этой сборке доступна проверка входа. Другие приложения с этим микрофоном тоже могут услышать клип.':'MorphWheels ищет поток записи Dota 2. Вход игры и системные устройства не меняются. Для колёс в Steam добавь -gamestateintegration в параметры запуска Dota 2.'}</small>
  </section>
  <section class="box"><h3>Воспроизведение</h3>
  <label>Громкость клипов <b id="loud">${o.Volume}%</b><input type="range" id="Volume" value="${o.Volume}"></label>
- <div id="otherRoute" class="stack">
- ${devices('Output','Выход звука из колеса',false,'Системный выход · локально')}
- ${win?'<p class="callout">Для прежнего режима передачи выбери выход виртуального кабеля. В игре укажи парный вход. Для VB-CABLE выбери CABLE Input, сохрани и нажми «Настроить Dota 2». Для системного звука оставь наушники. Без виртуального кабеля клипы доступны локально. VB-CABLE от VB-Audio · www.vb-cable.com · donationware. Автор принимает добровольные взносы.</p>':check('Virtual','Создать временный вход PipeWire при следующем запуске',o.Virtual)}
- <details><summary>Микрофон и мониторинг</summary><div class="grid">${devices('Mic','Подмешивать микрофон',true,'Нет · только клипы')}${devices('Monitor','Слушать копию клипа',false,'Не дублировать')}</div>
- <small>Подмешивание действует во время клипа или теста. Ручной PTT для Dota настраивается отдельно. Подмешивай его только в выделенный виртуальный выход. Для мониторинга выбирай наушники.</small></details>
- </div></section>${win?`<section id="cableRoute" class="box"><h3>Микрофон Dota 2 · режим кабеля</h3>
- <p class="soft">Закрой игру и оставь Steam открытым. Приложение предложит выбрать CABLE Output в локальном конфиге активного профиля. Перед записью сохранится резервная копия.</p>
- <div class="actions">${btn('setDota','','Настроить Dota 2','primary')}${btn('undoDota','','Вернуть микрофон')}</div>
- <small id="voiceState">Изменение микрофона игры не затрагивает настройки Windows.</small>
- <small id="relayStatus"></small><p id="micRestore" class="callout"></p></section>`:''}<section id="otherTest" class="box"><h3>Проверка передачи</h3><p class="soft">Сначала прозвучит короткий сигнал, затем можно говорить до конца трёхсекундного теста. PTT не включается.</p>
- <div class="actions">${btn('test','play','Проверить выход')}${btn('testmic','sound','С микрофоном')}${btn('stopTest','stop','Стоп')}</div><small id="testState"></small>
- </section></div>`
+ <p class="soft">Проверка воспроизведёт короткий сигнал на системном выходе. Микрофон и PTT останутся выключенными.</p>
+ <div class="actions">${btn('test','play','Проверить звук')}${btn('stopTest','stop','Стоп')}</div><small id="testState" role="status"></small>
+ </section>${win&&statusInfo.ManagedVoice?`<section class="box"><h3>Восстановление</h3>
+ <p class="soft">Закрой Dota 2, чтобы вернуть прежний вход игры.</p>
+ ${btn('undoDota','','Вернуть микрофон')}<small id="voiceState" role="status"></small></section>`:''}</div>`
  wire(o)
+ if($('#resetRoute'))hit('resetRoute',async()=>{
+  if(changed)throw Error('Сначала сохрани изменения звука')
+  if(statusInfo.ManagedVoice)throw Error('Сначала верни микрофон в разделе «Звук»')
+  if(!await confirmAction('Сбросить прежний маршрут? Клип будет слышен только у тебя. Авто-PTT откроет твой микрофон, если эта настройка включена.'))return
+  const next={...lib.Options,Virtual:false,Direct:false,Mic:'',Output:'',Monitor:'',CaptureID:''}
+  if(await prepareInput(next))await save({...lib,Options:next},lib.Options.Virtual?'Закрой и заново запусти MorphWheels для изменения PipeWire':'Настройки сохранены')
+ })
  let probeID=0
  const inspect=async()=>{
   const request=++probeID
@@ -720,8 +750,19 @@ function audioPage(list,msg){
   try{
    const info=await api('direct-status',{ID:id})
    if(request!==probeID||!item.isConnected||id!==($('#CaptureID')?.value||''))return
-   if(win)$('#Direct').disabled=!o.Direct&&!info.Authorized
+   if(win){
+    if(!info.Authorized&&(!lib.Options.Direct||id!==lib.Options.CaptureID)){
+     o.Direct=false
+     $('#Direct').checked=false
+    }
+    $('#Direct').disabled=!o.Direct&&!info.Authorized
+   }
    item.textContent=[info.Name,info.Detail].filter(Boolean).join(' · ')
+   if(win&&info.ProfileMatch){
+    const line=document.createElement('small')
+    line.textContent=info.PackageStaged?'Профиль QuadCast S совпал. Пакет включён в сборку.':'Профиль QuadCast S совпал. Подписанный пакет ожидается.'
+    item.append(line)
+   }
    if(info.Hardware){
     const details=document.createElement('details'),heading=document.createElement('summary'),code=document.createElement('code')
     heading.textContent='ИД оборудования';code.style.userSelect='all';code.textContent=info.Hardware;details.append(heading,code);item.append(details)
@@ -731,30 +772,19 @@ function audioPage(list,msg){
  }
  $('#CaptureID')?.addEventListener('change',inspect)
  inspect()
- if(win){
-  for(const [id,route] of [['setDota','dota-input'],['undoDota','dota-restore']])hit(id,async()=>{
-   if(changed)throw Error('Сначала сохрани изменения звука')
-   const item=$('#voiceState')
-   item.textContent='Проверь запрос в окне MorphWheels…'
-   try{item.textContent=await api(route)}catch(e){item.textContent=e.message}
-   await status()
-  })
- }
- $('#Volume').oninput=e=>{$('#loud').textContent=e.target.value+'%'}
+ if($('#undoDota'))hit('undoDota',async()=>{
+  if(changed)throw Error('Сначала сохрани изменения звука')
+  if(!await confirmAction('Восстановить прежний вход Dota 2?'))return
+  $('#voiceState').textContent=await api('dota-restore')
+  await status()
+ })
+ $('#Volume').oninput=e=>{$('#loud').textContent=e.target.value+'%';e.target.style.setProperty('--pct',e.target.value+'%')}
  $('#Volume').style.setProperty('--pct',o.Volume+'%')
- const enable=()=>{
- for(const id of ['otherRoute','otherTest','cableRoute'])if($('#'+id))$('#'+id).hidden=o.Direct
- if(!win&&o.Virtual){o.Output='';$('#Output').value=''}
- $('#Output').disabled=o.Virtual
- $('#testmic').disabled=!o.Mic||!o.Output&&!o.Virtual
- }
- enable()
- for(const k of ['Direct','Virtual','Output','Mic'])$('#'+k)?.addEventListener('change',enable)
- hit('refresh',()=>{if(switchable())return render()})
- for(const id of ['test','testmic'])hit(id,async()=>{
- const mic=id==='testmic'?o.Mic:''
- if(mic&&!confirm('Передать 3 секунды с микрофона на выбранный виртуальный выход? Другие приложения могут слышать этот сигнал.'))return
- await api('test',{Output:o.Virtual?'@virtual':o.Output,Mic:mic});$('#testState').textContent='Проверка запущена. Результат появится внизу страницы.'
+ hit('refresh',async()=>{if(await switchable())return render()})
+ hit('test',async()=>{
+ const state=$('#testState')
+ await api('test',{Output:'',Mic:''})
+ if(state.isConnected)state.textContent='Проверка запущена. Результат появится внизу страницы.'
  })
  hit('stopTest',()=>api('stop'))
 }
@@ -776,7 +806,8 @@ function settings(){
  <section class="box"><h3>Запуск</h3>
  ${check('Autostart',win?'Запускать вместе с Dota 2':'Запускать в фоне при входе в систему',o.Autostart)}
  ${win?`<small>Наблюдатель запускается при входе в Windows. Steam запускает Dota напрямую. При прямой передаче менять микрофон игры не требуется.</small>
- <div class="stack"><b>Кнопка «Играть» в Steam</b><small id="steamState">Проверяем параметры…</small><div class="actions">${btn('steamBefore','','Автовыбор микрофона')}${btn('steamDetach','','Отключить автовыбор')}</div></div><small>Если приложение недоступно, Steam запускает игру без его участия.</small>
+ <small id="steamState">Проверяем параметры…</small>
+ ${statusInfo.ManagedVoice?btn('steamDetach','','Отключить автовыбор'):''}
  <div class="row"><span class="soft" id="matchState">${esc(statusInfo.Match||'Ожидание игры')}</span>${btn('steamSetup','','Настроить Steam')}</div>
  <small>При установке MorphWheels добавляет -gamestateintegration. Повтори настройку, если параметр пропал. Для записи понадобится закрыть Steam.</small>`:`<small>Добавь -gamestateintegration в параметры запуска Dota 2 в Steam. Для текста нужен wl-copy, для автоввода — sendshortcut и sendkeystate в Hyprland.</small><b id="matchState">${esc(statusInfo.Match||"Ожидание игры")}</b>`}
  </section><section class="box"><h3>Клавиши Dota 2</h3>
@@ -814,39 +845,29 @@ function settings(){
  updateMode()
  showResults(statusInfo)
  if(win){
-  if(o.Direct){
-   $('#steamBefore').disabled=true
-
-  }
-
   const indicator=$('#steamState');steamAt=Date.now()
   api('steam-mode').then(v=>indicator.textContent=v).catch(()=>indicator.textContent='Проверь настройки Steam')
-  for(const [key,action] of [['steamBefore','steam-before'],['steamDetach','steam-detach']]){
-   hit(key,async()=>{
-    if(changed)throw Error('Сначала сохрани изменения')
-    const buttons=[$('#steamBefore'),$('#steamDetach'),$('#steamSetup')]
-    buttons.forEach(b=>b.disabled=true)
-    try{indicator.textContent=await api(action);toast(indicator.textContent)}
-    finally{buttons.forEach(b=>b.disabled=false);if(o.Direct)$("#steamBefore").disabled=true}
-   })
-  }
+  if($('#steamDetach'))hit('steamDetach',async()=>{
+   if(changed)throw Error('Сначала сохрани изменения')
+   if(await confirmAction('Отключить прежний автовыбор микрофона?'))indicator.textContent=await api('steam-detach')
+  })
   hit('steamSetup',async()=>{const b=$('#steamSetup');b.disabled=true;try{const msg=await api('steam-setup');indicator.textContent=msg;toast(msg)}finally{b.disabled=false}})
  }
  for(const id of ['VoiceKey' ,'TeamKey','AllKey']){
  capture(id,o,id,'Автоматически')
  hit('reset'+id,()=>{o[id]='';changed=true;capture(id,o,id,'Автоматически');updateMode()})
  }
- hit('rescan',async()=>{if(!switchable())return;statusInfo=await api('rescan');await render()})
- hit('restore',async()=>{if(!switchable())return;let next=editableLibrary();for(const p of (await api('defaults')).Packs){while(next.Packs.some(x=>x.Name===p.Name))p.Name+=' +';next.Packs.push(p)}await save(next)})
+ hit('rescan',async()=>{if(!await switchable())return;statusInfo=await api('rescan');await render()})
+ hit('restore',async()=>{if(!await switchable())return;let next=editableLibrary();for(const p of (await api('defaults')).Packs){while(next.Packs.some(x=>x.Name===p.Name))p.Name+=' +';next.Packs.push(p)}await save(next)})
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.17.0 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.18.0 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>
  <details><summary>Как отправить сообщение?</summary><p>По умолчанию включена отправка в чат. Изменить режим можно в «Дополнительно → Чат и PTT». Выбор при отпускании открывает нужный чат, вставляет фразу и нажимает Enter. В режиме копирования вставляй текст вручную.</p></details>
- <details><summary>Как передать звук?</summary><p>Открой «Дополнительно → Звук». Вверху показан найденный вход игры. На NixOS включи прямую передачу через PipeWire. Для прямой передачи в Windows нужен совместимый подписанный драйвер APO. В этой сборке доступны обнаружение входа, локальное воспроизведение и ранее настроенный кабель. Авто-PTT включён по умолчанию. Проверь длительность и маршрут в «Чат и PTT → Последние действия». Само нажатие не передаёт локальный клип. Для остановки нажми Esc или кнопку «Стоп».</p></details>
+ <details><summary>Как передать звук?</summary><p>Открой «Дополнительно → Звук». Вверху показан найденный вход игры. На NixOS включи прямую передачу через PipeWire. Для прямой передачи в Windows нужен совместимый подписанный драйвер APO. В этой сборке доступны обнаружение входа и локальное воспроизведение. Авто-PTT включён по умолчанию. Проверь длительность и маршрут в «Чат и PTT → Последние действия». Само нажатие не передаёт локальный клип. Для остановки нажми Esc или кнопку «Стоп».</p></details>
  <details><summary>Hyprland и Wayland</summary><p>Проверь XDG Portal GlobalShortcuts, затем hyprctl globalshortcuts. Настрой привязки с фактическими ID, включая события отпускания. Запрошенные клавиши могут отличаться от назначения композитора. Отмена через центр или действие cancel.</p></details>
  </section></div>`
  hit('diagnostic',async()=>{
@@ -856,8 +877,8 @@ function help(){
 }
 function onboard(){
  show('Добро пожаловать в MorphWheels',`<p class="soft">Выбери стартовый пак. Можно переключаться между ними в любое время.</p>
- <div class="grid">${btn('black','team','Чёрный мастер')+btn('white','sound','Белый мастер')}</div>
- <div class="callout">1. Проверь колесо в предпросмотре.<br>2. Назначь клавиши в редакторе.<br>3. Выбери вывод в разделе «Звук».</div>
+ <div class="grid">${btn('black','team',lib.Packs[0].Name)+btn('white','sound',lib.Packs[1].Name)}</div>
+ <div class="callout">1. Проверь колесо в предпросмотре.<br>2. Назначь клавиши в редакторе.<br>3. Проверь микрофон в разделе «Звук».</div>
  <p class="soft">После выбора текст отправится в чат. При выборе клипа откроется командный микрофон. Режимы можно изменить в «Чат и PTT».</p>`,btn('begin','','Начать','primary'))
  let a=lib.Active
  function choose(i){a=i;$('#black').classList.toggle('activeKey',!i);$('#white').classList.toggle('activeKey',i===1)}
@@ -882,16 +903,23 @@ function showWaiting(s){
  box.hidden=!on
  $('#page').inert=on
  if(!on){box.innerHTML='';return}
- if(modal.open)closeModal();else $('#rebind')?.close()
+ closeModal()
  stopLocal()
  box.innerHTML='<h2>Ждём закрытия Dota 2</h2><p>Колёса выключены. После закрытия игры MorphWheels вернёт прежний вход и завершит работу.</p><p class="soft" id="waitMic"></p><div class="actions">'+btn('continueGame','','Отменить выход','primary')+btn('exitNow','','Выйти сейчас')+'</div>'
  $('#waitMic').textContent=s.Relay&&!s.Paused?'Настроенный ручной PTT остаётся доступен в игре.':'Передача речи через MorphWheels сейчас не подтверждена.'
  hit('continueGame',async()=>{await api('resume-session');await status()})
- hit('exitNow',()=>ask('Выйти сейчас?','<p>Передача речи через кабель прекратится. Если Dota ещё открыта, для возврата закрой игру и повторно запусти MorphWheels в том же профиле Steam.</p>','Выйти сейчас',()=>exitStudio(true),true))
+ hit('exitNow',()=>ask('Выйти сейчас?','<p>Передача речи прекратится. Если Dota ещё открыта, для возврата закрой игру и повторно запусти MorphWheels в том же профиле Steam.</p>','Выйти сейчас',()=>exitStudio(true),true))
 }
 async function start(){
  const fonts=Promise.all([document.fonts.load('700 16px Manrope'),document.fonts.load('400 14px Manrope')]).catch(()=>{})
  if(!tok)throw Error('Запусти MorphWheels с рабочего стола для доступа к панели.')
+ hit('language',async()=>{
+  if(busy||editing||!await switchable())return
+  const Language=document.documentElement.lang==='en'?'ru':'en'
+  await adjust({Options:{...lib.Options,Language}})
+  changed=false
+  location.reload()
+ })
  $('#exit').innerHTML=icon('exit')+'Завершить'
  $('#extras summary').innerHTML=icon('settings',21)
  $('#playGame').innerHTML=icon('play',16)+'<span>Запустить </span>Dota 2'

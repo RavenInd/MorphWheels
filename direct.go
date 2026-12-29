@@ -9,12 +9,18 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
+const quadCastProfile = `USB\VID_03F0&PID_0294&REV_4101&MI_00`
+
+func matchingAudioProfile(hw string) bool { return strings.EqualFold(hw, quadCastProfile) }
+
 type directInfo struct {
-	Authorized                 bool
-	Name, ID, Hardware, Detail string
-	Ready                      bool
+	ProfileMatch, PackageStaged bool
+	Authorized                  bool
+	Name, ID, Hardware, Detail  string
+	Ready                       bool
 }
 
 func captureChoice(dev []audio.Endpoint, override, system, selected string) (audio.Endpoint, error) {
@@ -34,7 +40,7 @@ func captureChoice(dev []audio.Endpoint, override, system, selected string) (aud
 			continue
 		}
 		if strings.Contains(strings.ToLower(d.Name), "cable") || strings.Contains(strings.ToLower(d.Name), "voicemeeter") {
-			return audio.Endpoint{}, errors.New("В игре выбран виртуальный кабель. Сначала верни прежний микрофон")
+			return audio.Endpoint{}, errors.New("Выбери физический микрофон в игре")
 		}
 		if hit.ID != "" {
 			return audio.Endpoint{}, errors.New("Найдено несколько микрофонов с одинаковым названием")
@@ -95,4 +101,21 @@ func voiceSend(ctx context.Context, path string, args []string, pcm []byte) erro
 		return errors.New("Нет активного соединения с микрофоном игры. Проверь голосовой чат и раздел «Звук»")
 	}
 	return nil
+}
+
+// A newly pressed PTT may open capture a little later. Retry only an empty
+// graph, never an ambiguous graph or a different active microphone.
+func awaitCapture(ctx context.Context, want string, probe func(context.Context) []string, gap time.Duration) bool {
+	c, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
+	defer cancel()
+	for i := 0; i < 4 && c.Err() == nil; i++ {
+		active := probe(c)
+		if len(active) != 0 {
+			return c.Err() == nil && len(active) == 1 && want != "" && strings.EqualFold(active[0], want)
+		}
+		if i < 3 && waitFor(c, gap) != nil {
+			return false
+		}
+	}
+	return false
 }

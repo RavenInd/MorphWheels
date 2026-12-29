@@ -30,6 +30,7 @@ import (
 var ui embed.FS
 
 type Studio struct {
+	drawStats    frameStats
 	logbook      logbook
 	gate         *matchGate
 	finishOnce   sync.Once
@@ -58,10 +59,18 @@ type Studio struct {
 	virtual                                string
 }
 
-func (s *Studio) note(v string) { s.message.Store(v) }
+func (s *Studio) note(v string) {
+	if s.english() {
+		v = englishStatus(v)
+	}
+	s.message.Store(v)
+}
 
 // Keep the last outcome of each channel in memory only. Never store phrase content here.
 func (s *Studio) outcome(key wheel.Key, detail string) {
+	if s.english() {
+		detail = englishStatus(detail)
+	}
 	stamp := time.Now().Format("15:04:05") + "  ·  " + detail
 	if key == wheel.Sound {
 		s.voiceResult.Store(stamp)
@@ -98,7 +107,11 @@ func (s *Studio) effective(o Preferences) dotakeys.Keys {
 func (s *Studio) status() any {
 	active := s.current.Load()
 	keys := s.bindings.Load()
-	return map[string]any{"CableWarning": s.cableWarning.Load(), "Match": s.matchStatus(), "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+	match := s.matchStatus()
+	if active.lib.Options.Language == "en" {
+		match = englishStatus(match)
+	}
+	return map[string]any{"CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
 }
 func (s *Studio) store(l Library) error {
 	s.save.Lock()
@@ -117,7 +130,7 @@ func (s *Studio) store(l Library) error {
 		return errors.New("Сначала верни микрофон в разделе «Звук»")
 	}
 	if runtime.GOOS != "linux" && l.Options.Virtual {
-		return errors.New("Выбери существующий аудиокабель")
+		return errors.New("Используй локальное воспроизведение")
 	}
 	l.Revision++
 	next, err := compile(l)
@@ -189,7 +202,13 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if path == "/" {
 			path = "/index.html"
 		}
-		b, _ := ui.ReadFile("web" + path)
+		var b []byte
+		if s.english() && (typ == "text/html" || typ == "text/javascript") {
+			b = englishAssets()[path]
+		}
+		if b == nil {
+			b, _ = ui.ReadFile("web" + path)
+		}
 		w.Header().Set("Content-Type", typ+"; charset=utf-8")
 		w.Write(b)
 		return
@@ -199,7 +218,7 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxLibrary)
-	out := func(data any, e error) { response(w, data, e) }
+	out := func(data any, e error) { data, e = s.localResponse(path, data, e); response(w, data, e) }
 	var err error
 	if s.leaving() && path != "/state" && path != "/status" && path != "/stop" && path != "/exit" && path != "/exit-now" && path != "/resume-session" && path != "/pause" {
 		out(nil, errors.New("Сначала отмени отложенный выход"))
@@ -384,7 +403,7 @@ func (s *Studio) testRoute(output, mic string) error {
 			if e != nil {
 				s.note("Проверка звука · " + e.Error())
 			} else {
-				s.note("Поток завершён. Проверь запись в выбранном устройстве.")
+				s.note("Проверка звука завершена.")
 			}
 		}
 	}()

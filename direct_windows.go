@@ -102,6 +102,8 @@ func directStatus(selected string) directInfo {
 		return directInfo{Detail: e.Error()}
 	}
 	result := directInfo{Name: d.Name + " · " + source, ID: d.ID, Hardware: hardwareID(d.ID)}
+	result.ProfileMatch = matchingAudioProfile(result.Hardware)
+	result.PackageStaged = audioPackagePin != ""
 	guid := endpointGUID(d.ID)
 	if !authorized(guid) {
 		result.Detail = "Для этого входа нет разрешённого пакета APO. Микрофон и настройки Dota не изменены."
@@ -133,8 +135,7 @@ func prepareDirect(o Preferences, _ string) (func(context.Context, audio.Route, 
 	}
 	return func(ctx context.Context, _ audio.Route, pcm []byte) error {
 		// Recheck after PTT. Never publish to an endpoint inferred from settings alone.
-		active := captureSessions(ctx)
-		if len(active) != 1 || !strings.EqualFold(active[0], d.ID) {
+		if !awaitCapture(ctx, d.ID, captureSessions, 75*time.Millisecond) {
 			return errors.New("Не подтверждён активный вход Dota. Клип отменён")
 		}
 		pid, known := dotaProcess()

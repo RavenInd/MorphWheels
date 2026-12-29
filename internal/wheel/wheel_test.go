@@ -114,3 +114,44 @@ func BenchmarkLocate(b *testing.B) {
 		Slot(10, 640, 170, -121)
 	}
 }
+
+func TestSeamHysteresis(t *testing.T) {
+	now := time.Now()
+	for n := 1; n <= 10; n++ {
+		step := 360 / float64(n)
+		for i := 1; i <= n; i++ {
+			for _, dir := range []float64{-1, 1} {
+				var g Gesture
+				g.Down(Team, n, 640, Point{}, now, true)
+				pt := func(deg float64) Point {
+					a := (step*float64(i-1) + dir*deg) * math.Pi / 180
+					return Point{205 * math.Sin(a), -205 * math.Cos(a)}
+				}
+				g.Move(pt(0), now, true)
+				for _, offset := range []float64{-1, 0, 2, -1, 2.4} {
+					g.Move(pt(step/2+offset), now, true)
+					if g.Selected != i {
+						t.Fatalf("n=%d sector=%d dir=%v offset=%v changed to %d", n, i, dir, offset, g.Selected)
+					}
+				}
+				saved := g
+				if saved.Up(Team, pt(step/2), now, true) != i {
+					t.Fatal("seam lost on release")
+				}
+				saved = g
+				if saved.Up(Team, Point{}, now, true) != 0 || StableSlot(n, 640, 400, 0, i) != 0 || StableSlot(n, 640, 30, 0, i) != 0 {
+					t.Fatal("failed to cancel")
+				}
+				want := (i-1+int(dir)+n)%n + 1
+				if got := g.Up(Team, pt(step/2+3), now, true); got != want {
+					t.Fatalf("got %d want %d", got, want)
+				}
+			}
+		}
+	}
+}
+func BenchmarkStableSlot(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		StableSlot(10, 640, float64(60+i%10), -200, 1)
+	}
+}

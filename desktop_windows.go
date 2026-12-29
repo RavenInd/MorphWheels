@@ -95,6 +95,9 @@ func menu(h uintptr, s *Studio) {
 		items = append(items, "Выйти сейчас…")
 	}
 	for i, name := range items {
+		if s.english() {
+			name = englishStatus(name)
+		}
 		user("AppendMenuW", m, 0, uintptr(i+1), uintptr(unsafe.Pointer(wide(name))))
 	}
 	var pos point
@@ -116,7 +119,11 @@ func menu(h uintptr, s *Studio) {
 			}
 		}
 	case 5:
-		if askDialog("Закрыть MorphWheels сразу? Обычный голос через кабель перестанет передаваться. Для восстановления закрой Dota 2 и запусти MorphWheels ещё раз.") {
+		msg := "Выйти сейчас? Для восстановления микрофона закрой Dota 2 и запусти MorphWheels ещё раз."
+		if s.english() {
+			msg = "Quit now? Close Dota 2 and reopen MorphWheels to restore the microphone."
+		}
+		if askDialog(msg) {
 			s.requestExit(true)
 		}
 	}

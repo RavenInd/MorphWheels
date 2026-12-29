@@ -1,7 +1,8 @@
 package main
 
 import (
-	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,71 @@ import (
 
 // Install only bundle assets, never nearby user files or another version.
 var assets = []string{"MorphWheels.exe", "MorphWheelsClient.exe", "MorphAudioSend.exe", "MorphAudioCapture.dll", "README.md", "THIRD_PARTY_NOTICES.txt"}
+
+// Only the release builder passes this pin via the Go linker. A diagnostic
+// DLL on its own is never a driver package. No user-editable trust switch.
+var audioPackagePin string
+var audioFiles = []string{"MorphAudioCapture.dll", "MorphAudioCapture.inf", "MorphAudioCapture.cat", "MorphAudioExtension.inf", "MorphAudioExtension.cat"}
+
+func bundleAssets() []string {
+	if audioPackagePin == "" {
+		return assets
+	}
+	return append(append([]string{}, assets...), audioFiles[1:]...)
+}
+
+// Hash a bounded stream. Do not follow symlinks or accept a changed file.
+func bundleHash(path string) ([32]byte, error) {
+	var result [32]byte
+	st, e := os.Lstat(path)
+	if e != nil {
+		return result, e
+	}
+	if !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > 32<<20 {
+		return result, fmt.Errorf("invalid bundle file: %s", filepath.Base(path))
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		return result, e
+	}
+	defer f.Close()
+	opened, e := f.Stat()
+	if e != nil || !os.SameFile(st, opened) {
+		return result, fmt.Errorf("bundle file changed")
+	}
+	hash := sha256.New()
+	n, e := io.Copy(hash, io.LimitReader(f, st.Size()+1))
+	if e != nil || n != st.Size() {
+		return result, fmt.Errorf("bundle read failed")
+	}
+	copy(result[:], hash.Sum(nil))
+	return result, nil
+}
+
+// Stage-MorphAudio.ps1 signs nothing. It verifies the signed release on
+// Windows and supplies SHA256(concat(raw file SHA256s)) in this exact order.
+func verifyAudioBundle(root string) error {
+	if audioPackagePin == "" {
+		for _, name := range audioFiles[1:] {
+			if _, e := os.Lstat(filepath.Join(root, name)); !os.IsNotExist(e) {
+				return fmt.Errorf("unexpected APO file: %s", name)
+			}
+		}
+		return nil
+	}
+	sum := sha256.New()
+	for _, name := range audioFiles {
+		hash, err := bundleHash(filepath.Join(root, name))
+		if err != nil {
+			return err
+		}
+		sum.Write(hash[:])
+	}
+	if hex.EncodeToString(sum.Sum(nil)) != audioPackagePin {
+		return fmt.Errorf("MorphAudio package verification failed")
+	}
+	return nil
+}
 
 func installBundle(src, local string) (string, error) {
 	if !filepath.IsAbs(local) {
@@ -30,11 +96,17 @@ func installBundle(src, local string) (string, error) {
 		return "", e
 	}
 	defer os.RemoveAll(stage)
-	files := append([]string{}, assets...)
+	if e := verifyAudioBundle(src); e != nil {
+		return "", e
+	}
+	files := bundleAssets()
 	for _, f := range files {
 		if e := copyAsset(filepath.Join(src, f), filepath.Join(stage, f)); e != nil {
 			return "", e
 		}
+	}
+	if e := verifyAudioBundle(stage); e != nil {
+		return "", e
 	}
 	if e := os.Rename(stage, dest); e != nil {
 		return "", e
@@ -102,22 +174,19 @@ func ensureBundle(src, local string) (string, error) {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return "", mismatch
 	}
-	for _, name := range assets {
-		a, b := filepath.Join(src, name), filepath.Join(dest, name)
-		sa, e := os.Lstat(a)
-		if e != nil {
-			return "", e
+	if e := verifyAudioBundle(src); e != nil {
+		return "", e
+	}
+	if e := verifyAudioBundle(dest); e != nil {
+		return "", e
+	}
+	for _, name := range bundleAssets() {
+		x, err := bundleHash(filepath.Join(src, name))
+		if err != nil {
+			return "", err
 		}
-		sb, e := os.Lstat(b)
-		if e != nil || !sa.Mode().IsRegular() || !sb.Mode().IsRegular() || sa.Size() == 0 || sa.Size() > 32<<20 || sa.Size() != sb.Size() {
-			return "", mismatch
-		}
-		x, e := os.ReadFile(a)
-		if e != nil {
-			return "", e
-		}
-		y, e := os.ReadFile(b)
-		if e != nil || !bytes.Equal(x, y) {
+		y, err := bundleHash(filepath.Join(dest, name))
+		if err != nil || x != y {
 			return "", mismatch
 		}
 	}

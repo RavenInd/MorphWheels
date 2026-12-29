@@ -2,7 +2,7 @@ Target amd64-unicode
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
-!define VER "0.17.0"
+!define VER "0.18.0"
 !define DEST "$LOCALAPPDATA\MorphWheels\${VER}"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\MorphWheels"
 Name "MorphWheels"
@@ -12,7 +12,7 @@ SpaceTexts none
 RequestExecutionLevel user
 ManifestDPIAware true
 SetCompressor lzma
-SetCompressorDictSize 4
+SetCompressorDictSize 8
 SetCompress auto
 CRCCheck force
 ShowInstDetails nevershow
@@ -84,6 +84,8 @@ FunctionEnd
 Function ChoicesReady
   ; Show the native controls without loading a plug-in or decompressing files.
   ShowWindow $HWNDPARENT ${SW_SHOW}
+  ; Flush the first paint before the optional timestamp touches the disk.
+  SendMessage $HWNDPARENT ${WM_PAINT} 0 0
   StrCpy $ReadyMs ""
   ; A zero-byte marker lets us read the wall clock later, on Install.
   InitPluginsDir
@@ -132,7 +134,17 @@ Section "MorphWheels и определение матча" CORE
   File "..\dist\MorphWheels.exe"
   File "..\dist\MorphWheelsClient.exe"
   File "..\dist\MorphAudioSend.exe"
+!ifdef MORPHAUDIO_STAGE
+  ; Verified files for offline staging only. The Go installer checks its
+  ; linked pin again before publishing the versioned directory.
+  File "..\dist\apo\MorphAudioCapture.dll"
+  File "..\dist\apo\MorphAudioCapture.inf"
+  File "..\dist\apo\MorphAudioCapture.cat"
+  File "..\dist\apo\MorphAudioExtension.inf"
+  File "..\dist\apo\MorphAudioExtension.cat"
+!else
   File "..\dist\MorphAudioCapture.dll"
+!endif
   File "..\README.md"
   File "..\THIRD_PARTY_NOTICES.txt"
   SetDetailsPrint both
@@ -245,6 +257,12 @@ Section "Uninstall"
   ${EndIf}
   Delete "$INSTDIR\MorphAudioSend.exe"
   Delete "$INSTDIR\MorphAudioCapture.dll"
+!ifdef MORPHAUDIO_STAGE
+  Delete "$INSTDIR\MorphAudioCapture.inf"
+  Delete "$INSTDIR\MorphAudioCapture.cat"
+  Delete "$INSTDIR\MorphAudioExtension.inf"
+  Delete "$INSTDIR\MorphAudioExtension.cat"
+!endif
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
   Delete "$INSTDIR\Uninstall.exe"

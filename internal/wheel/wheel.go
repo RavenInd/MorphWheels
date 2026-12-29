@@ -28,6 +28,23 @@ func Slot(n int, size, x, y float64) int {
 	return 1 + int(a/step)
 }
 
+// StableSlot keeps a narrow angular overlap only during a gesture.
+// A radial exit always cancels, including on the release sample.
+func StableSlot(n int, size, x, y float64, previous int) int {
+	if previous >= 1 && previous <= n && n <= 10 && size > 0 {
+		r := math.Hypot(x, y) / size
+		if !(r > 0.205000001 && r < 0.484999999) {
+			return 0
+		}
+		step := 360 / float64(n)
+		delta := math.Remainder(math.Atan2(x, -y)*180/math.Pi-step*float64(previous-1), 360)
+		if math.Abs(delta) <= step/2+2.5 {
+			return previous
+		}
+	}
+	return Slot(n, size, x, y)
+}
+
 type Key int
 
 const (
@@ -79,9 +96,10 @@ func (g *Gesture) Move(pos Point, now time.Time, ok bool) {
 		g.Cancel()
 		return
 	}
+	previous := g.Selected
 	g.Selected = 0
 	if math.Hypot(pos.X-g.origin.X, pos.Y-g.origin.Y) >= 18 {
-		g.Selected = Slot(g.n, g.size, pos.X, pos.Y)
+		g.Selected = StableSlot(g.n, g.size, pos.X, pos.Y, previous)
 	}
 }
 func (g *Gesture) Up(key Key, pos Point, now time.Time, ok bool) int {

@@ -40,7 +40,7 @@ func installation(remove bool, flags string) error {
 		config := filepath.Join(base, "GachiDuo")
 		if _, id, err := dotakeys.LocalConfig(); err == nil {
 			if _, err := loadVoiceBackup(backupFile(config, id)); err == nil {
-				if !askDialog("В этом профиле Dota мог остаться CABLE Output. Чтобы вернуть прежний микрофон, выбери «Нет» и в MorphWheels открой «Звук → Вернуть микрофон». Удалить приложение, оставив настройку игры и её резервную копию?") {
+				if !askDialog("В этом профиле Dota может быть изменён вход игры. Чтобы вернуть прежний микрофон, выбери «Нет» и в MorphWheels открой «Звук → Восстановление». Удалить приложение, оставив настройку игры и её резервную копию?") {
 					return fmt.Errorf("Удаление отменено")
 				}
 			}
@@ -80,6 +80,9 @@ func installation(remove bool, flags string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("Не удалось прочитать существующие паки. Данные сохранены без изменений. %w", err)
+	}
+	if err := verifyAudioBundle(filepath.Dir(src)); err != nil {
+		return err
 	}
 	if err := installRuntime(); err != nil {
 		return fmt.Errorf("Не удалось подготовить Microsoft WebView2. Проверь подключение к интернету или установи WebView2 Evergreen. %w", err)
