@@ -55,6 +55,8 @@ struct SessionWatch{
  }
 };
 '''
+transfer=Path("transfer.hpp").read_text()
+code+="using mw::Box;\n"+transfer[transfer.index("template<class Valid"):].rstrip()[:-1]
 code+=s[s.index("unsigned send("):s.index("void run(")]
 code+=r'''
 int main(){
