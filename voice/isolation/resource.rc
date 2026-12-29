@@ -1,8 +1,8 @@
 1 ICON "MorphWheels.ico"
 1 24 "app.manifest"
 1 VERSIONINFO
- FILEVERSION 0,22,0,0
- PRODUCTVERSION 0,22,0,0
+ FILEVERSION 0,22,0,2
+ PRODUCTVERSION 0,22,0,2
  FILEOS 0x40004
  FILETYPE 0x1
 BEGIN
@@ -10,11 +10,11 @@ BEGIN
  BEGIN
   BLOCK "040904b0"
   BEGIN
-   VALUE "FileDescription", "MorphWheels Microphone Isolation Test"
-   VALUE "FileVersion", "0.22.0.0"
+   VALUE "FileDescription", "MorphWheels Microphone Isolation Test A3.2"
+   VALUE "FileVersion", "0.22.0.2"
    VALUE "ProductName", "MorphWheels"
-   VALUE "ProductVersion", "0.22.0.0"
-   VALUE "OriginalFilename", "MorphWheels-Isolation-0.22.0.exe"
+   VALUE "ProductVersion", "0.22.0.2"
+   VALUE "OriginalFilename", "MorphWheels-Isolation-0.22.0-A3.2.exe"
   END
  END
  BLOCK "VarFileInfo"

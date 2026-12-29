@@ -34,7 +34,7 @@ struct Stats{
 struct Channel{
  ma::Word ready,begin,opened,stop,done,failed;
  wchar_t id[40]{},errorText[256]{};
- bool comm=false;
+ bool comm=false,pulses=false;
  Stats stats;
 };
 struct Samples{
@@ -100,7 +100,7 @@ void capture(Channel& c,HANDLE parent){
    }
    stream.verifyVolume();
   }
-  r.hits=detect(samples.data,r.rate);
+  r.hits=detect(samples.data,r.rate,c.pulses);
  }catch(const Problem& e){
   wcsncpy(c.errorText,e.message.c_str(),255);c.failed=1;
  }catch(...){c.failed=1;}
@@ -137,7 +137,7 @@ struct Receiver{
  View view;
  DWORD pid=GetCurrentProcessId();
  std::thread thread;
- Receiver(const wstring& id,bool child,bool comm){
+ Receiver(const wstring& id,bool child,bool comm,bool pulses=false){
   expect(trial::guidString(id.c_str()),L"Некорректный вход.");
   if(!child){
    wcscpy(c->id,id.c_str());
@@ -148,7 +148,7 @@ struct Receiver{
   storage.h=CreateFileMappingW(INVALID_HANDLE_VALUE,&sa,PAGE_READWRITE,0,sizeof(Channel),nullptr);
   if(!storage.h)error(L"Создание буфера результатов");
   view.map(storage.h);
-  c=new(view.c) Channel{};c->comm=comm;wcscpy(c->id,id.c_str());
+  c=new(view.c) Channel{};c->comm=comm;c->pulses=pulses;wcscpy(c->id,id.c_str());
   Handle owner;
   owner.h=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,TRUE,GetCurrentProcessId());
   if(!owner.h)error(L"Доступ к процессу теста");

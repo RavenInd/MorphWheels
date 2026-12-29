@@ -3,7 +3,7 @@
 #include "capture.hpp"
 namespace iso {
 constexpr wchar_t title[]=L"MorphWheels · Изоляция микрофона";
-constexpr wchar_t build[]=L"MorphWheels Isolation 0.22.0 · A3.1 · Windows x64";
+constexpr wchar_t build[]=L"MorphWheels Isolation 0.22.0 · A3.2 · Windows x64";
 constexpr wchar_t expected[]=L"d9dec38c57a285e99c8068fecf95c8d52b9fb8d70597d4b3cc2cceb70974fe04";
 const wchar_t* name(Test kind){
  switch(kind){
@@ -12,6 +12,7 @@ const wchar_t* name(Test kind){
  case Test::Before:return L"B до начала";
  case Test::Overlap:return L"B во время";
  case Test::After:return L"B после конца";
+ case Test::Pulses:return L"Контроль B · 1–5 мс";
  case Test::Recovery:return L"Повтор A";
  }
  return L"";
@@ -87,26 +88,39 @@ wstring row(const wchar_t* tag,const Stats& r){
   L", разрывов "+number(r.lost)+L", ошибок времени "+number(r.badTime)+
   L" · пик "+number(r.hits.peak)+L"/1000 · окна "+number(r.hits.covered)+L" мс";
  if(r.hits.covered)line+=L" ["+number(r.hits.first)+L"…"+number(r.hits.end)+L"]";
+ if(r.hits.briefAt>=0)line+=L" · 1 мс "+number(r.hits.brief)+L"/1000 на "+interval(Ticks(r.hits.briefAt)*ms/24)+L" мс";
  return line+(r.valid()?L"\r\n":L" · недостаточно данных\r\n");
 }
+struct Trend{
+ unsigned completed=0,passed=0,comm=0;
+ int peak=0,brief=0;
+ Ticks maxReturn=0;
+ void add(const Plan& step,const Stats& b,Verdict result,Ticks latency){
+  ++completed;passed+=result==Verdict::Clear;comm+=step.comm;
+  peak=std::max(peak,b.hits.peak);brief=std::max(brief,b.hits.brief);
+  if(completed==1||latency>maxReturn)maxReturn=latency;
+ }
+};
 struct Trial{
  const Device& d;
  const std::atomic_bool& cancelled;
  wstring& log;
+ Trend trend{};
  void active(){
   expect(!cancelled.load(),L"Проверка остановлена пользователем.");
   expect(foregroundPid()==GetCurrentProcessId(),L"Окно потеряло фокус. Повтори тест без переключения окон.");
  }
  Verdict run(const Plan& spec){
-  const bool primary=spec.kind!=Test::Observer;
+  const bool pulses=spec.kind==Test::Pulses;
+  const bool primary=spec.kind!=Test::Observer&&!pulses;
   const bool peer=spec.kind!=Test::Primary&&spec.kind!=Test::Recovery;
-  const bool early=spec.kind==Test::Before||spec.kind==Test::Observer;
+  const bool early=spec.kind==Test::Before||!primary;
   const bool overlap=spec.kind==Test::Overlap;
   auto id=endpoint(d);
   SessionWatch watch(d);
   active();guard(watch.input.Get(),false);
   std::unique_ptr<Receiver> a,b;
-  if(peer){b=std::make_unique<Receiver>(id,true,spec.comm);b->waitFor(b->c->ready);}
+  if(peer){b=std::make_unique<Receiver>(id,true,spec.comm,pulses);b->waitFor(b->c->ready);}
   if(primary){
    a=std::make_unique<Receiver>(id,false,false);
    a->waitFor(a->c->ready);a->start();a->waitFor(a->c->opened);
@@ -126,7 +140,7 @@ struct Trial{
   // In all overlap tests the foreground owner and target are A itself.
   auto focused=[&]()->unsigned{return foregroundPid()==GetCurrentProcessId()?target:0u;};
   auto box=std::make_unique<mw::Box>();
-  auto code=marker();
+  auto code=marker(pulses);
   unsigned sentAt=0;
   Ticks trigger=0;
   auto valid=[&]{
@@ -158,7 +172,7 @@ struct Trial{
   if(a){
    try{ra=a->result();v.a=ra.hits;}
    catch(const Problem& e){
-    if(!v.b.covered)throw;
+    if(!v.b.seen())throw;
     log+=L"  A · "+e.message+L"\r\n";
    }
   }
@@ -167,9 +181,26 @@ struct Trial{
   // stop. If creation itself invalidated the graph, report that separately.
   if(overlap&&v.result==0&&rb.start>=stopped)v.fired=false;
   v.reliable=ids&&executed&&(!a||(ra.valid()&&ra.last>=stopped+60*ms))&&
-      (!b||(rb.valid()&&(!spec.comm||rb.comm)&&rb.last>=stopped+60*ms))&&
+      (!b||(rb.valid()&&(spec.comm==rb.comm)&&rb.last>=stopped+60*ms))&&
       (!early||rb.start<stopped)&&(!overlap||(rb.start<=stopped+80*ms&&rb.first<=rb.start+18*ms));
+  // Result 8 can also mean a timeout. Do not credit it as a stop
+  // without a graph change while the sender was active.
+  if(overlap&&v.result==8&&locksAfter==locks)v.reliable=false;
   auto verdict=assess(spec.kind,v);
+  if(spec.random){
+   trend.add(spec,rb,verdict,rb.start?stopped-rb.start:0);
+   if(verdict==Verdict::Clear){
+    log+=L" · "+number(sentAt)+L" · "+number(v.result)+L" · "+number(rb.hits.peak)+L"/"+number(rb.hits.brief)+
+         L" · "+interval(stopped-rb.start)+L" · "+number(ra.hits.covered)+L" · "+number(rb.frames)+L"\r\n";
+    return verdict;
+   }
+   log+=L"\r\n";
+  }
+  if(pulses){
+   log+=L"  Короткие метки B, баллы из 1000";
+   for(int j=0;j<5;++j)log+=L" · "+number(j+1)+L" мс = "+number(rb.hits.pulse[j]);
+   log+=L" · паузы "+number(rb.hits.gap)+L"\r\n";
+  }
   log+=L"  "+wstring(summary(verdict))+L" · ответ "+number(v.result)+L" · старт "+number(v.started)+
        L" · APO "+number(rate)+L" Гц · экземпляров "+number(initial)+L"→"+number(finalInstances)+
        L" · смен графа "+number(locksAfter-locks)+L" · блоков "+number(box->blocks.load())+
@@ -185,6 +216,8 @@ struct Trial{
   }
   if((a&&!ra.nonzero)||(b&&executed&&!rb.nonzero))
    log+=L"  Нет ненулевых кадров. Проверь аппаратный mute и шумоподавление.\r\n";
+  if(b&&executed&&spec.comm!=rb.comm)log+=L"  Режим B отличается от запрошенного.\r\n";
+  if(overlap&&v.result==8&&locksAfter==locks)log+=L"  Не подтверждена смена графа при остановке.\r\n";
   if(overlap&&trigger&&!v.fired)log+=L"  Поздний старт B. Перекрытие не подтверждено.\r\n";
   if(overlap&&!trigger)log+=L"  Второй процесс не успел начать запись.\r\n";
   return verdict;

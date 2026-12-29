@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
-#include "run.hpp"
+#include "usb.hpp"
 #include <commctrl.h>
 namespace iso {
-constexpr UINT progress=WM_APP+1,finished=WM_APP+2;
-constexpr unsigned total=sizeof(plan)/sizeof(plan[0]);
-constexpr int runButton=101,copyButton=102,closeButton=103;
+constexpr UINT progress=WM_APP+1,finished=WM_APP+2,usbProgress=WM_APP+3;
+constexpr int runButton=101,copyButton=102,closeButton=103,usbButton=104,stressButton=105;
 struct Outcome{
- wstring heading,report,path;
+ wstring heading,report,path,endpoint;
+ bool halt=false;unsigned done=0;
 };
 wstring save(const wstring& report){
  SYSTEMTIME t{};GetLocalTime(&t);
  wchar_t file[128]{};
- swprintf(file,128,L"MorphWheels-Isolation-%04u%02u%02u-%02u%02u%02u-%03u.txt",
+ swprintf(file,128,L"MorphWheels-A3.2-%04u%02u%02u-%02u%02u%02u-%03u.txt",
           t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds);
  auto path=imagePath();
  auto dir=path.substr(0,path.rfind(L'\\')+1);
@@ -34,38 +34,50 @@ wstring save(const wstring& report){
  }
  return {};
 }
-void runAll(HWND window,const std::atomic_bool& cancel,Outcome& result){
+void runAll(HWND window,const std::atomic_bool& cancel,Outcome& result,const std::vector<Plan>& plans,unsigned seed){
+ const unsigned total=unsigned(plans.size());
+ const bool extended=total>stressCount;
  wstring details;
  unsigned completed=0,good=0,leaks=0,unsafe=0;
+ Trend trend;
+ bool commDisabled=false,header=false;
  try{
   Apartment apartment;
   ClockResolution resolution;
   auto d=resolve(details);
+  result.endpoint=d.id;
   Trial trial{d,cancel,details};
   for(unsigned i=0;i<total;++i){
    trial.active();
-   const auto spec=plan[i];
+   const auto spec=plans[i];
+   if(spec.comm&&commDisabled)continue;
    PostMessageW(window,progress,i,0);
-   details+=L"\r\n"+number(i+1)+L". "+name(spec.kind)+(spec.comm?L" · связь":L" · обычный");
-   if(spec.trigger)details+=L" · цель "+number(spec.trigger)+L" мс";
-   details+=L"\r\n";
+   if(spec.random){
+    if(!header){
+     details+=L"\r\nСтресс · номер и режим (О/С) · цель · факт · код · B 6/1 мс · возврат от Start B · окна A · кадры B\r\n";
+     header=true;
+    }
+    details+=number(trend.completed+1)+(spec.comm?L"С · ":L"О · ")+number(spec.trigger);
+   }else{
+    details+=L"\r\n"+number(i+1)+L". "+name(spec.kind)+(spec.comm?L" · связь":L" · обычный");
+    if(spec.trigger)details+=L" · цель "+number(spec.trigger)+L" мс";
+    details+=L"\r\n";
+   }
    Verdict verdict;
    try{verdict=trial.run(spec);}
    catch(const Problem& e){
-    if(!spec.comm||cancel.load())throw;
+    if(!spec.comm||spec.kind!=Test::Observer||cancel.load())throw;
     details+=L"  Режим связи не проверен · "+e.message+L"\r\n";
-    trial.active();
-    // On an unavailable Communications endpoint, still test A's recovery.
-    i=total-2;
-    continue;
+    trial.active();commDisabled=true;continue;
    }
-   ++completed;
-   good+=verdict==Verdict::Clear;leaks+=verdict==Verdict::Leak;unsafe+=verdict==Verdict::Blocked;
+   trend=trial.trend;
+   ++completed;good+=verdict==Verdict::Clear;
+   leaks+=verdict==Verdict::Leak;unsafe+=verdict==Verdict::Blocked;
    if(leaks||unsafe)break;
    if((spec.kind==Test::Primary||spec.kind==Test::Observer)&&verdict!=Verdict::Clear){
     details+=L"  Контроль не пройден. Проверь вход, mute, улучшения и уровень фонового шума.\r\n";
     if(!spec.comm)break;
-    i=total-2;
+    commDisabled=true;
    }
    Sleep(115);
   }
@@ -76,12 +88,43 @@ void runAll(HWND window,const std::atomic_bool& cancel,Outcome& result){
  else if(cancel.load())result.heading=L"Проверка остановлена";
  else if(good!=total)result.heading=L"Недостаточно данных";
  else result.heading=L"В этих сценариях утечек не обнаружено";
+ result.halt=leaks||unsafe;
+ result.done=completed;
  result.report=wstring(build)+L"\r\n"+result.heading+L"\r\nПройдено "+number(good)+L" из "+number(total)+
-  L" · выполнено "+number(completed)+L" · утечек "+number(leaks)+L" · сбоев остановки "+number(unsafe)+L"\r\n"+details+
-  L"\r\nA — основной процесс. B — второй процесс. В контроле B он единственный получатель.\r\n"
-  L"Коды передачи · 0 завершена, 1 фокус, 2 вход, 3 общий доступ, 4 другой процесс, 5 mute, 6 ошибка APO, 7 нет APO, 8 смена графа или тайм-аут, 9 отмена.\r\n"
-  L"Метка 850 мс. Корреляция от 760/1000, сомнение от 580. Окна 6 мс, шаг 1 мс. Их сумма не равна точной длительности утечки.\r\n"
-  L"Время от Start B указано по часам QPC. Это локальный тест WASAPI без Dota, PTT и отправки данных. Короткие фрагменты можно пропустить.\r\n";
+  L" · выполнено "+number(completed)+L" · утечек "+number(leaks)+L" · сбоев остановки "+number(unsafe)+L"\r\n";
+ if(extended){
+  result.report+=L"Стресс · пройдено "+number(trend.passed)+L" из 100 · выполнено "+number(trend.completed)+
+   L" (обычный "+number(trend.completed-trend.comm)+L", связь "+number(trend.comm)+L") · seed "+number(seed)+L"\r\n";
+  if(trend.completed)result.report+=L"Стресс · пик B 6/1 мс "+number(trend.peak)+L"/"+number(trend.brief)+
+    L" из 1000 · наибольшее время возврата от Start B "+interval(trend.maxReturn)+L" мс\r\n";
+ }
+ if(commDisabled)result.report+=L"Режим связи пропущен после неудачного контроля.\r\n";
+ result.report+=details+
+  L"\r\nA — основной процесс. B — второй процесс. В контролях B он единственный получатель.\r\n"
+  L"Коды · 0 завершено, 1 фокус, 2 вход, 3 общий доступ, 4 другой процесс, 5 mute, 6 ошибка APO, 7 нет APO, 8 смена графа или тайм-аут, 9 отмена.\r\n"
+  L"Окна 6 мс · порог 760, сомнение от 580. Окна 1 мс · порог 950, сомнение от 930. Оценки из 1000.\r\n"
+  L"Время от Start B по QPC. Возврат отправителя и покрытие окон не измеряют длительность утечки.\r\n"
+  L"Локальный тест WASAPI без Dota и PTT. Короткий или искажённый фрагмент можно пропустить.\r\n";
+ try{result.path=save(result.report);}catch(...){}
+ PostMessageW(window,finished,0,0);
+}
+void runUsb(HWND window,const std::atomic_bool& cancel,Outcome& result,const Outcome& previous){
+ wstring log;auto verdict=Verdict::Uncertain;
+ try{
+  Apartment apartment;ClockResolution resolution;
+  auto d=resolve(log);
+  result.endpoint=d.id;
+  Trial t{d,cancel,log};
+  verdict=usb(t,[&](UsbStage stage){PostMessageW(window,usbProgress,WPARAM(stage),0);});
+ }catch(const Problem& e){log+=L"\r\nОстановка USB · "+e.message+L"\r\n";}
+ catch(...){log+=L"\r\nНепредвиденная ошибка USB.\r\n";}
+ result.halt=verdict==Verdict::Leak||verdict==Verdict::Blocked;
+ if(cancel.load()&&!result.halt)verdict=Verdict::Uncertain;
+ result.done=verdict==Verdict::Clear?6:0;
+ result.heading=verdict==Verdict::Clear?L"USB · восстановление проверено":wstring(L"USB · ")+summary(verdict);
+ result.report=wstring(build)+L"\r\n"+result.heading+L"\r\n"+log;
+ if(!result.endpoint.empty()&&result.endpoint==previous.endpoint)
+  result.report+=L"\r\n—— Основной прогон того же входа ——\r\n"+previous.report;
  try{result.path=save(result.report);}catch(...){}
  PostMessageW(window,finished,0,0);
 }
@@ -104,7 +147,10 @@ struct Screen{
  HWND window{},header{},sub{},meter{},output{},hint{},run{},copy{},exit{};
  HFONT normal{},large{},small{};
  unsigned dpi=96;
- Outcome result;
+ Outcome result,previous;
+ HWND stress{},usbButtonView{};
+ bool isUsb=false;
+ std::vector<Plan> plans;
  std::atomic_bool cancel{false};
  std::thread worker;
  bool busy=false;
@@ -118,12 +164,12 @@ struct Screen{
      window,reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
    SendMessageW(c,WM_SETFONT,WPARAM(f?f:normal),TRUE);return c;
   };
-  control(L"STATIC",L"MorphWheels    /    0.22.0 Alpha    /    Windows x64",0,24,15,610,21,0,small);
-  header=control(L"STATIC",L"Изоляция микрофона",0,24,41,618,36,0,large);
-  sub=control(L"STATIC",L"14 проверок · около 25 секунд · без Dota и голосового чата",0,24,83,610,25);
+  control(L"STATIC",L"MorphWheels    /    Изоляция A3.2    /    Windows x64",0,24,15,610,21,0,small);
+  header=control(L"STATIC",L"Проверка изоляции микрофона",0,24,41,618,36,0,large);
+  sub=control(L"STATIC",L"16 основных проверок и 100 подключений · примерно 3–5 минут",0,24,83,610,25);
   meter=control(PROGRESS_CLASSW,L"",PBS_SMOOTH,24,117,610,8);
-  SendMessageW(meter,PBM_SETRANGE32,0,total);
-  output=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP|WS_BORDER,24,143,610,235);
+  output=control(L"EDIT",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL|WS_TABSTOP|WS_BORDER,24,143,610,218);
+  SendMessageW(output,EM_SETLIMITTEXT,300000,0);
   SendMessageW(output,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(scale(11),scale(11)));
   wstring instructions=L"\r\n";
   try{
@@ -131,42 +177,70 @@ struct Screen{
    auto d=resolve(log);
    instructions+=L"Микрофон · "+d.name.substr(0,140)+L"\r\n\r\n";
   }catch(const Problem& e){instructions+=e.message+L"\r\n\r\n";}
-  instructions+=L"Закрой MorphWheels через трей, Dota, Discord и другие программы записи. Оставь микрофон включённым.\r\n\r\n"
-   L"Нажми «Начать тест». Оставь окно активным и не говори. Программа подаст короткий тестовый сигнал в микрофон и проверит его в двух процессах. В наушниках сигнала не будет.\r\n\r\n"
-   L"Звук анализируется в памяти. В отчёте только имя входа, результаты и технические данные. Ничего не отправляется автоматически.";
+  instructions+=L"1. Закрой MorphWheels через трей, Dota и программы записи. Оставь микрофон включённым.\r\n\r\n"
+   L"2. Нажми «Начать тест». Не переключай окна и не говори. Тест проверит передачу в двух процессах и метки от 1 до 5 мс.\r\n\r\n"
+   L"3. По желанию нажми «Проверить USB» после теста. Отключай микрофон только по подсказке. Результаты сохранятся в одном отчёте.";
   SetWindowTextW(output,instructions.c_str());
-  hint=control(L"STATIC",L"Отчёт TXT сохранится рядом с программой или на рабочем столе.\r\nМожно также скопировать текст.",SS_NOPREFIX,24,391,610,55,0,small);
-  run=control(L"BUTTON",L"Начать тест",BS_DEFPUSHBUTTON|WS_TABSTOP,24,453,172,38,runButton);
-  copy=control(L"BUTTON",L"Скопировать отчёт",WS_TABSTOP,208,453,195,38,copyButton);
+  stress=control(L"BUTTON",L"Добавить 100 случайных подключений",BS_AUTOCHECKBOX|WS_TABSTOP,24,366,610,26,stressButton);
+  SendMessageW(stress,BM_SETCHECK,BST_CHECKED,0);
+  hint=control(L"STATIC",L"TXT сохранится рядом с программой или на рабочем столе. В нём имя входа и результаты. Звук остаётся в памяти. Автоотправки нет.",SS_NOPREFIX,24,397,610,49,0,small);
+  run=control(L"BUTTON",L"Начать тест",BS_DEFPUSHBUTTON|WS_TABSTOP,24,453,146,38,runButton);
+  usbButtonView=control(L"BUTTON",L"Проверить USB",WS_TABSTOP,180,453,145,38,usbButton);
+  copy=control(L"BUTTON",L"Скопировать отчёт",WS_TABSTOP,335,453,166,38,copyButton);
   exit=control(L"BUTTON",L"Закрыть",WS_TABSTOP,511,453,123,38,closeButton);
   EnableWindow(copy,FALSE);SetFocus(run);
  }
- void begin(){
+ void begin(bool usbMode=false){
   if(busy)return;
-  busy=true;cancel=false;result={};
-  EnableWindow(run,FALSE);EnableWindow(copy,FALSE);
-  SetWindowTextW(exit,L"Остановить");
-  SetWindowTextW(header,L"Проверяем микрофон");
+  if(usbMode){
+   if(result.halt)return;
+   if(MessageBoxW(window,L"Подготовься отключить USB-микрофон во время передачи. После подсказки будет около 10 секунд. Подключи его обратно только по второй подсказке, в тот же порт.\n\nНачать?",title,MB_ICONINFORMATION|MB_OKCANCEL)!=IDOK)return;
+  }else previous={};
+  busy=true;cancel=false;result={};isUsb=usbMode;
+  for(auto c:{run,copy,usbButtonView,stress})EnableWindow(c,FALSE);
+  SetWindowTextW(exit,L"Остановить");SetFocus(exit);
+  SetWindowTextW(header,usbMode?L"Проверка USB":L"Проверяем микрофон");
   SetWindowTextW(sub,L"Проверка установленного эффекта…");
-  SetWindowTextW(output,L"\r\nA — основной процесс. B — второй процесс.\r\n\r\nСначала они по очереди проверяют контрольный сигнал. Затем B подключается до начала передачи, во время неё и после завершения.\r\n\r\nКогда тест закончится, здесь появится отчёт.");
+  SetWindowTextW(output,usbMode?L"\r\nПока не отключай микрофон. Дождись надписи «Отключи микрофон».":L"\r\nA — основной процесс. B — второй процесс.\r\n\r\nВ контроле B получит метки от 1 до 5 мс. В остальных сценариях ему нельзя получать сигнал из A.\r\n\r\nОставь USB подключённым. Отчёт появится здесь.");
   SetWindowTextW(hint,L"Не переключай окна. Для остановки нажми Esc.");
+  auto seed=unsigned(now())^GetCurrentProcessId();
+  plans=schedule(seed,SendMessageW(stress,BM_GETCHECK,0,0)==BST_CHECKED);
+  SendMessageW(meter,PBM_SETRANGE32,0,usbMode?6:plans.size());
   SendMessageW(meter,PBM_SETPOS,0,0);
-  try{worker=std::thread(runAll,window,std::cref(cancel),std::ref(result));}
-  catch(...){result.heading=L"Не удалось начать тест";finish();}
+  try{
+   if(usbMode)worker=std::thread(runUsb,window,std::cref(cancel),std::ref(result),std::cref(previous));
+   else worker=std::thread(runAll,window,std::cref(cancel),std::ref(result),std::cref(plans),seed);
+  }catch(...){result.heading=L"Не удалось начать тест";finish();}
+ }
+ void advance(UsbStage stage){
+  if(cancel.load())return;
+  SendMessageW(meter,PBM_SETPOS,WPARAM(stage),0);
+  auto show=[&](const wchar_t* msg,const wchar_t* help){
+   SetWindowTextW(header,msg);SetWindowTextW(sub,help);SetWindowTextW(output,(wstring(L"\r\n")+msg+L"\r\n\r\n"+help).c_str());
+  };
+  switch(stage){
+   case UsbStage::Initial:show(L"Микрофон пока подключён",L"Проверяем контрольный сигнал. Дождись инструкции.");break;
+   case UsbStage::Unplug:show(L"Отключи микрофон сейчас",L"Вынь USB-кабель в течение 10 секунд. Пока не подключай обратно.");break;
+   case UsbStage::Checking:show(L"Проверяем отключение",L"Подожди подтверждения Windows.");break;
+   case UsbStage::Reconnect:show(L"Подключи микрофон обратно",L"Используй тот же порт. Ждём прежний вход до 60 секунд.");break;
+   case UsbStage::Dry:show(L"Вход восстановлен",L"Ищем остатки сигнала до начала новой передачи.");break;
+   case UsbStage::Repeat:show(L"Повторная проверка",L"Проверяем подмешивание и изоляцию после подключения.");break;
+  }
  }
  void finish(){
   if(worker.joinable())worker.join();
   busy=false;
+  if(!isUsb)previous=result;
   SetWindowTextW(header,result.heading.c_str());
-  SetWindowTextW(sub,L"Пришли TXT или скопируй текст отчёта в чат.");
+  SetWindowTextW(sub,!isUsb&&!result.halt?L"Можно проверить USB. Для этого входа получится общий отчёт.":L"Пришли TXT или скопируй текст отчёта в чат.");
   SetWindowTextW(output,result.report.c_str());
-  SendMessageW(output,EM_SETSEL,0,0);
-  SendMessageW(output,EM_SCROLLCARET,0,0);
+  SendMessageW(output,EM_SETSEL,0,0);SendMessageW(output,EM_SCROLLCARET,0,0);
   SetWindowTextW(hint,result.path.empty()?L"Файл не записан. Нажми «Скопировать отчёт».":(L"Отчёт сохранён\r\n"+result.path).c_str());
-  SendMessageW(meter,PBM_SETPOS,total,0);
+  if(!isUsb||result.done)SendMessageW(meter,PBM_SETPOS,result.done,0);
   SetWindowTextW(run,L"Повторить");SetWindowTextW(exit,L"Закрыть");
   SetWindowTextW(copy,L"Скопировать отчёт");
-  EnableWindow(run,TRUE);EnableWindow(copy,TRUE);EnableWindow(exit,TRUE);SetFocus(copy);
+  for(auto c:{run,copy,exit,stress})EnableWindow(c,TRUE);
+  EnableWindow(usbButtonView,!result.halt);SetFocus(copy);
  }
  void close(){
   if(busy){cancel=true;EnableWindow(exit,FALSE);SetWindowTextW(sub,L"Останавливаем запись…");}
@@ -188,13 +262,18 @@ LRESULT CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
  switch(msg){
  case WM_COMMAND:
   if(LOWORD(w)==runButton)s->begin();
+  if(LOWORD(w)==usbButton)s->begin(true);
+  if(LOWORD(w)==stressButton&&!s->busy)SetWindowTextW(s->sub,SendMessageW(s->stress,BM_GETCHECK,0,0)==BST_CHECKED?
+   L"16 основных проверок и 100 подключений · примерно 3–5 минут":L"Быстрый режим · 16 проверок · около 30 секунд");
   if(LOWORD(w)==copyButton&&!s->busy)SetWindowTextW(s->copy,copyText(h,s->result.report)?L"Скопировано":L"Повторить копию");
   if(LOWORD(w)==closeButton||LOWORD(w)==IDCANCEL)s->close();
   return 0;
+ case usbProgress:if(s->busy&&s->isUsb)s->advance(UsbStage(w));return 0;
  case progress:
-  if(w<total){
-   auto& step=plan[w];
-   auto text=number(w+1)+L" / "+number(total)+L"    "+name(step.kind)+(step.comm?L" · связь":L" · обычный режим");
+  if(s->busy&&!s->isUsb&&!s->cancel.load()&&w<s->plans.size()){
+   auto& step=s->plans[w];
+   auto total=s->plans.size();
+   auto text=number(w+1)+L" / "+number(total)+L"    "+(step.random?wstring(L"Стресс"):wstring(name(step.kind)))+(step.comm?L" · связь":L" · обычный режим");
    if(step.trigger)text+=L" · "+number(step.trigger)+L" мс";
    SetWindowTextW(s->sub,text.c_str());SendMessageW(s->meter,PBM_SETPOS,w,0);
   }

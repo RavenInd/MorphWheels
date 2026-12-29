@@ -35,7 +35,64 @@ void twoReceivers(unsigned hz,bool leak){
  Observation v{detect(a,hz),detect(b,hz),!leak,true,true,3};
  assert(assess(Test::Overlap,v)==(leak?Verdict::Leak:Verdict::Clear));
 }
+void schedules(){
+ assert(schedule(22,false).size()==16);
+ for(unsigned seed=0;seed<500;seed++){
+  auto steps=schedule(seed,true),next=schedule(seed,true);
+  assert(steps.size()==116&&steps.back().kind==Test::Recovery);
+  int count=0,comm=0;
+  std::array<bool,100> seen{};
+  for(unsigned i=0;i<steps.size();i++){
+   auto p=steps[i];
+   assert(p.trigger==next[i].trigger&&p.comm==next[i].comm);
+   if(!p.random)continue;
+   assert(p.kind==Test::Overlap&&p.trigger>=100&&p.trigger<800);
+   unsigned bucket=(p.trigger-100)/7;
+   assert(!seen[bucket]);seen[bucket]=true;
+   ++count;comm+=p.comm;
+  }
+  assert(count==100&&comm==50);
+ }
+ puts("PASS 500 schedules, 100 time strata each, 50 normal / 50 communication");
+}
+void shortSignals(){
+ std::mt19937 rng(9371);
+ std::normal_distribution<float> noise(0,.003f);
+ auto probe=marker(true),clip=marker();
+ for(unsigned hz:{32000u,44100u,48000u,96000u,192000u}){
+  sig::Audio src(probe.size()+4800);
+  for(auto& sample:src)sample=noise(rng);
+  for(unsigned j=0;j<probe.size();++j)src[1837+j]+=probe[j]/32768.f;
+  Observation v;
+  v.b=detect(sig::convert(src,48000,hz),hz,true);
+  v.reliable=true;v.result=0;v.started=true;
+  assert(assess(Test::Pulses,v)==Verdict::Clear);
+  v.b.pulse[0]=0;assert(assess(Test::Pulses,v)==Verdict::Uncertain);
+  v.b.pulse[0]=990;v.b.gap=980;assert(assess(Test::Pulses,v)==Verdict::Uncertain);
+  for(int ms=1;ms<=5;++ms)for(int pad:{0,761,1440}){
+   sig::Audio samples(1440+ms*48);
+   for(auto& v:samples)v=noise(rng);
+   for(int i=0;i<ms*48;i++)samples[pad+i]+=clip[i+48]/32768.f;
+   v.b=detect(sig::convert(samples,48000,hz),hz);
+   v.reliable=false;
+   if(!v.b.seen())printf("miss: %u Hz, %d ms, pad %d, peaks %d/%d\n",hz,ms,pad,v.b.peak,v.b.brief);
+   assert(assess(Test::Overlap,v)==Verdict::Leak);
+  }
+  printf("PASS %u Hz: 1-5 ms at start, middle, end, pilot and gaps\n",hz);
+ }
+ sig::Audio a(24000);
+ for(auto& x:a)x=noise(rng);
+ assert(!detect(a,48000).suspect());
+ auto r=detect(a,48000,true);
+ assert(!r.calibrated());
+ Observation v;
+ v.b.brief=shortStrong-1;v.reliable=true;v.result=3;
+ assert(assess(Test::Before,v)==Verdict::Uncertain);
+ v.b.brief=shortStrong;
+ assert(assess(Test::Before,v)==Verdict::Leak);
+}
 int main(){
+ schedules();shortSignals();
  for(unsigned rate:{44100u,48000u,96000u})for(bool leak:{false,true})twoReceivers(rate,leak);
  const auto clip=marker();
  std::mt19937 rng(901);
