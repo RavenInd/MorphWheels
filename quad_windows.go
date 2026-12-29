@@ -218,7 +218,7 @@ func quadMap(nonce string) (*quadBox, func()) {
 	// word. Read it as a pointer to the pointer-free IPC layout. Windows owns
 	// this view until UnmapViewOfFile, guarded by quadRun.mu.
 	release := func() { windows.UnmapViewOfFile(ptr) }
-	if ptr%unsafe.Alignof(quadBox{}) != 0 || unsafe.Sizeof(quadBox{}) != 960044 {
+	if ptr%unsafe.Alignof(quadBox{}) != 0 || unsafe.Sizeof(quadBox{}) != 960048 {
 		release()
 		return nil, nil
 	}
@@ -365,16 +365,16 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 
 // Restrict the check to active capture endpoints. No capture stream,
 // game process probe, default-device fallback or effects setup here.
-func capturePresent(target string) bool {
+func captureState(target string) (bool, error) {
 	devices, err := wasapi.Devices(wasapi.Capture, wasapi.StateActive)
 	if err == nil {
 		for _, d := range devices {
 			if d.State == wasapi.StateActive && strings.EqualFold(d.ID, target) {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, err
 }
 
 // Query IAudioClient::GetMixFormat on the selected endpoint. This never
@@ -407,7 +407,7 @@ func (m *micRecovery) monitor(ctx context.Context, events <-chan wasapi.DeviceEv
 			}
 		case <-tick.C:
 		}
-		present := capturePresent(m.target)
+		present, _ := captureState(m.target)
 		m.observe(time.Now(), present)
 		delay := 5 * time.Second
 		if events == nil || m.run.micState.Load() != 0 {

@@ -114,7 +114,7 @@ func TestQuadWheel(t *testing.T) {
 }
 func TestQuadFrame(t *testing.T) {
 	q, b := testQuad()
-	if unsafe.Sizeof(*b) != 960044 || unsafe.Offsetof(b.PCM) != 44 {
+	if unsafe.Sizeof(*b) != 960048 || unsafe.Offsetof(b.PCM) != 48 {
 		t.Fatal("ABI")
 	}
 	for _, n := range []int{0, 1, 960001, 960002} {

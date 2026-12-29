@@ -732,6 +732,8 @@ function paintQuad(s){
   button.disabled=true
   button.title='Включи авто-PTT в разделе «Чат и PTT»'
  }
+ const usbStart=$('#usbStart')
+ if(usbStart&&!usbStart.hidden)usbStart.disabled=!!(s.Game||s.Playing||!active)
  const checkMic=$('#checkMic')
  if(checkMic)checkMic.disabled=!!(s.Game||s.Playing||!s.SessionInput||(state!==0&&!active)||checkMic.hasAttribute('aria-busy'))
  $('#activeInput').textContent=s.SessionInput||'Эффект не установлен'
@@ -749,6 +751,86 @@ function paintQuad(s){
  $('#micMessage').textContent=!s.QuadRunning&&s.QuadMessage?s.QuadMessage:''
  $('#quadNote').textContent='Чтобы выбрать другой вход, закрой игру и MorphWheels. В меню «Пуск» открой «Настройка микрофона MorphWheels».'
 }
+// Reopening the dialog shows the latest report. Closing cancels only this run.
+function usbDialog(){
+ const prompts={
+  before:['Контрольная фраза','Пока оставь микрофон подключённым.'],
+  unplug:['Отключи микрофон от USB','Дождись следующей подсказки перед подключением.'],
+  plug:['Подключи микрофон обратно','Используй тот же USB-порт. Ждём выбранный вход Windows.'],
+  warming:['Микрофон запускается','Ждём минимум 5 секунд и проверяем формат входа.'],
+  after:['Первая фраза после USB','Проверяем передачу сразу после восстановления.'],
+  repeat:['Повторная передача','Проверяем ещё одну фразу в том же сеансе.']
+ }
+ show('Проверка USB · A3.4',
+  '<small id="usbInput"></small><section id="usbStep" aria-live="polite"><small id="usbCounter"></small><h3 id="usbTitle"></h3><p id="usbHint"></p></section>'+
+  '<small id="usbHelp">Закрой Dota 2 и другие приложения с микрофоном. Оставь это окно активным. Микрофон откроется только для проверки фраз. Говорить не нужно. Звука в наушниках не будет. Сохраняется только текстовый отчёт.</small>'+
+  '<textarea id="usbReport" readonly hidden spellcheck="false" aria-label="Текст отчёта"></textarea><small id="usbPath" hidden></small>',
+  btn('usbCopy','','Скопировать отчёт')+btn('usbCancel','','Остановить')+btn('usbStart','','Запустить тест','primary'))
+ const panel=$('#usbStep'),start=$('#usbStart'),cancel=$('#usbCancel'),copy=$('#usbCopy'),report=$('#usbReport'),path=$('#usbPath')
+ const live=()=>modal.open&&panel.isConnected
+ const heading=$('#usbTitle'),hint=$('#usbHint'),counter=$('#usbCounter')
+ $('#usbInput').textContent=statusInfo.SessionInput||'Микрофон не подключён'
+ let timer,run=0
+ start.disabled=true
+ cancel.hidden=copy.hidden=true
+ function update(s){
+  if(!live())return
+  const active=!s.Done,step=prompts[s.Step]
+  run=active?s.Run:0
+  panel.dataset.step=s.Step||'intro'
+  start.hidden=active
+  start.disabled=!!(statusInfo.Game||statusInfo.Playing||statusInfo.Quad!==2)
+  cancel.hidden=!active
+  copy.hidden=active||!s.Report
+  report.hidden=copy.hidden
+  path.hidden=!s.File
+  path.textContent=s.File||''
+  $('#usbHelp').hidden=active||!!s.Report
+  counter.textContent=active?(Object.keys(prompts).indexOf(s.Step)+1)+' / 6':''
+  if(active&&step){
+   heading.textContent=step[0];hint.textContent=step[1]
+   timer=setTimeout(()=>query('status'),300)
+  }else if(s.Report){
+   heading.textContent=s.Passed?'Восстановление подтверждено':'Проверка не завершена'
+   hint.textContent='Скопируй отчёт или отправь файл. Приём в игре не проверялся.'
+   report.value=s.Report
+   report.scrollTop=report.scrollHeight
+  }else{
+   heading.textContent='Три фразы через микрофон'
+   hint.textContent='Дождись подсказки об отключении USB. Программа проверит одну фразу до отключения и две после.'
+  }
+ }
+ async function query(Action){
+  clearTimeout(timer)
+  try{
+   const s=await api('usb-test',{Action,Run:run})
+   if(!live()){
+    if(Action==='start'&&!s.Done)api('usb-test',{Action:'cancel',Run:s.Run}).catch(()=>{})
+    return
+   }
+   update(s)
+  }catch(e){
+   if(!live())return
+   error(e)
+   if(run)timer=setTimeout(()=>query('status'),1200)
+   else start.disabled=false
+  }
+ }
+ modal.addEventListener('close',()=>{
+  clearTimeout(timer)
+  if(run)api('usb-test',{Action:'cancel',Run:run}).catch(()=>{})
+ },{once:true})
+ hit('usbStart',()=>{ $('#err').textContent='';return query('start') })
+ hit('usbCancel',()=>query('cancel'))
+ hit('usbCopy',async()=>{
+  report.focus();report.select()
+  try{await navigator.clipboard.writeText(report.value)}
+  catch{if(!document.execCommand('copy'))throw Error('Нажми Ctrl+C, чтобы скопировать отчёт')}
+  $('#err').textContent='Отчёт скопирован'
+ })
+ query('status')
+}
+
 function wireQuad(o){
  const sync=()=>{
   o.ManualSession=!$('#autoMic').checked
@@ -758,6 +840,7 @@ function wireQuad(o){
  for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
+ hit('usbCheck',()=>{if(changed)throw Error('Сначала сохрани изменения звука');usbDialog()})
  hit('checkMic',async()=>{
   const result=$('#micCheckResult'),button=$('#checkMic')
   button.disabled=true
@@ -790,7 +873,7 @@ function audioPage(list,msg){
  ${win?`<div class="quadTop"><b id="activeInput"></b><span id="quadBadge" role="status"></span></div>
  ${check('autoMic','Подключать микрофон при запуске MorphWheels',!o.ManualSession)}
  <p id="quadInfo" class="soft"></p><small id="micMessage" role="status"></small>
- <div class="actions">${btn('quadAction','','Подключить микрофон','primary')}<small id="quadKey"></small></div>
+ <div class="actions">${btn('quadAction','','Подключить микрофон','primary')}${btn('usbCheck','audio','Проверить USB')}<small id="quadKey"></small></div>
  <small id="quadNote"></small>
  <div class="listenOptions">
  ${check('hearClips','Воспроизводить фразы в наушниках',!o.MuteHeadphones)}

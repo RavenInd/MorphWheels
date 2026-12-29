@@ -33,10 +33,16 @@ struct StreamLink {
 };
 template<class Valid,class Focused>
 unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned seq,
-                         const sig::PCM& clip,unsigned pid,Valid valid,Focused focused){
+                         const sig::PCM& clip,unsigned pid,Valid valid,Focused focused,bool explain=false){
  using S=voice::Status;
  const auto bytes=clip.size()*sizeof(ma::s16);
  SessionWatch watch(device);
+ // Diagnostic code 11 only refines a denied transfer. The standalone
+ // isolation tool keeps the original status codes and never queries names.
+ auto refused=[&](S why){
+  if(explain&&(why==S::Shared||why==S::Other)&&watch.discordConflict())return 11u;
+  return unsigned(why);
+ };
  auto reason=S::NoMic;
  voice::State s{};
  const auto deadline=GetTickCount64()+1400;
@@ -55,7 +61,7 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
   }else Sleep(35);
  }
  if(!valid())return 9;
- if(!ready)return reason==S::Ready?8u:unsigned(reason);
+ if(!ready)return reason==S::Ready?8u:refused(reason);
  auto until=GetTickCount64()+bytes/96u+1500;
  ULONGLONG next=0;
  const auto rc=ma::publish(link.ring,clip,[&]{
@@ -77,7 +83,7 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
  });
  auto delta=link.blocks.load()-s.blocks;b.blocks.store(delta);
  if(!valid())return 9;
- if(reason!=S::Ready)return unsigned(reason);
+ if(reason!=S::Ready)return refused(reason);
  return !rc&&delta&&link.locks.load()==s.locks&&!link.fail.load()&&link.instances.load()==1?0u:8u;
 }
 }

@@ -32,6 +32,17 @@ struct Bridge{
    ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(storage.data())->User.Sid,&sid),L"Не удалось проверить пользователя.");
   account=sid;LocalFree(sid);
  }
+ // The client UI is a separate WebView host. Only its sibling backend,
+ // already verified by identify(), may receive a local test. No PID from IPC.
+ unsigned localOwner(unsigned view){
+  if(!view||!parent.h||WaitForSingleObject(parent.h,0)!=WAIT_TIMEOUT)return 0;
+  Handle ui;ui.h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,view);
+  wchar_t target[32768]{},self[32768]{};DWORD n=32768;
+  auto len=GetModuleFileNameW(nullptr,self,32768);
+  if(!ui.h||!QueryFullProcessImageNameW(ui.h,0,target,&n)||!len||len>=32768||!wcsrchr(self,L'\\'))return 0;
+  auto expected=wstring(self,wcsrchr(self,L'\\')+1)+L"MorphWheelsClient.exe";
+  return _wcsicmp(target,expected.c_str())?0:GetProcessId(parent.h);
+ }
  void open(DWORD pid,const wstring& nonce){
   expect(nonce.size()==32&&nonce.find_first_not_of(L"0123456789abcdef")==wstring::npos,L"Неверный номер сеанса.");
   identify(pid);
@@ -56,17 +67,24 @@ struct Bridge{
   return !box->stop.load()&&WaitForSingleObject(parent.h,0)==WAIT_TIMEOUT&&GetTickCount64()-last<15000;
  }
 };
-unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq){
+unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq,unsigned view,unsigned probe){
  using S=voice::Status;
  auto& b=*bridge.box;
- auto valid=[&]{return bridge.alive()&&seq==b.sequence.load()&&seq!=b.cancel.load();};
+ auto valid=[&]{return bridge.alive()&&seq==b.sequence.load()&&seq!=b.cancel.load()&&probe==b.probe.load();};
  const unsigned bytes=b.bytes.load();
  if(!validSize(bytes)||!valid())return 9;
  vector<ma::s16> clip(bytes/2);
  memcpy(clip.data(),b.data,bytes);
- const auto pid=foregroundPid();
- if(!namedProcess(pid,L"dota2.exe"))return unsigned(S::NoFocus);
- return guardedTransfer(b,device,link,seq,clip,pid,valid,foregroundPid);
+ if(!view||foregroundPid()!=view)return unsigned(S::NoFocus);
+ if(probe){
+  const auto owner=bridge.localOwner(view);
+  if(probe!=seq||!owner)return unsigned(S::NoFocus);
+  // The foreground UI and its capture backend have different PIDs.
+  auto focused=[&]{return foregroundPid()==view?owner:0u;};
+  return guardedTransfer(b,device,link,seq,clip,owner,valid,focused,true);
+ }
+ if(!namedProcess(view,L"dota2.exe"))return unsigned(S::NoFocus);
+ return guardedTransfer(b,device,link,seq,clip,view,valid,foregroundPid,true);
 }
 void run(Bridge& br,const Device& d){
  auto& b=*br.box;
@@ -79,12 +97,12 @@ void run(Bridge& br,const Device& d){
   try{
    StreamLink slot(endpoint(d));
    const auto until=GetTickCount64()+1400;
-   auto pid=foregroundPid();
-   if(!namedProcess(pid,L"dota2.exe"))result=1;
+   const auto pid=foregroundPid();const auto probe=b.probe.load();
+   if(probe?(probe!=seq||!br.localOwner(pid)):!namedProcess(pid,L"dota2.exe"))result=1;
    else while(br.alive()&&b.cancel.load()!=seq){
     if(foregroundPid()!=pid){result=1;break;}
     if(auto link=slot.current()){
-     result=send(br,d,*link,seq);
+     result=send(br,d,*link,seq,pid,probe);
      link->ring.epoch.store(0);
      break;
     }

@@ -159,7 +159,7 @@ func (a *app) finish(hot string, p wheel.Point, ok bool) {
 	a.up(r.channel(), p, valid)
 }
 func (a *app) inputAllowed() bool {
-	return a.st != nil && a.st.current.Load() == a.active && !a.st.paused.Load() && !a.st.stopping.Load() && !a.st.leaving() && a.st.matchAllowed() && (a.st.ctx == nil || a.st.ctx.Err() == nil)
+	return a.st != nil && !a.st.usbBusy() && a.st.current.Load() == a.active && !a.st.paused.Load() && !a.st.stopping.Load() && !a.st.leaving() && a.st.matchAllowed() && (a.st.ctx == nil || a.st.ctx.Err() == nil)
 }
 func (a *app) perform(k wheel.Key, n int) {
 	if !a.inputAllowed() {

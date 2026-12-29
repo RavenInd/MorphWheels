@@ -20,26 +20,30 @@ using ULONGLONG=unsigned long long;
 sig::PCM phrase(144000,1800);
 atomic_bool cancel{false};
 unsigned pid=12;
-enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,Total};
+enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
 int scenario;
 bool namedProcess(unsigned id,const wchar_t* name){
- return (id==pid&&scenario!=NoGame&&wstring(name)==L"dota2.exe")||(scenario==Steam&&id==87&&wstring(name)==L"steam.exe");
+ return (scenario<Local&&id==pid&&scenario!=NoGame&&wstring(name)==L"dota2.exe")||(scenario==Steam&&id==87&&wstring(name)==L"steam.exe");
 }
 bool sending=false;
 struct Device{};
-struct Bridge{mw::Box* box;bool alive(){return !cancel.load();}};
+struct Bridge{mw::Box* box;unsigned localOwner(unsigned view){return view==pid&&scenario!=LocalWrongUI?91:0;}bool alive(){return !cancel.load();}};
 using mw::validSize;
-unsigned foregroundPid(){return scenario==OtherWindow||(scenario==Switched&&sending)?0:pid;}
+unsigned foregroundPid(){return scenario==OtherWindow||((scenario==Switched||scenario==LocalFocus)&&sending)?0:pid;}
 ULONGLONG GetTickCount64(){
  return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now().time_since_epoch()).count();
 }
 void Sleep(unsigned ms){this_thread::sleep_for(chrono::milliseconds(ms));}
 struct SessionWatch{
  SessionWatch(const Device&){}
+ bool discordConflict()const{return scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord;}
  int calls=0;
  voice::State read(trial::Link& l){
   sending=++calls>2;
   auto st=voice::State{1,pid,true,false,1,1,0,ma::magic,48000,l.blocks.load()};
+  if(scenario>=Local&&scenario!=LocalOtherOwner)st.owner=91;
+  if(scenario==LocalShared||scenario==LocalDiscord||scenario==DiscordShared)st.active=2;
+  if(scenario==DiscordSole)st.owner=87;
   if(scenario==Silent||(scenario==Delayed&&calls<=2))st.blocks=0;
   if(scenario==WrongOwner||scenario==Steam)st.owner=87;
   if(scenario==Muted)st.muted=true;
@@ -84,10 +88,15 @@ int main(){
   b.bytes.store(phrase.size()*2);
   memcpy(b.data,phrase.data(),b.bytes.load());b.sequence.store(1);
   Bridge br{&b};
-  bool accepted=send(br,Device{},l,1)==0;
+  if(scenario>=Local)b.probe.store(scenario==LocalStale?2:1);
+  auto rc=send(br,Device{},l,1,pid,b.probe.load());
+  bool accepted=rc==0;
+  if(scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord)assert(rc==11&&!b.started.load());
+  if(scenario==LocalShared||scenario==Shared)assert(rc==3);
+  if(scenario==WrongOwner)assert(rc==4);
   live=false;mixer.join();
-  if(scenario==OK||scenario==Delayed)assert(count==144000&&accepted&&b.started.load()==1);
-  else if(scenario>=SecondRecorder)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
+  if(scenario==OK||scenario==Delayed||scenario==Local)assert(count==144000&&accepted&&b.started.load()==1);
+  else if(scenario>=SecondRecorder&&scenario<=LostFocus)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
   else assert(!accepted&&count==0);
   if(scenario==Silent||scenario==Muted||scenario==WrongOwner||scenario==Inactive||scenario==NoGame||scenario==OtherWindow||scenario==Shared)assert(!b.started.load());
   assert(!l.ring.epoch.load());

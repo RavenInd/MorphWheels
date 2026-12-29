@@ -32,6 +32,7 @@ var ui embed.FS
 type Studio struct {
 	lastPlacement atomic.Pointer[placementReport]
 	quad          atomic.Pointer[quadRun]
+	usb           atomic.Pointer[usbJob]
 	quadMessage   atomic.Value
 	micFailure    atomic.Pointer[string]
 	drawStats     frameStats
@@ -83,6 +84,9 @@ func (s *Studio) outcome(key wheel.Key, detail string) {
 	}
 }
 func (s *Studio) stopTest() {
+	if j := s.usb.Load(); j != nil && !j.state.Load().Done {
+		j.cancel(errUSBStop)
+	}
 	s.testMu.Lock()
 	defer s.testMu.Unlock()
 	if s.endTest != nil {
@@ -242,6 +246,17 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out(s.export(path == "/diagnostic", arg.Revision))
+		return
+	case "/usb-test":
+		var req struct {
+			Action string
+			Run    int64
+		}
+		if e := parseJSON(r, &req); e != nil {
+			out(nil, e)
+			return
+		}
+		out(s.usbAction(req.Action, req.Run))
 		return
 	case "/quad":
 		var req struct{ Action string }

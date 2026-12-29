@@ -53,6 +53,7 @@ func (m *micRecovery) changed(id string) bool {
 		return false
 	}
 	m.run.micState.Store(quadMissing)
+	m.run.recovery.Store(nil)
 	m.until = time.Time{}
 	return true
 }
@@ -65,12 +66,18 @@ func (m *micRecovery) observe(now time.Time, present bool) {
 	switch m.run.micState.Load() {
 	case quadMissing:
 		m.until = now.Add(micSettleTime)
+		m.run.recovery.Store(&micWindow{Seen: now})
 		m.run.micState.Store(quadWarming)
 	case quadWarming:
 		// A failed probe keeps the gate closed. Retry on the next poll
 		// without charging another five seconds unless the device goes away.
 		if !now.Before(m.until) && m.formatReady(m.target) {
+			m.run.recovery.Store(&micWindow{Seen: m.until.Add(-micSettleTime), Ready: now})
 			m.run.micState.Store(0)
 		}
 	}
 }
+
+// The client test observes the real decisions on this run, including the
+// successful format query. No second readiness timer or device identifier.
+type micWindow struct{ Seen, Ready time.Time }

@@ -11,6 +11,16 @@ inline bool namedProcess(DWORD pid,const wchar_t* wanted){
  auto start=wcsrchr(path,L'\\');return start&&!_wcsicmp(start+1,wanted);
 }
 struct SessionWatch{
+ // Retain only the two verified owners already examined by the gate.
+ // Resolve names solely to explain a refusal, never to grant access.
+ DWORD owners[2]{};
+ bool discordConflict()const{
+  for(const auto id:owners){
+   if(id&&(namedProcess(id,L"Discord.exe")||namedProcess(id,L"DiscordPTB.exe")||
+           namedProcess(id,L"DiscordCanary.exe")))return true;
+  }
+  return false;
+ }
  ComPtr<IMMDevice> input;
  ComPtr<IAudioEndpointVolume> volume;
  explicit SessionWatch(const Device& d){
@@ -21,6 +31,7 @@ struct SessionWatch{
  }
  voice::State read(trial::Link& link){
   voice::State state{};
+  owners[0]=owners[1]=0;
   DWORD online=0;check(input->GetState(&online),L"Состояние входа");
   expect(online==DEVICE_STATE_ACTIVE,L"Микрофон отключён.");
   BOOL muted=FALSE;float level=0;
@@ -40,6 +51,7 @@ struct SessionWatch{
    ++state.active;DWORD pid=0;
    state.singleProcess=SUCCEEDED(s.As(&s2))&&s2->GetProcessId(&pid)==S_OK&&pid!=0;
    state.owner=pid;
+   if(state.singleProcess)owners[state.active-1]=pid;
    if(state.active>1)break;
   }
   state.locks=link.locks.load();state.instances=link.instances.load();state.fail=link.fail.load();

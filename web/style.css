@@ -432,3 +432,11 @@ button.activeKey:not(#stop){background:#3a2d39;color:var(--pink);box-shadow:var(
 #activeInput:empty,#micMessage:empty{display:none}
 #micMessage{color:#ffc991}
 #SessionMic,#Headphones{min-width:0;width:100%;text-overflow:ellipsis}
+
+#usbStep{display:grid;gap:6px;padding:16px 20px;border-radius:16px;box-shadow:var(--well);background:#25252b}
+#usbStep h3{font-size:19px}
+#usbCounter{color:var(--pink);font-variant-numeric:tabular-nums;font-weight:700}
+#usbCounter:empty{display:none}
+#usbStep:is([data-step=unplug],[data-step=plug]) h3{color:var(--pink)}
+#usbReport{width:100%;height:clamp(125px,28vh,300px);font:12px/1.6 Consolas,monospace;resize:vertical;user-select:text;white-space:pre-wrap}
+#usbPath,#usbInput{user-select:text;overflow-wrap:anywhere}

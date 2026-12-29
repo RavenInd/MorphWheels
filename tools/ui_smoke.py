@@ -22,6 +22,15 @@ def check(page,url):
             q['state']={'start':2,'stop':0}[action]
         route.fulfill(json=True)
     page.route('**/quad',session)
+    usb={'phase':'','passed':False}
+    def usb_test(route):
+        action=route.request.post_data_json['Action']
+        if action=='start':usb.update(phase='before',passed=False)
+        elif action=='cancel':usb.update(phase='done',passed=False)
+        phase=usb['phase']
+        route.fulfill(json=dict(Step=phase,Run=73,Done=phase in ('','done'),Passed=usb['passed'],
+                                Report='A3.4 local test' if phase=='done' else '',File=''))
+    page.route('**/usb-test',usb_test)
     def status(route):
         reply=route.fetch().json()
         route.fulfill(json={**reply, 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
@@ -110,6 +119,21 @@ def check(page,url):
         expect(page.locator('#quadAction')).to_have_attribute('data-action','stop')
         expect(page.locator('#activeInput')).to_have_text('Microphone USB')
         shot(lang+'-connected')
+        usb.update(phase='',passed=False)
+        click('usbCheck')
+        expect(page.locator('#usbStep')).to_have_attribute('data-step','intro')
+        click('usbStart')
+        for phase in ('before','unplug','plug','warming','after','repeat','done'):
+            usb.update(phase=phase,passed=phase=='done')
+            expect(page.locator('#usbStep')).to_have_attribute('data-step',phase)
+            if phase in ('unplug','done'):shot(lang+'-usb-'+phase)
+        expect(page.locator('#usbReport')).to_have_value('A3.4 local test')
+        expect(page.locator('#usbCopy')).to_be_visible()
+        click('usbStart')
+        expect(page.locator('#usbCancel')).to_be_visible()
+        click('usbCancel')
+        expect(page.locator('#usbTitle')).to_have_text('Проверка не завершена' if lang=='ru' else 'Test incomplete')
+        click('x')
         for state, ru, en in [(6,'Ждём микрофон','Waiting for microphone'),(7,'Восстановление','Recovery'),(2,'Подключён','Connected')]:
             q['state']=state
             expect(page.locator('#quadBadge')).to_have_text(ru if lang=='ru' else en)

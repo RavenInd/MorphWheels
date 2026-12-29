@@ -11,7 +11,7 @@ import (
 )
 
 // Mirror of voice/session/box.hpp. Only the helper sees the APO mapping.
-const quadMagic = 0x4d572001
+const quadMagic = 0x4d572002
 const (
 	quadStarting uint32 = iota + 1
 	quadReady
@@ -21,13 +21,14 @@ const (
 )
 
 type quadBox struct {
-	Magic, State, Stop, Pulse, Seq, Ack, Cancel, Size, Result, Blocks, Started atomic.Uint32
-	PCM                                                                        [960000]byte
+	Magic, State, Stop, Pulse, Seq, Ack, Cancel, Size, Result, Blocks, Started, Probe atomic.Uint32
+	PCM                                                                               [960000]byte
 }
 type quadRun struct {
 	input    atomic.Pointer[audio.Endpoint]
 	phase    atomic.Uint32
 	micState atomic.Uint32
+	recovery atomic.Pointer[micWindow]
 	stopping atomic.Bool
 	mu       sync.RWMutex // do not release the mapping while a clip still uses it
 	box      *quadBox
@@ -134,8 +135,21 @@ func (q *quadRun) play(ctx context.Context, _ audio.Route, pcm []byte) error {
 	return q.send(ctx, pcm, nil)
 }
 func (q *quadRun) send(ctx context.Context, pcm []byte, cue func()) error {
-	q.mu.RLock()
-	defer q.mu.RUnlock()
+	return q.transfer(ctx, pcm, cue, nil)
+}
+
+// A local diagnostic is bound to this sequence only. The helper derives the
+// only permitted receiver from its verified parent handle, never from the IPC.
+type probeReceipt struct {
+	Seq, Blocks, Code uint32
+	Started, Ack      bool
+}
+
+func (q *quadRun) transfer(ctx context.Context, pcm []byte, cue func(), probe *probeReceipt) error {
+	if !q.mu.TryLock() {
+		return errors.New("Микрофон занят")
+	}
+	defer q.mu.Unlock()
 	b := q.box
 	if !q.active() || b == nil || b.State.Load() != quadReady || b.Magic.Load() != quadMagic {
 		return errors.New("Сеанс микрофона завершён")
@@ -153,6 +167,12 @@ func (q *quadRun) send(ctx context.Context, pcm []byte, cue func()) error {
 	seq := prev + 1
 	if seq == 0 {
 		seq = 1
+	}
+	if probe != nil {
+		probe.Seq = seq
+		b.Probe.Store(seq)
+	} else {
+		b.Probe.Store(0)
 	}
 	b.Cancel.Store(0)
 	b.Started.Store(0)
@@ -176,6 +196,10 @@ func (q *quadRun) send(ctx context.Context, pcm []byte, cue func()) error {
 				cue = nil
 			}
 			if b.Ack.Load() == seq {
+				if probe != nil {
+					probe.Ack, probe.Started = true, b.Started.Load() == seq
+					probe.Blocks, probe.Code = b.Blocks.Load(), b.Result.Load()
+				}
 				if b.Result.Load() == 0 && b.Blocks.Load() > 0 {
 					return nil
 				}
@@ -184,7 +208,13 @@ func (q *quadRun) send(ctx context.Context, pcm []byte, cue func()) error {
 		}
 	}
 }
+
+const discordConflict = "Discord использует выбранный микрофон. Для одновременной работы выбери другой вход в Discord"
+
 func quadProblem(code uint32) error {
+	if code == 11 {
+		return routeFail("MW11", discordConflict, false)
+	}
 	reasons := []string{
 		"Эффект не подтвердил обработку звука",
 		"Окно Dota 2 потеряло фокус",
