@@ -335,7 +335,7 @@ func (p *portal) dispatch(command string) error {
 	}
 	return nil
 }
-func (p *portal) pressVoice(target, key string, allowed func() bool) (func(), error) {
+func (p *portal) pressVoice(target, key string, allowed func() bool) (func() error, error) {
 	m := targetRE.FindStringSubmatch(target)
 	k := hyprKey(key)
 	if m == nil || k == "" || p.focus() != target || !allowed() {
@@ -343,12 +343,14 @@ func (p *portal) pressVoice(target, key string, allowed func() bool) (func(), er
 	}
 	event := func(state string) error { return p.dispatch(keyStateCmd(p.lua, k, state, m[1])) }
 	var once sync.Once
-	up := func() {
+	var lastErr error
+	up := func() error {
 		once.Do(func() {
-			if event("up") != nil {
-				_ = event("up")
+			if lastErr = event("up"); lastErr != nil {
+				lastErr = event("up")
 			}
 		})
+		return lastErr
 	}
 	if e := event("down"); e != nil {
 		up()

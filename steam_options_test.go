@@ -104,3 +104,45 @@ func TestLaunchOptionsGuards(t *testing.T) {
 		t.Fatal("lost user changes")
 	}
 }
+
+func TestSteamInterruptedWrite(t *testing.T) {
+	for _, mode := range []string{"before", "after", "edited", "bad"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			path, record := filepath.Join(dir, "localconfig.vdf"), steamRecord(dir, "456")
+			closed := func() bool { return true }
+			original := vdf("")
+			write := func(file, value string) {
+				if e := os.WriteFile(file, []byte(value), 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			write(path, original)
+			if e := updateFlag(path, record, false, closed); e != nil {
+				t.Fatal(e)
+			}
+			if e := os.Rename(record, record+".pending"); e != nil {
+				t.Fatal(e)
+			}
+			if mode == "before" {
+				write(path, original)
+			}
+			if mode == "edited" {
+				write(path, vdf(`"LaunchOptions" "-console"`))
+			}
+			if mode == "bad" {
+				write(record+".pending", "{}")
+			}
+			snapshot, _ := os.ReadFile(path)
+			e := applySteamMode(path, record, "456", steamUninstall, closed)
+			after, _ := os.ReadFile(path)
+			if mode == "edited" || mode == "bad" {
+				if e == nil || string(snapshot) != string(after) || !hasFlagRecord(record) {
+					t.Fatal("changed external settings or discarded evidence")
+				}
+			} else if e != nil || hasFlagRecord(record) || string(after) != original {
+				t.Fatal("recovery", e, string(after))
+			}
+		})
+	}
+}

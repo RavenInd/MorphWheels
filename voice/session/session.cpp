@@ -77,7 +77,7 @@ struct StreamLink {
   if(!section.h)return nullptr;
   if(!link)link=static_cast<trial::Link*>(MapViewOfFile(section.h,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(trial::Link)));
   // Do not pin a retired mapping while Windows recreates the capture graph.
-  if(!link || link->version.load()!=trial::abi || link->endpoint!=expected){
+  if(!link || link->version.load()!=trial::abi || link->endpoint!=expected || !link->instances.load()){
    reset();return nullptr;
   }
   return link;
@@ -115,8 +115,6 @@ unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq
  if(!ready)return reason==S::Ready?8u:unsigned(reason);
  auto until=GetTickCount64()+bytes/96u+1500;
  ULONGLONG next=0;
- // Cue the local player only after Dota has an exclusive, live capture stream.
- b.started.store(seq);
  const auto rc=ma::publish(link.ring,clip,[&]{
   if(!valid()||GetTickCount64()>until)return false;
   if(foregroundPid()!=pid){reason=S::NoFocus;return false;}
@@ -126,9 +124,13 @@ unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq
   if(GetTickCount64()>=next){
    reason=voice::evaluate(watch.read(link),pid,foregroundPid(),s.locks);
    if(reason!=S::Ready)return false;
-   next=GetTickCount64()+55;
+   next=GetTickCount64()+15;
   }
   return true;
+ },[&]{
+  // Consumption belongs to this epoch, not an earlier capture callback.
+  if(valid()&&link.instances.load()==1&&link.locks.load()==s.locks&&foregroundPid()==pid)
+   b.started.store(seq);
  });
  auto delta=link.blocks.load()-s.blocks;b.blocks.store(delta);
  if(!valid())return 9;
@@ -175,11 +177,15 @@ void verifyEffect(const Device& d,wstring& log){
    Stream stream(en.Get(),d,log,comm);
    StreamLink queue(endpoint(d));
    stream.start();
+   unsigned generation=0,initial=0;
    for(int i=0;i<40;i++){
     Sleep(25);
-    auto ptr=queue.current();if(!ptr)continue;
+    auto ptr=queue.current();if(!ptr){generation=0;continue;}
     auto& link=*ptr;
-    if(link.instances.load()==1&&link.locks.load()&&link.blocks.load()>=3&&
+    const auto locks=link.locks.load(),blocks=link.blocks.load();
+    if(!locks||link.instances.load()!=1){generation=0;continue;}
+    if(locks!=generation){generation=locks;initial=blocks;continue;}
+    if(blocks>=initial&&blocks-initial>=3&&link.locks.load()==generation&&
        !link.fail.load()&&link.ring.signature.load()==ma::magic&&
        link.ring.rate.load()>=8000&&link.ring.rate.load()<=192000){
      guard(stream.endpoint.Get(),true);

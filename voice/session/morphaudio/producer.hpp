@@ -6,8 +6,8 @@
 #include <vector>
 namespace ma {
 // The producer runs outside the audio process. It sends only PCM16 mono.
-template<class Alive>
-int publish(Shared& s,const std::vector<s16>& src,Alive alive){
+template<class Alive,class Started>
+int publish(Shared& s,const std::vector<s16>& src,Alive alive,Started started){
  using namespace std::chrono;
  auto wait=[&](auto pred){
   auto until=steady_clock::now()+milliseconds(800);
@@ -27,10 +27,15 @@ int publish(Shared& s,const std::vector<s16>& src,Alive alive){
  struct End{Shared& v;~End(){v.epoch.store(0);}} end{s};
  if(!wait([&]{return s.acknowledged.load()==1;}))return 4;
  const auto length=u32((src.size()*std::uint64_t(rate)+47999)/48000);
- u32 w=0;
+ u32 w=0;bool cued=false;
+ auto consumed=[&]{
+  const auto n=s.consumed.load();
+  if(!cued&&n&&n<=w){cued=true;started();}
+  return n;
+ };
  while(w<length){
   if(!alive()||s.signature.load()!=magic||s.epoch.load()!=1)return 5;
-  if(!wait([&]{return w-s.consumed.load()<rate/25;}))return 4;
+  if(!wait([&]{return w-consumed()<rate/50;}))return 4;
   const u32 count=length-w<480?length-w:480;
   for(u32 j=0;j<count;j++){
    const auto pos=std::uint64_t(w+j)*48000;
@@ -41,6 +46,10 @@ int publish(Shared& s,const std::vector<s16>& src,Alive alive){
   if(!alive() || s.signature.load()!=magic || s.epoch.load()!=1)return 5;
   w+=count;s.written.store(w);
  }
- return wait([&]{return s.consumed.load()==w;})?0:4;
+ return wait([&]{return consumed()==w;})?0:4;
+}
+template<class Alive>
+int publish(Shared& s,const std::vector<s16>& src,Alive alive){
+ return publish(s,src,alive,[]{});
 }
 }

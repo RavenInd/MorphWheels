@@ -84,7 +84,7 @@ func TestCableWarningBlocksPTT(t *testing.T) {
 	s.cableWarning.Store(true)
 	a := &app{live: live{st: s}, overlay: true}
 	a.syncLibrary()
-	a.ptt = func(key string) (func(), error) { t.Fatal("PTT pressed with system mix"); return nil, nil }
+	a.ptt = func(key string) (func() error, error) { t.Fatal("PTT pressed with system mix"); return nil, nil }
 	a.selected = compiled.shortcuts["F11"].index
 	a.perform(wheel.Sound, 1)
 	if v, _ := s.voiceResult.Load().(string); !strings.Contains(v, "приостановлен") {

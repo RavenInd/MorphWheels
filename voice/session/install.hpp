@@ -133,12 +133,13 @@ void checkImage(Key& j,const wstring& path){
  expect(hash==legacyDigest||hash==Embedded().digest(),L"Неизвестная DLL. Восстанови файлы через исходный установщик.");
  expect(!j.has(L"ImageSHA256")||j.eq(L"ImageSHA256",hash),L"Файл эффекта отличается от установленной версии.");
 }
-void registerPlugin(const wstring& file){
+void registerPlugin(const wstring& file,bool legacy){
+ auto label=legacy?L"MorphWheels Microphone 0.21":L"MorphWheels Microphone 0.22";
  Key cls,proc,meta;cls.create(com);
- cls.str(L"",L"MorphWheels Microphone 0.21");proc.create(factory);
+ cls.str(L"",label);proc.create(factory);
  proc.str(L"",file);proc.str(L"ThreadingModel",L"Both");
- meta.create(apo);meta.str(L"FriendlyName",L"MorphWheels Microphone 0.21");
- meta.str(L"Copyright",L"MorphAudio");meta.num(L"MajorVersion",0);meta.num(L"MinorVersion",21);
+ meta.create(apo);meta.str(L"FriendlyName",label);
+ meta.str(L"Copyright",L"MorphAudio");meta.num(L"MajorVersion",0);meta.num(L"MinorVersion",legacy?21:22);
  meta.num(L"Flags",15);meta.num(L"MaxInstances",0xffffffff);
  for(auto v:{L"MinInputConnections",L"MaxInputConnections",L"MinOutputConnections",L"MaxOutputConnections",L"NumAPOInterfaces"})meta.num(v,1);
  meta.str(L"APOInterface0",L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}");
@@ -146,13 +147,13 @@ void registerPlugin(const wstring& file){
 bool committed(Key& j){return j.has(L"Installed")&&j.get(L"Installed")==1;}
 void checkRegistration(){
  Key cls,proc,meta;
- if(cls.open(com))expect(!cls.has(L"")||cls.eq(L"",L"MorphWheels Microphone 0.21"),L"Регистрация COM изменена.");
+ if(cls.open(com))expect(!cls.has(L"")||cls.eq(L"",L"MorphWheels Microphone 0.21")||cls.eq(L"",L"MorphWheels Microphone 0.22"),L"Регистрация COM изменена.");
  if(proc.open(factory)){
   expect(!proc.has(L"")||proc.eq(L"",library()),L"Изменён путь COM. Чужой файл не удалён.");
   expect(!proc.has(L"ThreadingModel")||proc.eq(L"ThreadingModel",L"Both"),L"Регистрация COM изменена.");
  }
  if(meta.open(apo)){
-  expect(!meta.has(L"FriendlyName")||meta.eq(L"FriendlyName",L"MorphWheels Microphone 0.21"),L"Регистрация APO изменена.");
+  expect(!meta.has(L"FriendlyName")||meta.eq(L"FriendlyName",L"MorphWheels Microphone 0.21")||meta.eq(L"FriendlyName",L"MorphWheels Microphone 0.22"),L"Регистрация APO изменена.");
   expect(!meta.has(L"APOInterface0")||meta.eq(L"APOInterface0",L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}"),L"Интерфейс APO изменён.");
  }
 }
@@ -198,7 +199,7 @@ struct Install {
   expect(rc==0,L"Самопроверка COM не пройдена · "+to_wstring(rc));
   log+=L"DLL · COM без агрегации и с агрегацией · по 100 проверок пройдено.\r\n";
   svc.pauseAura(j,log);
-  registerPlugin(file);
+  registerPlugin(file,res.digest()==legacyDigest);
   checkEmpty(k);
   if(mask&flagsAssoc){expect(!k.has(association),L"Свойства входа изменились.");k.str(association,anyNode);}
   if(mask&flagsModes){expect(!k.has(modes),L"Режимы изменились.");k.put(modes,REG_MULTI_SZ,modeText,sizeof(modeText));}

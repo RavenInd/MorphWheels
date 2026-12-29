@@ -24,47 +24,25 @@ func TestReviewManualConnection(t *testing.T) {
 	}
 	prev := startQuad
 	defer func() { startQuad = prev }()
-	ready := make(chan struct{})
-	quit := make(chan struct{})
-	_, box := testQuad()
-	startQuad = func(_ *Studio, q *quadRun, action string) error {
-		q.box = box
-		q.phase.Store(quadReady)
-		close(ready)
-		<-quit
-		return nil
+	startQuad = func(*Studio, *quadRun, string) error { t.Error("unexpected start"); return nil }
+	if err := s.setQuad("start"); err == nil || s.quad.Load() != nil {
+		t.Fatal("session started despite opt-out")
 	}
-	if err := s.setQuad("start"); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		close(quit)
-		until := time.Now().Add(time.Second)
-		for s.quad.Load() != nil && time.Now().Before(until) {
-			time.Sleep(time.Millisecond)
-		}
-		if s.quad.Load() != nil {
-			t.Error("helper did not stop")
-		}
-	}()
-	select {
-	case <-ready:
-	case <-time.After(time.Second):
-		t.Fatal("no ready")
-	}
+	q, _ := testQuad()
+	s.quad.Store(q) // also reject a stale ready session
 	a.syncLibrary()
 	pressed, released := 0, 0
-	a.ptt = func(k string) (func(), error) { pressed++; return func() { released++ }, nil }
+	a.ptt = func(k string) (func() error, error) { pressed++; return func() error { released++; return nil }, nil }
 	if !a.begin("F11", wheel.Point{}) {
 		t.Fatal("no wheel")
 	}
 	a.finish("F11", wheel.Point{Y: -210}, true)
 	a.abort()
 	a.wg.Wait()
-	if a.active.lib.Options.AutoPTT || pressed != 1 || released != 1 {
+	if a.active.lib.Options.AutoPTT || pressed != 0 || released != 0 {
 		t.Fatal(pressed, released)
 	}
-	t.Log("P1: AutoPTT=false, manual microphone connection still produced a PTT down/up pair")
+	t.Log("P1: AutoPTT=false, manual and stale sessions both blocked")
 }
 
 func TestReviewMicWait(t *testing.T) {
@@ -72,13 +50,10 @@ func TestReviewMicWait(t *testing.T) {
 	q := new(quadRun)
 	q.phase.Store(quadStarting)
 	s.quad.Store(q)
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	s.ctx = ctx
-	if err := s.waitForMic(); err != context.DeadlineExceeded {
-		t.Fatal(err)
+	if err := s.awaitMic(50 * time.Millisecond); err == nil || !q.stopping.Load() {
+		t.Fatal("missing startup timeout", err)
 	}
-	t.Log("P2: simulated non-ready helper returned only on cancellation by caller")
+	t.Log("P2: helper startup has a deadline independent of context cancellation")
 }
 
 func TestReviewMonitorWithoutAudio(t *testing.T) {
@@ -98,10 +73,10 @@ func TestReviewMonitorWithoutAudio(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("expected failed transfer")
 	}
-	if len(started) != 1 {
-		t.Fatal("missing cue")
+	if len(started) != 0 {
+		t.Fatal("cue on failed transfer")
 	}
-	t.Log("A2: local cue emitted for failed transfer, zero blocks")
+	t.Log("A2: no cue on failed transfer with zero blocks")
 }
 
 // Recreate the persisted state between the VDF write and journal rename.
@@ -132,11 +107,11 @@ func TestReviewInterruptedSteamUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(installed, after) {
+	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("unexpected recovery", err)
 	}
-	if _, err := os.Stat(record + ".pending"); err != nil {
+	if _, err := os.Stat(record + ".pending"); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	t.Log("L1: retry and uninstall returned success, added launch flag and pending record remain")
+	t.Log("L1: retry and uninstall restored exact original launch options and removed pending record")
 }

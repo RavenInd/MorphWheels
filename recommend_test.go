@@ -89,12 +89,12 @@ func TestChatThenVoice(t *testing.T) {
 				sent++
 				return nil
 			}
-			a.ptt = func(k string) (func(), error) {
+			a.ptt = func(k string) (func() error, error) {
 				if k != key {
 					return nil, fmt.Errorf("key mismatch")
 				}
 				held = true
-				return func() { held = false; released++ }, nil
+				return func() error { held = false; released++; return nil }, nil
 			}
 			played := false
 			a.play = func(ctx context.Context, r audio.Route, data []byte) error {

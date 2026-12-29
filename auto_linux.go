@@ -291,6 +291,9 @@ func steamSetup(players []linuxPlayer, state, selection string, apply bool, clos
 	if e != nil {
 		return "custom"
 	}
+	if apply && recoverFlag(p.config, p.record(state), before, closed) != nil {
+		return "write"
+	}
 	next, _, e := planFlag(before)
 	if e != nil {
 		return "custom"
@@ -354,7 +357,7 @@ func nixConfigure(apply bool, selection string) error {
 func undoFlags(players []linuxPlayer, state string, closed func() bool) error {
 	for _, p := range players {
 		record := p.record(state)
-		if _, err := os.Lstat(record); os.IsNotExist(err) {
+		if !hasFlagRecord(record) {
 			continue
 		}
 		if !closed() {

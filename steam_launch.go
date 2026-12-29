@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"os"
 	"regexp"
 	"strings"
 )
@@ -154,6 +153,9 @@ func applySteamMode(path, record, id string, mode steamLaunchMode, closed func()
 	}
 	// First remove the mandatory executable. Even if adding the optional
 	// command later fails, the game can launch without this app.
+	if e = recoverFlag(path, record, b, closed); e != nil {
+		return e
+	}
 	v, e := launchOptions(b)
 	if e != nil {
 		return e
@@ -179,7 +181,7 @@ func applySteamMode(path, record, id string, mode steamLaunchMode, closed func()
 			return e
 		}
 		if mode == steamUninstall {
-			if _, err := os.Stat(record); os.IsNotExist(err) {
+			if !hasFlagRecord(record) {
 				return nil
 			}
 			return updateFlag(path, record, true, closed)

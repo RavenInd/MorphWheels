@@ -128,7 +128,8 @@ func (s *Studio) export(report bool, rev int) (string, error) {
 	folder := filepath.Join(home, "MorphWheels")
 	if report {
 		report := s.diagnostic()
-		report["offlineAPO"] = offlineVoice()
+		report["offlineDiagnosticDLL"] = offlineVoice()
+		report["systemEffect"] = "not tested by offline diagnostic"
 		return localExport(folder, "diagnostics-*.json", report)
 	}
 	a := s.current.Load()

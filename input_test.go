@@ -76,12 +76,12 @@ func TestVoiceStopsOnce(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, a := enabledFixture(t)
 			down, up := 0, 0
-			a.ptt = func(key string) (func(), error) {
+			a.ptt = func(key string) (func() error, error) {
 				if key != "MOUSE4" {
 					t.Fatal(key)
 				}
 				down++
-				return func() { up++ }, nil
+				return func() error { up++; return nil }, nil
 			}
 			start := make(chan struct{})
 			a.play = func(ctx context.Context, r audio.Route, raw []byte) error {
@@ -164,5 +164,18 @@ func TestInputConflict(t *testing.T) {
 		if s.store(l) == nil {
 			t.Fatal("chat conflict", key)
 		}
+	}
+}
+
+func TestFailedPTTReleaseReportedOnce(t *testing.T) {
+	s, a := enabledFixture(t)
+	calls := 0
+	a.release = func() error { calls++; return context.Canceled }
+	a.pttDown = time.Now()
+	a.clip = clipReport{Route: "microphone"}
+	a.releaseVoice("complete", nil)
+	a.releaseVoice("complete", nil)
+	if last := s.lastClip.Load(); calls != 1 || last == nil || !last.ReleaseFailed || last.Result != "complete" {
+		t.Fatal(calls, last)
 	}
 }

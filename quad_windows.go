@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -102,12 +103,12 @@ func micProgram() (string, error) {
 
 // Start the audio player as a normal child process. No shell verb or
 // implicit elevation, even on errors. Arguments cannot choose a setup mode.
-func quadProcess(nonce string) (windows.Handle, error) {
+func quadProcess(ctx context.Context, nonce string) (windows.Handle, error) {
 	path, err := micProgram()
 	if err != nil {
 		return 0, err
 	}
-	cmd := exec.Command(path, "start", strconv.Itoa(os.Getpid()), nonce)
+	cmd := exec.CommandContext(ctx, path, "start", strconv.Itoa(os.Getpid()), nonce)
 	cmd.Dir = filepath.Dir(path)
 	if err = cmd.Start(); err != nil {
 		return 0, err
@@ -248,13 +249,16 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 		if q.stopping.Load() || s.ctx.Err() != nil {
 			return nil
 		}
+		s.retryMissingMic(target)
 		return err
 	}
 	q.input.Store(&d)
 	if q.stopping.Load() || s.ctx.Err() != nil {
 		return nil
 	}
-	proc, err := quadProcess(nonce)
+	child, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	proc, err := quadProcess(child, nonce)
 	if err != nil {
 		return err
 	}
@@ -270,6 +274,9 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 		}
 		q.mu.Unlock()
 	}()
+	started := false
+	deadline := time.Now().Add(5 * time.Second)
+	var stopDeadline time.Time
 	for {
 		rc, err := windows.WaitForSingleObject(proc, 65)
 		if err != nil {
@@ -280,6 +287,19 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 				return nil
 			}
 			return errors.New("Не удалось подключить микрофон. Проверь вход и его эффекты в Windows")
+		}
+		if s.ctx.Err() != nil || q.stopping.Load() {
+			if box == nil {
+				return nil
+			}
+			if stopDeadline.IsZero() {
+				stopDeadline = time.Now().Add(2 * time.Second)
+			}
+			if time.Now().After(stopDeadline) {
+				return errors.New("Помощник микрофона не ответил на остановку")
+			}
+		} else if !started && time.Now().After(deadline) {
+			return errors.New("Модуль микрофона не ответил вовремя")
 		}
 		if box == nil {
 			box, unmap = quadMap(nonce)
@@ -297,9 +317,42 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 			box.Pulse.Add(1)
 			state := box.State.Load()
 			if state == quadReady && q.phase.Load() != quadReady {
+				started = true
 				s.note("Подключён вход · " + s.sessionInput())
 			}
 			q.phase.Store(state)
 		}
 	}
+}
+
+// Only poll while the selected device is missing. Never substitute another
+// endpoint, reopen setup, or restart a manually disconnected session.
+func (s *Studio) retryMissingMic(target string) {
+	if !s.micReconnecting.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer s.micReconnecting.Store(false)
+		tick := time.NewTicker(3 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-tick.C:
+				active := s.current.Load()
+				if active == nil || !wantsMic(active.lib.Options) || s.quad.Load() != nil || s.leaving() {
+					return
+				}
+				id, _, _, err := installedMic()
+				if err != nil || id != target {
+					return
+				}
+				if d, _, e := endpointChoice(target); e == nil && d.Input && strings.EqualFold(d.ID, target) {
+					s.autoMic()
+					return
+				}
+			}
+		}
+	}()
 }

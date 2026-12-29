@@ -74,13 +74,14 @@ func TestQuadProcess(t *testing.T) {
 	a.active.lib.Options.After = 300
 	var start time.Time
 	var released time.Duration
-	a.ptt = func(key string) (func(), error) {
+	a.ptt = func(key string) (func() error, error) {
 		start = time.Now()
-		return func() {
+		return func() error {
 			released = time.Since(start)
 			if b.Ack.Load() != 1 || b.Blocks.Load() != 200 {
 				t.Error("early PTT up")
 			}
+			return nil
 		}, nil
 	}
 	if !a.begin("F11", wheel.Point{}) {

@@ -27,11 +27,11 @@ type live struct {
 	pttDown      time.Time
 	clip         clipReport
 	play         func(context.Context, audio.Route, []byte) error
-	release      func()
+	release      func() error
 	trigger      string
 	quickMode    bool
 	quickAt      time.Time
-	ptt          func(string) (func(), error)
+	ptt          func(string) (func() error, error)
 	deliver      func(wheel.Key, string, string) error
 }
 
@@ -229,6 +229,10 @@ func (a *app) perform(k wheel.Key, n int) {
 		o.AutoPTT, o.LocalPTT = false, false
 	}
 	if q != nil {
+		if !o.AutoPTT {
+			report("Авто-PTT выключен. Фраза не отправлена")
+			return
+		}
 		if !q.active() {
 			report("Дождись подключения микрофона в разделе «Звук»")
 			return
@@ -239,7 +243,7 @@ func (a *app) perform(k wheel.Key, n int) {
 		}
 		// This mode applies to committed sound slots only, never to editor previews.
 		// Keep the saved route intact for the next launch.
-		o.Direct, o.AutoPTT, o.Virtual, o.LocalPTT = true, true, false, false
+		o.Direct, o.Virtual, o.LocalPTT = true, false, false
 		o.Output, o.Mic, o.Monitor = "", "", ""
 		o.Before = max(150, o.Before)
 		o.After = max(150, o.After)
@@ -430,12 +434,13 @@ func waitFor(ctx context.Context, d time.Duration) error {
 // Only the platform event loop owns these timings. Persist no user strings,
 // file paths, device identifiers, or shortcut names in exported diagnostics.
 type clipReport struct {
-	Monitor string `json:"monitor,omitempty"`
-	Code    string `json:"code,omitempty"`
-	Route   string `json:"route"`
-	Result  string `json:"result"`
-	ClipMs  int64  `json:"clipMs"`
-	HeldMs  int64  `json:"pttHeldMs"`
+	ReleaseFailed bool   `json:"pttReleaseFailed,omitempty"`
+	Monitor       string `json:"monitor,omitempty"`
+	Code          string `json:"code,omitempty"`
+	Route         string `json:"route"`
+	Result        string `json:"result"`
+	ClipMs        int64  `json:"clipMs"`
+	HeldMs        int64  `json:"pttHeldMs"`
 }
 
 func (a *app) releaseVoice(state string, err error) {
@@ -445,7 +450,9 @@ func (a *app) releaseVoice(state string, err error) {
 	held := "PTT вручную"
 	if a.release != nil {
 		heldMs := time.Since(a.pttDown).Milliseconds()
-		a.release()
+		if e := a.release(); e != nil {
+			a.clip.ReleaseFailed = true
+		}
 		a.release = nil
 		a.clip.HeldMs = heldMs
 		held = fmt.Sprintf("PTT %s · %d мс", a.bindings.TeamPTT, heldMs)
@@ -488,6 +495,13 @@ func (a *app) releaseVoice(state string, err error) {
 		dest += " · Копия воспроизведена в наушниках"
 	} else if report.Monitor == "unavailable" {
 		dest += " · Проверь выход наушников"
+	}
+	if report.ReleaseFailed {
+		if a.st.english() {
+			held += " · PTT release not confirmed. Release the key manually"
+		} else {
+			held += " · Отпускание PTT не подтверждено. Отпусти кнопку вручную"
+		}
 	}
 	a.st.lastClip.Store(&report)
 	if a.st.english() {

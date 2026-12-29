@@ -93,6 +93,9 @@ func (s *Studio) setQuad(action string) error {
 			return errors.New("Сначала заверши прежнюю настройку звука")
 		}
 		lib := s.current.Load()
+		if !lib.lib.Options.AutoPTT {
+			return errors.New("Для передачи фраз включи авто-PTT в разделе «Чат и PTT»")
+		}
 		k := s.effective(lib.lib.Options)
 		if k.TeamPTT == "" || !validVoiceKey(lib, k.TeamPTT, k.PartyPTT, k.TeamChat, k.AllChat) {
 			return errors.New("Назначь свободную кнопку «PTT команды» в настройках MorphWheels и Dota 2")
@@ -100,6 +103,7 @@ func (s *Studio) setQuad(action string) error {
 	}
 	q := new(quadRun)
 	s.quadMessage.Store("")
+	s.micFailure.Store(nil)
 	q.phase.Store(quadStarting)
 	if !s.quad.CompareAndSwap(nil, q) {
 		return errors.New("Сеанс уже запущен")
@@ -110,8 +114,10 @@ func (s *Studio) setQuad(action string) error {
 		q.stopping.Store(true)
 		s.stopAll()
 		if err != nil {
-			s.note(err.Error())
-			s.quadMessage.Store(err.Error())
+			message := err.Error()
+			s.micFailure.Store(&message)
+			s.note(message)
+			s.quadMessage.Store(message)
 		} else {
 			s.quadMessage.Store("Сеанс завершён")
 		}
@@ -164,7 +170,7 @@ func (q *quadRun) send(ctx context.Context, pcm []byte, cue func()) error {
 				b.Cancel.Store(seq)
 				return errors.New("Сеанс микрофона остановлен")
 			}
-			if cue != nil && b.Started.Load() == seq && ctx.Err() == nil {
+			if cue != nil && b.Started.Load() == seq && ctx.Err() == nil && (b.Ack.Load() != seq || b.Result.Load() == 0 && b.Blocks.Load() > 0) {
 				cue()
 				cue = nil
 			}

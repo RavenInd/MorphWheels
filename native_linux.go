@@ -138,7 +138,7 @@ func native(ctx context.Context, a *app) error {
 			a.st.ready.Store(true)
 			a.st.issue.Store("")
 			canInput := func() bool { return a.inputAllowed() && !portal.failed.Load() && portal.epoch.Load() == epoch }
-			a.ptt = func(key string) (func(), error) { return portal.pressVoice(target, key, canInput) }
+			a.ptt = func(key string) (func() error, error) { return portal.pressVoice(target, key, canInput) }
 			a.deliver = func(_ wheel.Key, label, bind string) error {
 				if a.active.lib.Options.TextMode == "send" {
 					return portal.chat(target, bind, label, canInput)

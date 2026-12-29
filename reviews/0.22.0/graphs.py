@@ -12,10 +12,11 @@ int main(){
   Mapping first,second;
   first.open(guid,48000);
   assert(first.ready());
-  second.open(guid,48000);
+  data.ring.epoch=1;data.ring.written=3;data.ring.data[0]=32000;
+  second.open(guid,44100);
   assert(!first.ready()&&!second.ready());
   second.close();
-  assert(first.ready());
+  assert(first.ready()&&!data.ring.epoch&&!data.ring.written&&data.ring.rate==48000);
  }
  assert(!handles&&!views&&!pinned);
  puts("control: closing the secondary stream restores the primary stream");
@@ -23,10 +24,12 @@ int main(){
   Mapping first,second;
   first.open(guid,48000);
   assert(first.ready());
-  second.open(guid,48000);
+  data.ring.epoch=1;data.ring.written=3;data.ring.data[0]=32000;
+  second.open(guid,44100);
   assert(!first.ready()&&!second.ready());
   first.close();
-  assert(data.instances==1&&data.version==0&&second.link&&!second.ready());
+  assert(data.instances==1&&data.version==trial::abi&&second.ready());
+  assert(data.ring.rate==44100&&!data.ring.epoch&&!data.ring.written);
   // The other stream still owns the mapping. Normal mic audio must pass through.
   ma::Mixer mixer;
   const float mic[2]={.125f,-.5f};float out[2]={};
@@ -36,7 +39,11 @@ int main(){
   Mapping third;
   third.open(guid,48000);
   assert(!third.ready()&&!second.ready());
-  puts("A1: primary closed first, remaining graph and new arrival cannot mix, dry voice intact");
+  second.close();assert(third.ready()&&data.ring.rate==48000);
+  data.ring.epoch=1;data.ring.data[0]=8192;data.ring.written=1;
+  mixer.process(third.ready(),mic,out,1,2,false,added);
+  assert(added&&out[0]==.375f&&out[1]==-.25f);
+  puts("A1: sole survivor recovers after two handovers, no old samples, new audio mixed");
  }
  assert(!handles&&!views&&!pinned);
  Mapping fresh;fresh.open(guid,48000);assert(fresh.ready());

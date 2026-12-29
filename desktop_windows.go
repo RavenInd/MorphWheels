@@ -219,7 +219,7 @@ func sendKeys(keys ...inputEvent) error {
 func modifiersFree() bool {
 	return !pressed(16) && !pressed(17) && !pressed(18) && !pressed(91) && !pressed(92)
 }
-func startVoice(key string, eligible func() bool) (func(), error) {
+func startVoice(key string, eligible func() bool) (func() error, error) {
 	v := baseVK(key)
 	if v == 0 || strings.Contains(key, "+") || !modifiersFree() || pressed(v) || !eligible() {
 		return nil, errors.New("клавиша занята, не определена или потерян фокус")
@@ -227,13 +227,17 @@ func startVoice(key string, eligible func() bool) (func(), error) {
 	if e := sendKeys(button(v, true)); e != nil {
 		return nil, e
 	}
-	return func() {
+	return func() error {
+		var err error
 		for i := 0; i < 3; i++ {
-			if sendKeys(button(v, false)) == nil {
-				return
+			if err = sendKeys(button(v, false)); err == nil {
+				return nil
 			}
-			time.Sleep(5 * time.Millisecond)
+			if i < 2 {
+				time.Sleep(5 * time.Millisecond)
+			}
 		}
+		return err
 	}, nil
 }
 func deliverChat(h uintptr, label, bind string, auto bool, eligible func() bool) error {

@@ -20,7 +20,7 @@ using ULONGLONG=unsigned long long;
 sig::PCM phrase(144000,1800);
 atomic_bool cancel{false};
 unsigned pid=12;
-enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,Total};
+enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,Total};
 int scenario;
 bool namedProcess(unsigned id,const wchar_t* name){
  return (id==pid&&scenario!=NoGame&&wstring(name)==L"dota2.exe")||(scenario==Steam&&id==87&&wstring(name)==L"steam.exe");
@@ -43,7 +43,9 @@ struct SessionWatch{
   if(scenario==Silent||(scenario==Delayed&&calls<=2))st.blocks=0;
   if(scenario==WrongOwner||scenario==Steam)st.owner=87;
   if(scenario==Muted)st.muted=true;
-  if(scenario==Shared)st.active=2;
+  if(scenario==Shared||(scenario==SecondRecorder&&calls>=6))st.active=2;
+  if(scenario==MidMute&&calls>=6)st.muted=true;
+  if(scenario==LostFocus&&calls>=6)st.owner=91;
   if(scenario==Inactive)st.active=0;
   if(scenario==Fault)st.fail=2;
   if(scenario==Changing&&sending)st.locks++;
@@ -83,6 +85,7 @@ int main(){
   bool accepted=send(br,Device{},l,1)==0;
   live=false;mixer.join();
   if(scenario==OK||scenario==Delayed)assert(count==144000&&accepted&&b.started.load()==1);
+  else if(scenario>=SecondRecorder)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
   else assert(!accepted&&count==0);
   if(scenario==Silent||scenario==Muted||scenario==WrongOwner||scenario==Inactive||scenario==NoGame||scenario==OtherWindow||scenario==Shared)assert(!b.started.load());
   assert(!l.ring.epoch.load());

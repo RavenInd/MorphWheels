@@ -49,6 +49,7 @@ bool exists(wstring x){return reg.count(x);}
 void drop(wstring x){point();reg.erase(x);}
 wstring directory(){return L"dir";}
 wstring library(){return L"dll";}
+constexpr auto legacyDigest=L"legacy";
 struct Embedded{
  void write(wstring)const{point();dll=true;}
  wstring digest()const{return L"known";}

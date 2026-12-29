@@ -55,6 +55,7 @@ int main(){
  for(mode=0;mode<4;mode++){
   trial::Link link{};current=&link;
   link.ring.signature.store(ma::magic);
+  link.blocks.store(200); // stale history alone must never pass verification
   link.instances.store(1);link.locks.store(1);
   link.ring.rate.store(44100);
   wstring log;

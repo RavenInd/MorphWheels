@@ -100,7 +100,7 @@ func TestAutoMicSingleRequest(t *testing.T) {
 		t.Fatal("must snapshot the confirmed device")
 	}
 	close(release)
-	if err := s.waitForMic(); err != nil {
+	if err := s.waitForMic(); err == nil || err.Error() != "declined" {
 		t.Fatal(err)
 	}
 	if calls.Load() != 1 || s.quad.Load() != nil || s.quadMessage.Load() != "declined" {
@@ -139,7 +139,7 @@ func TestClipMonitor(t *testing.T) {
 			}
 			a.active.wheels()[len(a.active.wheels())-1].Items[0].Sound[44] = 100
 			released := 0
-			a.ptt = func(string) (func(), error) { return func() { released++ }, nil }
+			a.ptt = func(string) (func() error, error) { return func() error { released++; return nil }, nil }
 			if !a.begin("F11", wheel.Point{}) {
 				t.Fatal("wheel")
 			}

@@ -38,7 +38,9 @@ func (s *Studio) autoMic() {
 		return
 	}
 	if err := s.setQuad("start"); err != nil {
-		s.quadMessage.Store(err.Error())
+		message := err.Error()
+		s.micFailure.Store(&message)
+		s.quadMessage.Store(message)
 		s.note(err.Error())
 	}
 }
@@ -65,12 +67,19 @@ func (q *quadRun) waitInput(ctx context.Context, target string, lookup func(stri
 }
 
 // Only used before the launcher's Steam request. Wait for the normal player to finish checking the installed device.
-func (s *Studio) waitForMic() error {
+func (s *Studio) waitForMic() error { return s.awaitMic(6 * time.Second) }
+
+func (s *Studio) awaitMic(limit time.Duration) error {
+	timeout := time.NewTimer(limit)
+	defer timeout.Stop()
 	tick := time.NewTicker(75 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		q := s.quad.Load()
 		if q == nil {
+			if failure := s.micFailure.Load(); failure != nil {
+				return errors.New(*failure)
+			}
 			return nil
 		}
 		if q.active() {
@@ -79,6 +88,11 @@ func (s *Studio) waitForMic() error {
 		select {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
+		case <-timeout.C:
+			if q == s.quad.Load() && !q.active() {
+				q.stopping.Store(true)
+			}
+			return errors.New("Микрофон не ответил вовремя. Проверь подключение в разделе «Звук»")
 		case <-tick.C:
 		}
 	}

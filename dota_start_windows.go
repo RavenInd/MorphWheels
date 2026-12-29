@@ -139,7 +139,11 @@ func (s *Studio) startGameSession(play, join bool) error {
 	if play {
 		// Let the ordinary player check the installed endpoint before Steam opens the game.
 		if err := s.waitForMic(); err != nil {
-			return err
+			if s.ctx.Err() != nil {
+				return s.ctx.Err()
+			}
+			s.quadMessage.Store(err.Error())
+			s.note("Запуск Dota без передачи фраз · " + err.Error())
 		}
 		if e := launchDota(); e != nil {
 			return e

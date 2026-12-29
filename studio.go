@@ -30,20 +30,22 @@ import (
 var ui embed.FS
 
 type Studio struct {
-	lastPlacement atomic.Pointer[placementReport]
-	quad          atomic.Pointer[quadRun]
-	quadMessage   atomic.Value
-	drawStats     frameStats
-	logbook       logbook
-	gate          *matchGate
-	finishOnce    sync.Once
-	voiceSession  atomic.Pointer[voiceSession]
-	exitMode      atomic.Int32
-	background    bool
-	webOnly       bool
-	relay         atomic.Pointer[voiceBackup]
-	configuring   atomic.Bool
-	cableWarning  atomic.Bool
+	lastPlacement   atomic.Pointer[placementReport]
+	quad            atomic.Pointer[quadRun]
+	quadMessage     atomic.Value
+	micFailure      atomic.Pointer[string]
+	micReconnecting atomic.Bool
+	drawStats       frameStats
+	logbook         logbook
+	gate            *matchGate
+	finishOnce      sync.Once
+	voiceSession    atomic.Pointer[voiceSession]
+	exitMode        atomic.Int32
+	background      bool
+	webOnly         bool
+	relay           atomic.Pointer[voiceBackup]
+	configuring     atomic.Bool
+	cableWarning    atomic.Bool
 
 	current                                atomic.Pointer[session]
 	bindings                               atomic.Pointer[dotakeys.Keys]

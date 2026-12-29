@@ -52,7 +52,7 @@ func TestMissingTargetNoFallback(t *testing.T) {
 	s.current.Store(compiled)
 	a := &app{live: live{st: s}, overlay: true}
 	a.syncLibrary()
-	a.ptt = func(string) (func(), error) { t.Error("ptt"); return func() {}, nil }
+	a.ptt = func(string) (func() error, error) { t.Error("ptt"); return func() error { return nil }, nil }
 	a.play = func(context.Context, audio.Route, []byte) error { t.Error("local fallback"); return nil }
 	a.selected = compiled.shortcuts["F11"].index
 	a.perform(wheel.Sound, 1)

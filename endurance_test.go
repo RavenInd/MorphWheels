@@ -16,7 +16,7 @@ func TestRepeatCancellationAndAudioLoss(t *testing.T) {
 	a.active.lib.Options.Before = 0
 	a.active.lib.Options.Interval = 0
 	var down, up int
-	a.ptt = func(string) (func(), error) { down++; return func() { up++ }, nil }
+	a.ptt = func(string) (func() error, error) { down++; return func() error { up++; return nil }, nil }
 	// Exercise repeated in-flight aborts and explicit device failures without
 	// generating input, playing a clip, or touching any real device.
 	deviceLost := errors.New("simulated disconnect")

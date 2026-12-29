@@ -152,7 +152,7 @@ func TestReleaseVoiceOnPauseAndCompletion(t *testing.T) {
 	calls := 0
 	for i := 1; i <= 2; i++ {
 		a.cancel = func() {}
-		a.release = func() { calls++ }
+		a.release = func() error { calls++; return nil }
 		a.st.playing.Store(true)
 		if i == 1 {
 			a.done <- result{a.serial, nil}

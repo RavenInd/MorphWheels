@@ -53,7 +53,10 @@ func TestMinimumDurationPTT(t *testing.T) {
 			a.active.lib.Options.Before = 25
 			a.active.lib.Options.After = 35
 			var down, up, start, end time.Time
-			a.ptt = func(string) (func(), error) { down = time.Now(); return func() { up = time.Now() }, nil }
+			a.ptt = func(string) (func() error, error) {
+				down = time.Now()
+				return func() error { up = time.Now(); return nil }, nil
+			}
 			queued := make(chan struct{})
 			a.play = func(ctx context.Context, _ audio.Route, raw []byte) error {
 				start = time.Now()
@@ -129,12 +132,12 @@ func TestBothBuiltInPacksHold(t *testing.T) {
 			a := &app{live: live{st: s}, overlay: true, done: make(chan result, 1)}
 			a.syncLibrary()
 			var down, up int
-			a.ptt = func(binding string) (func(), error) {
+			a.ptt = func(binding string) (func() error, error) {
 				if binding != key {
 					t.Fatal(binding)
 				}
 				down++
-				return func() { up++ }, nil
+				return func() error { up++; return nil }, nil
 			}
 			a.play = func(ctx context.Context, r audio.Route, pcm []byte) error {
 				for _, v := range pcm {

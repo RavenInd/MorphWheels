@@ -728,10 +728,14 @@ function paintQuad(s){
  button.title=title
  button.classList.toggle('primary',action!=='stop')
  button.disabled=[1,3,4,5].includes(state)||!s.SessionInput
+ if(action==='start'&&!lib.Options.AutoPTT){
+  button.disabled=true
+  button.title='Включи авто-PTT в разделе «Чат и PTT»'
+ }
  const checkMic=$('#checkMic')
  if(checkMic)checkMic.disabled=!!(s.Game||s.Playing||!s.SessionInput||[1,3,4,5].includes(state)||checkMic.hasAttribute('aria-busy'))
  $('#activeInput').textContent=s.SessionInput||'Эффект не установлен'
- $('#quadKey').textContent='PTT команды · '+key
+ $('#quadKey').textContent=action==='start'&&!lib.Options.AutoPTT?button.title:'PTT команды · '+key
  const badge=$('#quadBadge')
  badge.textContent=['Выключен','Подключение…','Подключён','Отключение…','Завершён','Проверь сеанс'][state]
  badge.classList.toggle('on',active)

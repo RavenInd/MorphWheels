@@ -171,7 +171,7 @@ func configureSteam(dir string, mode steamLaunchMode) error {
 	if err != nil {
 		return err
 	}
-	if bytes.Equal(b, planned) {
+	if _, pendingErr := os.Lstat(record + ".pending"); os.IsNotExist(pendingErr) && bytes.Equal(b, planned) {
 		if !remove {
 			return cfgErr
 		}

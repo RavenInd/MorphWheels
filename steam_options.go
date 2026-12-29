@@ -195,12 +195,78 @@ func readSteam(path string) ([]byte, error) {
 	}
 	return os.ReadFile(path)
 }
+func hasFlagRecord(record string) bool {
+	for _, p := range []string{record, record + ".pending"} {
+		if _, e := os.Lstat(p); !os.IsNotExist(e) {
+			return true
+		}
+	}
+	return false
+}
+
+// The VDF and journal live on potentially different volumes. Recover the
+// rename gap only when the exact edit can be derived from the saved options.
+func recoverFlag(path, record string, current []byte, closed func() bool) error {
+	pending := record + ".pending"
+	st, err := os.Lstat(pending)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil || !st.Mode().IsRegular() || st.Size() > 128<<10 {
+		return badSteam
+	}
+	raw, err := os.ReadFile(pending)
+	var c optionChange
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.After == "" || (!c.Existed && c.Before != "") {
+		return badSteam
+	}
+	span, err := launchSpan(current)
+	if err != nil {
+		return err
+	}
+	value := string(current[span.start:span.end])
+	original := span.present == c.Existed && value == c.Before
+	applied := span.present && value == c.After
+	if !original && !applied {
+		return errors.New("Параметры Steam изменились. Сохранены настройки и журнал восстановления")
+	}
+	base := current
+	if applied {
+		base = span.patch(current, c.Before, !c.Existed)
+	}
+	_, plan, err := planFlag(base)
+	if err != nil || plan != c {
+		return badSteam
+	}
+	if !closed() {
+		return errors.New("Сначала закрой Steam и Dota 2")
+	}
+	now, err := readSteam(path)
+	if err != nil || !bytes.Equal(now, current) {
+		return badSteam
+	}
+	if original {
+		return os.Remove(pending)
+	}
+	if _, err = os.Lstat(record); !os.IsNotExist(err) {
+		existing, err := os.ReadFile(record)
+		if err != nil || !bytes.Equal(existing, raw) {
+			return badSteam
+		}
+		return os.Remove(pending)
+	}
+	return os.Rename(pending, record)
+}
+
 func updateFlag(path, record string, remove bool, closed func() bool) error {
 	if !closed() {
 		return errors.New("Сначала закрой Steam и Dota 2")
 	}
 	before, e := readSteam(path)
 	if e != nil {
+		return e
+	}
+	if e = recoverFlag(path, record, before, closed); e != nil {
 		return e
 	}
 	var next []byte
@@ -242,11 +308,14 @@ func updateFlag(path, record string, remove bool, closed func() bool) error {
 		if e = writeAtomic(pending, raw); e != nil {
 			return e
 		}
-		defer os.Remove(pending)
+		// Keep the journal after any ambiguous write or failed rename.
 	}
 	// Re-read immediately before commit so concurrent edits are not lost.
 	now, e := readSteam(path)
 	if e != nil || !bytes.Equal(now, before) || !closed() {
+		if !remove && e == nil && bytes.Equal(now, before) {
+			_ = os.Remove(record + ".pending")
+		}
 		return errors.New("Параметры Steam изменились. Повтори настройку")
 	}
 	if e = writeAtomic(path, next); e != nil {

@@ -172,8 +172,8 @@ public:
   *result=static_cast<APO_REG_PROPERTIES*>(CoTaskMemAlloc(sizeof(APO_REG_PROPERTIES)));
   if(!*result)return E_OUTOFMEMORY;
   auto &r=**result;r={};r.clsid=cls;r.Flags=APO_FLAG(APO_FLAG_DEFAULT|APO_FLAG_INPLACE);
-  wcscpy(r.szFriendlyName,L"MorphWheels Mic Check 0.4");wcscpy(r.szCopyrightInfo,L"MorphAudio");
-  r.u32MajorVersion=0;r.u32MinorVersion=4;
+  wcscpy(r.szFriendlyName,L"MorphWheels Microphone 0.22");wcscpy(r.szCopyrightInfo,L"MorphAudio");
+  r.u32MajorVersion=0;r.u32MinorVersion=22;
   r.u32MinInputConnections=r.u32MaxInputConnections=r.u32MinOutputConnections=r.u32MaxOutputConnections=1;
   r.u32MaxInstances=0xffffffffu;r.u32NumAPOInterfaces=1;r.iidAPOInterfaceList[0]=baseID;
   return S_OK;

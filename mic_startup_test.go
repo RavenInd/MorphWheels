@@ -89,12 +89,12 @@ func TestBoundMicUpgrade(t *testing.T) {
 		return nil
 	}
 	down, up := 0, 0
-	a.ptt = func(key string) (func(), error) {
+	a.ptt = func(key string) (func() error, error) {
 		if key != "MOUSE4" {
 			t.Fatal(key)
 		}
 		down++
-		return func() { up++ }, nil
+		return func() error { up++; return nil }, nil
 	}
 	if !a.begin("F11", wheel.Point{}) {
 		t.Fatal("wheel unavailable")
@@ -124,7 +124,7 @@ func TestBoundMicFailureNoLegacyPTT(t *testing.T) {
 	s, a := upgradedMic(t)
 	startQuad = func(*Studio, *quadRun, string) error { return errors.New("HyperX unavailable") }
 	s.autoMic()
-	if e := s.waitForMic(); e != nil {
+	if e := s.waitForMic(); e == nil || e.Error() != "HyperX unavailable" {
 		t.Fatal(e)
 	}
 	if s.quadMessage.Load() != "HyperX unavailable" {
@@ -133,7 +133,10 @@ func TestBoundMicFailureNoLegacyPTT(t *testing.T) {
 	s.game.Store(true)
 	s.gate.latest.Store(&matchSample{time.Now(), true})
 	a.syncLibrary()
-	a.ptt = func(string) (func(), error) { t.Fatal("opened PTT without a working microphone"); return nil, nil }
+	a.ptt = func(string) (func() error, error) {
+		t.Fatal("opened PTT without a working microphone")
+		return nil, nil
+	}
 	a.play = func(_ context.Context, r audio.Route, _ []byte) error {
 		if r.Output != a.active.lib.Options.Headphones || r.Mic != "" {
 			t.Error("old voice path after startup failure", r)

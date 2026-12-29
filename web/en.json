@@ -1,4 +1,7 @@
 {
+  "Включи авто-PTT в разделе «Чат и PTT»": "Enable automatic PTT under Chat and PTT",
+  "Для передачи фраз включи авто-PTT в разделе «Чат и PTT»": "Enable automatic PTT under Chat and PTT to send clips",
+  "Авто-PTT выключен. Фраза не отправлена": "Automatic PTT is off. Clip not sent",
   "Мои колёса": "My wheels",
   "Проверка…": "Checking…",
   "Остановить звук": "Stop sound",

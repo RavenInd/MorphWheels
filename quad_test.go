@@ -36,7 +36,7 @@ func TestQuadWheel(t *testing.T) {
 			q, b := testQuad()
 			s.quad.Store(q)
 			o := &a.active.lib.Options
-			o.AutoPTT, o.LocalPTT = false, false
+			o.AutoPTT, o.LocalPTT = true, false
 			o.Before, o.After = 0, 0
 			o.Output = "other output"
 			r := a.active.wheels()[len(a.active.wheels())-1]
@@ -44,12 +44,12 @@ func TestQuadWheel(t *testing.T) {
 			a.play = func(context.Context, audio.Route, []byte) error { t.Error("local fallback"); return nil }
 			var down, up time.Time
 			releases := 0
-			a.ptt = func(k string) (func(), error) {
+			a.ptt = func(k string) (func() error, error) {
 				if k != "MOUSE4" || !down.IsZero() {
 					t.Fatal(k)
 				}
 				down = time.Now()
-				return func() { up = time.Now(); releases++ }, nil
+				return func() error { up = time.Now(); releases++; return nil }, nil
 			}
 			if !a.begin("F11", wheel.Point{}) {
 				t.Fatal("no wheel")
@@ -91,7 +91,7 @@ func TestQuadWheel(t *testing.T) {
 			a.wg.Wait()
 			a.poll()
 			report := s.lastClip.Load()
-			if o.AutoPTT || o.LocalPTT || o.Output != "other output" || report == nil || report.Route != "microphone" || report.ClipMs != 100 || releases != 1 || up.IsZero() || a.release != nil {
+			if !o.AutoPTT || o.LocalPTT || o.Output != "other output" || report == nil || report.Route != "microphone" || report.ClipMs != 100 || releases != 1 || up.IsZero() || a.release != nil {
 				t.Fatal(report, up, down)
 			}
 			switch mode {
@@ -141,7 +141,7 @@ func TestQuadGuard(t *testing.T) {
 	s, a := enabledFixture(t)
 	q, _ := testQuad()
 	s.quad.Store(q)
-	a.ptt = func(string) (func(), error) { t.Fatal("unexpected PTT"); return nil, nil }
+	a.ptt = func(string) (func() error, error) { t.Fatal("unexpected PTT"); return nil, nil }
 	for _, k := range []string{"", "MOUSE5", "ENTER", "F11", "CTRL+V"} {
 		a.bindings.TeamPTT = k
 		a.perform(wheel.Sound, 1)

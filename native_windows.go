@@ -465,7 +465,7 @@ func native(ctx context.Context, a *app) error {
 			a.deliver = func(_ wheel.Key, label, bind string) error {
 				return deliverChat(hwnd, label, bind, a.active.lib.Options.TextMode == "send", canInput)
 			}
-			a.ptt = func(key string) (func(), error) { return startVoice(key, canInput) }
+			a.ptt = func(key string) (func() error, error) { return startVoice(key, canInput) }
 			if tray(hwnd, 0) {
 				defer tray(hwnd, 2)
 			} else {
