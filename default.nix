@@ -27,6 +27,10 @@ pkgs.buildGoModule {
       --prefix XDG_DATA_DIRS : "$out/share:${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}" \
       --add-flags "-data $out/share/morphwheels"
   '';
-  meta.platforms = [ "x86_64-linux" ];
+  meta = {
+    description = "Native wheel overlay and soundboard for Dota 2";
+    mainProgram = "morphwheels";
+    platforms = [ "x86_64-linux" ];
+  };
 }
 
