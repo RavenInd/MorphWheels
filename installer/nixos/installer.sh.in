@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# MorphWheels 0.21.1 for NixOS x86_64. Embedded payload follows the exit below.
+# MorphWheels 0.22.0 for NixOS x86_64. Embedded payload follows the exit below.
 set -euo pipefail
 umask 077
 action=${1:---install}
 case "$action" in
- --help|-h) echo "MorphWheels 0.21.1 · --install | --no-launch | --check | --keys | --start | --verify | --configure | --status | --uninstall";exit 0;;
+ --help|-h) echo "MorphWheels 0.22.0 · --install | --no-launch | --check | --keys | --start | --verify | --configure | --status | --uninstall";exit 0;;
  --install|--no-launch|--check|--keys|--start|--verify|--configure|--status|--uninstall) ;;
  *) echo "Неизвестный параметр. См. --help." >&2;exit 2;;
 esac
@@ -13,7 +13,7 @@ check(){ printf '  ✓ %s\n' "$*"; }
 warn(){ printf '  ! %s\n' "$*" >&2; }
 [[ $(uname -m) == x86_64 && $(uname -s) == Linux ]] || fail "Нужен Linux x86_64."
 [[ $HOME == /* && ${XDG_DATA_HOME:-/} == /* && ${XDG_STATE_HOME:-/} == /* ]] || fail "Нужны абсолютные пути профиля."
-printf '\nMorphWheels   0.21.1    /    NixOS  ·  Hyprland\n\n'
+printf '\nMorphWheels   0.22.0    /    NixOS  ·  Hyprland\n\n'
 pin='@SHA256@'
 state="${XDG_STATE_HOME:-$HOME/.local/state}/morphwheels-nixos"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"

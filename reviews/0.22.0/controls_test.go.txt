@@ -11,7 +11,7 @@ import (
 	"example.com/gachiduo/internal/wheel"
 )
 
-// Characterization of the 0.21.1 behavior, not a specification for the fix.
+// The saved PTT setting also applies to manually connected sessions.
 func TestReviewManualConnection(t *testing.T) {
 	s, a := enabledFixture(t)
 	lib := s.current.Load().lib

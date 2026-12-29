@@ -2,7 +2,7 @@
 { pkgs ? import <nixpkgs> {} }:
 pkgs.buildGoModule {
   pname = "morphwheels";
-  version = "0.21.1";
+  version = "0.22.0";
   src = pkgs.lib.cleanSourceWith {
     src = ./.;
     filter = path: type: !(builtins.elem (baseNameOf path) [ "dist" "result" ".git" "evidence" ]);

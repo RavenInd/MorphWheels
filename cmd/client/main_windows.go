@@ -119,7 +119,7 @@ func run() error {
 	// WebView2 process is replaced. Never send the session URL as an argument.
 	if dir, e := os.UserCacheDir(); e == nil {
 		_ = os.MkdirAll(filepath.Join(dir, "MorphWheels"), 0700)
-		_ = os.WriteFile(filepath.Join(dir, "MorphWheels", "client.log"), []byte("MorphWheels 0.21.1\n"), 0600)
+		_ = os.WriteFile(filepath.Join(dir, "MorphWheels", "client.log"), []byte("MorphWheels 0.22.0\n"), 0600)
 	}
 	for _, arg := range []string{"-view", "-fresh-view"} {
 		if current() != url {

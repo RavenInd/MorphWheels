@@ -1,8 +1,8 @@
-# MorphWheels 0.21.1 · проверка и сборка
+# MorphWheels 0.22.0 · проверка и сборка
 
 ## Эффект выбранного микрофона
 
-[Порядок сборки и проверки](../voice/session/README.md). Для Build-Setup.ps1 положи готовый MorphSession.exe из voice/session в dist. Скрипт встраивает SHA-256 помощника в основной клиент. Права администратора запрашиваются при явной установке, смене привязки или удалении. При обновлении с 0.21.0 мастер сохраняет установленный эффект текущей учётной записи. Перед выпуском сравни MorphWheelsCheck.dll с предыдущей версией побайтно. Обычный запуск использует дочерний процесс с манифестом asInvoker. Отдельная диагностика MorphAudio описана ниже.
+[Порядок сборки и проверки](../voice/session/README.md). Для Build-Setup.ps1 положи готовый MorphSession.exe из voice/session в dist. Скрипт встраивает SHA-256 помощника в основной клиент. Права администратора запрашиваются при явной установке, смене привязки или удалении. При обновлении с 0.21.x мастер проверяет идентичность DLL и предлагает обновление с подтверждением Windows, если версия отличается. Перед выпуском проверь миграцию и аварийное восстановление предыдущей DLL. Обычный запуск использует дочерний процесс с манифестом asInvoker. Отдельная диагностика MorphAudio описана ниже.
 
 ## Два режима комплектации постоянного пакета
 
@@ -47,7 +47,7 @@ go vet -mod=vendor -buildvcs=false ./...
 go test -run '^$' -bench='BenchmarkRedraw|BenchmarkStableSlot' -benchmem . ./internal/wheel
 go build -buildvcs=false -o /tmp/morphwheels .
 python3 tools/ui_smoke.py /tmp/morphwheels
-python3 tools/check_setup.py dist/MorphWheels-0.21.1-Setup.exe
+python3 tools/check_setup.py dist/MorphWheels-0.22.0-Setup.exe
 ```
 
 Для проверки интерфейса на Linux нужны Python, Playwright и Chromium. При необходимости укажи путь через --chromium. Тест использует изолированный профиль и имитирует статусы Windows. На Windows запусти tools/MeasureSetup.ps1 с параметром -Path и путём к мастер-файлу. Сравни три холодных и три повторных запуска, затем время setupProcessToPageMs из отчёта. До показа первого окна могут работать загрузчик и средства защиты ОС. Испытание EXE на реальной Windows обязательно.

@@ -42,7 +42,7 @@ def check(page,url):
             page.wait_for_timeout(180)
             page.screenshot(path=str(args.screenshots/(name+'.png')))
     page.wait_for_selector('#wheel')
-    expect(page.locator('#buildTag')).to_have_text('v0.21.1')
+    expect(page.locator('#buildTag')).to_have_text('v0.22.0')
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
     for lang in ('ru','en'):

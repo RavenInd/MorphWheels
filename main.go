@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const title = "MorphWheels 0.21.1"
+const title = "MorphWheels 0.22.0"
 
 type app struct {
 	live
@@ -489,9 +489,9 @@ func run() error {
 	a.route = route
 	defer func() { a.abort(); a.wg.Wait() }()
 	if a.overlay {
-		fmt.Println("MorphWheels 0.21.1 | DOTA 2 OVERLAY |", a.pack().Role)
+		fmt.Println("MorphWheels 0.22.0 | DOTA 2 OVERLAY |", a.pack().Role)
 	} else {
-		fmt.Println("MorphWheels 0.21.1 | TRAINER | Local window only")
+		fmt.Println("MorphWheels 0.22.0 | TRAINER | Local window only")
 	}
 	fmt.Println("F8 / F10 / F11   Esc: cancel   Ctrl+C: exit. No chat or PTT automation.")
 	return native(ctx, a)

@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.21.1"
+const version = "0.22.0"
 const maxLibrary = 96 << 20
 
 //go:embed examples/*.md packs/*/audio/*.wav

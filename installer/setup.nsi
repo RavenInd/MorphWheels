@@ -2,7 +2,7 @@ Target amd64-unicode
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
-!define VER "0.21.1"
+!define VER "0.22.0"
 !define DEST "$LOCALAPPDATA\MorphWheels\${VER}"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\MorphWheels"
 Name "MorphWheels"
@@ -14,6 +14,7 @@ ManifestDPIAware true
 SetCompressor lzma
 SetCompressorDictSize 8
 SetCompress auto
+SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
@@ -223,7 +224,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${CORE} "Приложение, два пака и локальный файл GSI для определения матча. При необходимости установится WebView2."
-  !insertmacro MUI_DESCRIPTION_TEXT ${MICROPHONE} "Микрофон подключается при запуске. При обновлении с 0.21.0 выбор сохранится. При первой настройке звук ненадолго прервётся."
+  !insertmacro MUI_DESCRIPTION_TEXT ${MICROPHONE} "Микрофон подключается при запуске. При обновлении эффекта подтверди запрос Windows и проверь выбранный вход. Звук ненадолго прервётся."
   !insertmacro MUI_DESCRIPTION_TEXT ${AUTO} "Запускает фоновый процесс при входе в Windows. Колёса активируются в матче."
   !insertmacro MUI_DESCRIPTION_TEXT ${GAME} "Добавляет -gamestateintegration для определения матча. Перезапуск Steam требует подтверждения."
   !insertmacro MUI_DESCRIPTION_TEXT ${DESK} "Добавляет ярлык для запуска MorphWheels."

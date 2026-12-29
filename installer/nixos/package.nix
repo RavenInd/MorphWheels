@@ -8,7 +8,7 @@ let
   schemas = pkgs.gsettings-desktop-schemas;
 in pkgs.stdenvNoCC.mkDerivation {
   pname = "morphwheels";
-  version = "0.21.1";
+  version = "0.22.0";
   dontUnpack = true;
   dontStrip = true;
   strictDeps = true;

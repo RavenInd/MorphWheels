@@ -252,7 +252,7 @@ func (c canvas) paint(m *model) {
 	switch m.page {
 	case "welcome":
 		c.dial()
-		c.text(42, 123, -13, pink, "ВЕРСИЯ  0.21.1    /    АЛЬФА")
+		c.text(42, 123, -13, pink, "ВЕРСИЯ  0.22.0    /    АЛЬФА")
 		c.text(40, 175, -39, paper, "Колёса чата")
 		c.text(40, 222, -39, pink, "для Dota 2")
 		c.text(42, 265, 17, grey, "Настроим Dota 2 в Steam и запуск")

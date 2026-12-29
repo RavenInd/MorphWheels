@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Characterization probes for 0.21.1 (tree 292aa6e). Run on Linux without real audio or Steam.
+# Regression checks for the issues found in 0.21.1. No real audio or Steam.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 review=reviews/0.22.0

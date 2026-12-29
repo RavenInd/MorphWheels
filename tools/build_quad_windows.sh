@@ -4,7 +4,9 @@ set -euo pipefail
 : "${SDK_APO:?Set the absolute path to Windows SDK audio headers}"
 export CXX=${CXX:-x86_64-w64-mingw32-g++-posix}
 mkdir -p dist
-d="$PWD/dist"
+# MinGW derives the default DLL image base from the output path.
+# Use the same relative path regardless of the checkout location.
+d="../../dist"
 (
  cd voice/diagnostics
  flags=(-std=c++17 -O2 -static -s -DUNICODE -D_UNICODE -Iinclude -I"$SDK_APO" -Wall -Wextra -Wno-unknown-pragmas -Wl,--no-insert-timestamp)
@@ -21,4 +23,5 @@ export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
 go build -mod=vendor -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui -X main.quadHash=$pin" -o dist/MorphWheels.exe .
 go build -mod=vendor -trimpath -buildvcs=false -ldflags '-s -w -H windowsgui' -o dist/MorphWheelsClient.exe ./cmd/client
 makensis -INPUTCHARSET UTF8 installer/setup.nsi
-python3 tools/check_setup.py dist/MorphWheels-0.21.1-Setup.exe
+python3 tools/check_setup.py dist/MorphWheels-0.22.0-Setup.exe
+sha256sum dist/MorphWheels{,Client}.exe dist/MorphSession.exe dist/MorphAudio{Send.exe,Capture.dll} voice/session/MorphWheelsCheck.dll dist/MorphWheels-0.22.0-Setup.exe > dist/SHA256SUMS
