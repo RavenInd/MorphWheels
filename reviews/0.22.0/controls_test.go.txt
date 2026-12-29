@@ -1,0 +1,142 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"example.com/gachiduo/internal/wheel"
+)
+
+// Characterization of the 0.21.1 behavior, not a specification for the fix.
+func TestReviewManualConnection(t *testing.T) {
+	s, a := enabledFixture(t)
+	lib := s.current.Load().lib
+	lib.Options.AutoPTT = false
+	lib.Options.LocalPTT = false
+	lib.Options.MuteHeadphones = true
+	lib.Options.InputPreset = false
+	if err := s.store(lib); err != nil {
+		t.Fatal(err)
+	}
+	prev := startQuad
+	defer func() { startQuad = prev }()
+	ready := make(chan struct{})
+	quit := make(chan struct{})
+	_, box := testQuad()
+	startQuad = func(_ *Studio, q *quadRun, action string) error {
+		q.box = box
+		q.phase.Store(quadReady)
+		close(ready)
+		<-quit
+		return nil
+	}
+	if err := s.setQuad("start"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		close(quit)
+		until := time.Now().Add(time.Second)
+		for s.quad.Load() != nil && time.Now().Before(until) {
+			time.Sleep(time.Millisecond)
+		}
+		if s.quad.Load() != nil {
+			t.Error("helper did not stop")
+		}
+	}()
+	select {
+	case <-ready:
+	case <-time.After(time.Second):
+		t.Fatal("no ready")
+	}
+	a.syncLibrary()
+	pressed, released := 0, 0
+	a.ptt = func(k string) (func(), error) { pressed++; return func() { released++ }, nil }
+	if !a.begin("F11", wheel.Point{}) {
+		t.Fatal("no wheel")
+	}
+	a.finish("F11", wheel.Point{Y: -210}, true)
+	a.abort()
+	a.wg.Wait()
+	if a.active.lib.Options.AutoPTT || pressed != 1 || released != 1 {
+		t.Fatal(pressed, released)
+	}
+	t.Log("P1: AutoPTT=false, manual microphone connection still produced a PTT down/up pair")
+}
+
+func TestReviewMicWait(t *testing.T) {
+	s, _ := enabledFixture(t)
+	q := new(quadRun)
+	q.phase.Store(quadStarting)
+	s.quad.Store(q)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	s.ctx = ctx
+	if err := s.waitForMic(); err != context.DeadlineExceeded {
+		t.Fatal(err)
+	}
+	t.Log("P2: simulated non-ready helper returned only on cancellation by caller")
+}
+
+func TestReviewMonitorWithoutAudio(t *testing.T) {
+	q, box := testQuad()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	started := make(chan struct{}, 1)
+	go func() {
+		done <- q.send(ctx, make([]byte, 9600), func() { started <- struct{}{} })
+	}()
+	seq := awaitSeq(t, box)
+	box.Started.Store(seq)
+	box.Blocks.Store(0)
+	box.Result.Store(8)
+	box.Ack.Store(seq)
+	if err := <-done; err == nil {
+		t.Fatal("expected failed transfer")
+	}
+	if len(started) != 1 {
+		t.Fatal("missing cue")
+	}
+	t.Log("A2: local cue emitted for failed transfer, zero blocks")
+}
+
+// Recreate the persisted state between the VDF write and journal rename.
+// This only touches a synthetic Steam directory owned by the test.
+func TestReviewInterruptedSteamUpdate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "localconfig.vdf")
+	record := steamRecord(dir, "456")
+	before := []byte(vdf(`"LaunchOptions" "-novid"`))
+	if err := os.WriteFile(path, before, 0600); err != nil {
+		t.Fatal(err)
+	}
+	closed := func() bool { return true }
+	if err := updateFlag(path, record, false, closed); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := os.ReadFile(path)
+	if err != nil || bytes.Equal(installed, before) || !bytes.Contains(installed, []byte(gsiFlag)) {
+		t.Fatal("install", err)
+	}
+	if err := os.Rename(record, record+".pending"); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateFlag(path, record, false, closed); err != nil {
+		t.Fatal(err)
+	}
+	if err := updateFlag(path, record, true, closed); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(installed, after) {
+		t.Fatal("unexpected recovery", err)
+	}
+	if _, err := os.Stat(record + ".pending"); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("L1: retry and uninstall returned success, added launch flag and pending record remain")
+}
