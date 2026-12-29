@@ -8,6 +8,10 @@ if ! command -v nix-build >/dev/null; then
 fi
 state="${XDG_STATE_HOME:-$HOME/.local/state}/gachiduo"
 mkdir -p "$state"
-out=$(nix-build --out-link "$state/current" "$root/launcher.nix")
+expr="$root/launcher.nix"
+if [[ ! -e "$root/morphwheels" && -f "$root/default.nix" ]]; then
+  expr="$root/default.nix"
+fi
+out=$(nix-build --out-link "$state/current" "$expr")
 exec "$out/bin/morphwheels" "$@"
 

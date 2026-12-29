@@ -33,6 +33,7 @@ type portal struct {
 	session dbus.ObjectPath
 	dir     string
 	socket  net.Conn
+	lua     bool
 	epoch   atomic.Uint64
 	failed  atomic.Bool
 }
@@ -143,6 +144,7 @@ func openPortal(parent context.Context, bindings [][2]string) (*portal, error) {
 	if e != nil {
 		return nil, e
 	}
+	p.lua = p.dispatch("hl.dsp.no_op()") == nil
 	go p.watch()
 	ok = true
 	fmt.Println("Portal active. Check hyprctl globalshortcuts. Ctrl+C exits.")

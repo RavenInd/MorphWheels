@@ -89,9 +89,34 @@
 
 ## NixOS и Hyprland
 
-Распакуй TAR.GZ, открой терминал в папке MorphWheels и выполни `bash run-nixos.sh`. Нужны `nix-build` и доступный `<nixpkgs>`. Для первого запуска может понадобиться загрузка зависимостей. Скрипт создаёт ссылку в `$XDG_STATE_HOME/gachiduo/current` или `~/.local/state/gachiduo/current`. В исходниках доступна сборка через `nix-build default.nix`.
+### Установка через Flake (рекомендуется)
 
-Для оверлея нужны Wayland, Hyprland с IPC, D-Bus и XDG Desktop Portal с GlobalShortcuts. Разреши сочетания. Сверь фактические идентификаторы командой `hyprctl globalshortcuts`. Запрошенный ID приложения — `io.gachiduo.WheelLab`. Если композитор не назначил клавиши, свяжи их в Hyprland с действиями `team`, `all`, `sound`, `team_random`, `sound_random` и `cancel` (Ctrl+Alt+Esc). Для повторных колёс используются имена вида `ring4_0` и `ring4_1`. Нужны события нажатия и отпускания. Оверлей запрашивает центр экрана. Реальный монитор и назначения определяет композитор. Автозапуск требует поддержки XDG Autostart в сеансе.
+```nix
+# flake.nix
+inputs.morphwheels = {
+  url = "github:RavenInd/MorphWheels";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+Подключение в Home Manager (добавляет пакет, `.desktop`-файл, иконку трея и опционально `systemd` user-сервис):
+
+```nix
+imports = [ inputs.morphwheels.homeManagerModules.default ];
+
+programs.morphwheels = {
+  enable = true;
+  systemd.enable = true; # запускает morphwheels -background вместе с сессией
+};
+```
+
+Либо без Home Manager: `nix run github:RavenInd/MorphWheels` или `overlays.default` (`pkgs.morphwheels`).
+
+### Сборка без Flake
+
+Распакуй TAR.GZ или открой корень исходников и выполни `bash run-nixos.sh` (при отсутствии предсобранного `./morphwheels` скрипт соберёт `default.nix`). Нужны `nix-build` и доступный `<nixpkgs>`. Для первого запуска может понадобиться загрузка зависимостей. Скрипт создаёт ссылку в `$XDG_STATE_HOME/gachiduo/current` или `~/.local/state/gachiduo/current`. В исходниках также доступна прямая сборка через `nix-build default.nix`.
+
+Для оверлея нужны Wayland, Hyprland с IPC (поддерживаются как классический hyprlang, так и Lua-синтаксис `hl.dsp` в Hyprland 0.57+), D-Bus и XDG Desktop Portal с GlobalShortcuts. Разреши сочетания. Сверь фактические идентификаторы командой `hyprctl globalshortcuts`. Запрошенный ID приложения — `io.gachiduo.WheelLab`. `xdg-desktop-portal-hyprland` не назначает `preferred_trigger` автоматически, поэтому свяжи клавиши в конфиге Hyprland с действиями `team`, `all`, `sound`, `team_random`, `sound_random` и `cancel` (например, в Lua-конфиге: `hl.bind("F10", hl.dsp.global("io.gachiduo.WheelLab:team"))`). Для повторных колёс используются имена вида `ring4_0` и `ring4_1`. Чтобы убрать задержку анимации оверлея, добавь правило слоя `no_anim = true` для `namespace = "^gachiduo$"`. Нужны события нажатия и отпускания. Оверлей запрашивает центр экрана. Реальный монитор и назначения определяет композитор. Автозапуск требует поддержки XDG Autostart в сеансе.
 
 Добавь `-gamestateintegration` в параметры запуска Dota 2 в Steam. Запусти MorphWheels до игры для создания локального файла GSI. Включи прямую передачу в «Звук». При необходимости перезапусти игру. Вход микрофона должен быть уже подключён к единственному потоку записи процесса dota2. Нужны PipeWire с доступом к графу, один или два порта DSP и возможность дополнительного соединения. При отказе проверь индикатор в разделе «Звук». Для ручного режима держи командный PTT до конца фразы. Для копирования используется wl-copy. Панель открывается в собственном окне GTK3 и WebKitGTK 4.1. Экспортированные паки находятся в `~/MorphWheels`. Для выхода выбери «Завершить». Автозапуск в Linux относится к входу в сеанс.
 

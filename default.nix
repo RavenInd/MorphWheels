@@ -20,12 +20,17 @@ pkgs.buildGoModule {
     $CXX -O2 -std=gnu++20 ${./voice/linux/pipewire.cpp} $(pkg-config --cflags --libs libpipewire-0.3) -o $out/bin/morphvoice
     wrapProgram "$out/bin/morphwheels" \
       --set GACHIDUO_LAUNCHER "$out/bin/morphwheels" \
+      --set-default WEBKIT_DISABLE_DMABUF_RENDERER 1 \
       --prefix PATH : "${pkgs.lib.makeBinPath [ pkgs.xdg-utils pkgs.wl-clipboard pkgs.pipewire ]}" \
       --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${pkgs.lib.makeSearchPath "lib/gstreamer-1.0" (with pkgs.gst_all_1; [ gstreamer gst-plugins-base gst-plugins-good ])}" \
       --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath [ pkgs.gtk3 pkgs.gtk-layer-shell pkgs.webkitgtk_4_1 ]}" \
       --prefix XDG_DATA_DIRS : "$out/share:${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}" \
       --add-flags "-data $out/share/morphwheels"
   '';
-  meta.platforms = [ "x86_64-linux" ];
+  meta = {
+    description = "Native wheel overlay and soundboard for Dota 2";
+    mainProgram = "morphwheels";
+    platforms = [ "x86_64-linux" ];
+  };
 }
 
