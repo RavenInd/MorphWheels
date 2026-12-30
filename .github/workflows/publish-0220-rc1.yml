@@ -1,0 +1,61 @@
+name: Publish MorphWheels 0.22.0 RC1
+on:
+  push:
+    branches: [release/0.22.0]
+    paths: [.github/workflows/publish-0220-rc1.yml]
+
+permissions: {}
+concurrency: publish-0220-rc1
+
+jobs:
+  prerelease:
+    # Only the push immediately following the tested commit can publish RC1.
+    if: github.repository == 'RavenInd/MorphWheels' && github.event.before == '1d47e246fefcf306909cf0361db708e5b08e3566'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET: 1d47e246fefcf306909cf0361db708e5b08e3566
+      TAG: v0.22.0-rc.1
+    steps:
+      - name: Verify archived builds and publish the tested commit only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/commits/$TARGET" --jq .tree.sha)" = 'b152e7fe695957fb1f8463de897814632ed07d19'
+          if gh release view "$TAG" >/dev/null 2>&1 || gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "RC1 already exists. No tags or files were modified."
+            exit 1
+          fi
+
+          # Staged Git blobs keep builds out of the source tree. Never execute them.
+          fetch_blob() {
+            gh api "repos/$GH_REPO/git/blobs/$1" --jq .content | base64 --decode > "$2"
+            test "$(git hash-object "$2")" = "$1"
+          }
+          win=MorphWheels-0.22.0-rc.1-Windows-x64.zip
+          nix=MorphWheels-0.22.0-rc.1-NixOS-x86_64.tar.gz
+          fetch_blob 0a61236a9bd9f186834c710a368e93e98ee28da1 "$win"
+          fetch_blob 541fda56eb8cc790685e3c9117712069a1603565 "$nix"
+          printf '%s  %s\n' '5c965358fb5c2be8e3337d998eef9684e249ae7b339213726f32be717b96d93a' "$win" '7c6c081980f03d52f695cf6db6b90d63c441868031d11058adbb0a442be1fbfc' "$nix" > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          unzip -tq "$win"
+          tar -tzf "$nix"
+
+          cat > notes.md <<'NOTES'
+          Предварительная сборка 26 для проверки перед выпуском 0.22.0.
+
+          - **Windows x64**. Распакуйте ZIP, закройте Dota 2 и запустите `MorphWheels-0.22.0-Setup.exe`. Можно обновить D24 и D25. В отдельной утилите SetupCheck после установки ожидается «RC1 · 7/7 совпали». Сборка без цифровой подписи. Оставьте защиту Windows включённой.
+          - **NixOS x86_64 с Hyprland**. Закройте игру и клиент, распакуйте tar.gz и запустите `./MorphWheels-Setup` без sudo. Нужны PipeWire, WirePlumber, GlobalShortcuts и nix-build.
+          - В каждом архиве есть TEST-RC1.txt. Сохраните свои паки перед обновлением. В закрытом лобби проверьте PTT и одновременный захват в другом приложении. При утечке прекратите передачу и сохраните диагностику.
+
+          [Изменения](https://github.com/RavenInd/MorphWheels/blob/v0.22.0-rc.1/CHANGELOG.md) · [Проверка RC1](https://github.com/RavenInd/MorphWheels/blob/v0.22.0-rc.1/ALPHA.md)
+          NOTES
+          gh release create "$TAG" --target "$TARGET" --prerelease --latest=false \
+            --title 'MorphWheels 0.22.0 RC1' --notes-file notes.md "$win" "$nix" SHA256SUMS
+          gh api "repos/$GH_REPO/releases/tags/$TAG" | jq -e \
+            '.prerelease and (.draft | not) and (.assets | length == 3)'
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
