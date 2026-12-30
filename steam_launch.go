@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"regexp"
 	"strings"
 )
@@ -147,6 +148,9 @@ func writeOptions(path string, b, next []byte, closed func() bool) error {
 	return nil
 }
 func applySteamMode(path, record, id string, mode steamLaunchMode, closed func() bool) error {
+	if mode == steamUninstall {
+		return restoreSteamLaunch(path, record, id, closed)
+	}
 	b, e := readSteam(path)
 	if e != nil {
 		return e
@@ -176,15 +180,15 @@ func applySteamMode(path, record, id string, mode steamLaunchMode, closed func()
 	if e != nil {
 		return e
 	}
-	if mode == steamDetach || mode == steamUninstall {
-		if e = writeOptions(path, b, planned, closed); e != nil {
-			return e
+	if mode == steamDetach {
+		if err := writeOptions(path, b, planned, closed); err != nil {
+			return err
 		}
-		if mode == steamUninstall {
-			if !hasFlagRecord(record) {
-				return nil
+		// Detaching the optional CFG leaves the original GSI flag in place.
+		if c, err := readLaunchChange(record + ".voice"); err == nil {
+			if original, e := undoLaunchChange(planned, id, c, true); e == nil && bytes.Equal(planned, original) && closed() {
+				return os.Remove(record + ".voice")
 			}
-			return updateFlag(path, record, true, closed)
 		}
 		return nil
 	}
@@ -202,6 +206,11 @@ func applySteamMode(path, record, id string, mode steamLaunchMode, closed func()
 		}
 		planned, e = planSteam(b, id, mode)
 		if e != nil {
+			return e
+		}
+	}
+	if mode == steamBefore {
+		if e := recordVoiceLaunch(record, id, b, planned); e != nil {
 			return e
 		}
 	}

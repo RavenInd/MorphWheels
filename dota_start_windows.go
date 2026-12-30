@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"example.com/gachiduo/internal/dotakeys"
 	"fmt"
 	"golang.org/x/sys/windows"
@@ -8,21 +9,30 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
 const runPath = `Software\Microsoft\Windows\CurrentVersion\Run`
 
-func watchCommand(exe string) string { return `"` + exe + `" -watch-dota` }
+func watchEntry(k registry.Key, exe string) (bool, error) {
+	var raw [8192]byte
+	n, kind, err := k.GetValue("GachiDuo", raw[:])
+	if errors.Is(err, registry.ErrNotExist) || errors.Is(err, registry.ErrShortBuffer) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return kind == registry.SZ && ownsWatchCommand(exe, raw[:n]), nil
+}
 func watcherEnabled(exe string) bool {
 	k, e := registry.OpenKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE)
 	if e != nil {
 		return false
 	}
 	defer k.Close()
-	v, _, e := k.GetStringValue("GachiDuo")
-	return e == nil && strings.EqualFold(v, watchCommand(exe))
+	owned, err := watchEntry(k, exe)
+	return err == nil && owned
 }
 func launchWorker(exe string, arg string) error {
 	c := exec.Command(exe, arg)

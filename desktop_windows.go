@@ -17,36 +17,44 @@ func openSteam(url string) error {
 }
 func fatalNotice(s string) { windows.MessageBox(0, wide(s), wide("MorphWheels"), 16) }
 func setStartup(enable bool) error {
-	if !enable {
-		return startupTarget("")
-	}
-	exe, e := os.Executable()
-	if e != nil {
-		return e
-	}
-	if err := startupTarget(exe); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		return err
 	}
-	if err := launchWorker(exe, "-watch-dota"); err != nil {
-		_ = startupTarget("")
+	if err = startupTarget(exe, enable); err != nil || !enable {
 		return err
+	}
+	if err = launchWorker(exe, "-watch-dota"); err != nil {
+		return errors.Join(err, startupTarget(exe, false))
 	}
 	return nil
 }
-func startupTarget(exe string) error {
-	k, _, e := registry.CreateKey(registry.CURRENT_USER, runPath, registry.SET_VALUE)
-	if e != nil {
-		return e
+func startupTarget(exe string, enable bool) error {
+	if enable {
+		k, _, err := registry.CreateKey(registry.CURRENT_USER, runPath, registry.SET_VALUE)
+		if err != nil {
+			return err
+		}
+		defer k.Close()
+		return k.SetStringValue("GachiDuo", watchCommand(exe))
+	}
+	k, err := registry.OpenKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE|registry.SET_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	defer k.Close()
-	if exe == "" {
-		e = k.DeleteValue("GachiDuo")
-		if e == registry.ErrNotExist {
-			return nil
-		}
-		return e
+	// A different version, custom arguments or a different value type are
+	// not ours to delete, even if the user kept the old value name.
+	if owned, err := watchEntry(k, exe); err != nil || !owned {
+		return err
 	}
-	return k.SetStringValue("GachiDuo", watchCommand(exe))
+	if err = k.DeleteValue("GachiDuo"); errors.Is(err, registry.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // A retry may run after the user or another installation changed Run.

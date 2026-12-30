@@ -96,6 +96,19 @@ func installation(remove bool, flags string) error {
 				}
 			}
 		}
+		// Resolve launch options before touching the system effect or Run.
+		// A refused Steam restart cancels removal. Other failures permit an
+		// explicit opt-out, with No as the default and all unresolved records kept.
+		if err := uninstallSteam(config); err != nil {
+			if errors.Is(err, errSteamDeclined) {
+				return errors.New("Удаление отменено. Чтобы вернуть параметры запуска без перезапуска, закрой Steam и повтори удаление")
+			}
+			message := "Не все параметры запуска Dota 2 удалось вернуть.\n\n" + err.Error() + "\n\nЖурналы сохранены в " + config + ". Нажми «Нет», чтобы остановить удаление и повторить его позже. Удалить MorphWheels, оставив эти настройки Steam?"
+			answer, e := windows.MessageBox(0, wide(message), wide("MorphWheels · Steam"), windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_DEFBUTTON2)
+			if e != nil || answer != 6 {
+				return errors.New("Удаление остановлено. Закрой Steam, проверь указанные профили и повтори удаление")
+			}
+		}
 		// Do not remove the app or uninstaller on failed system cleanup.
 		_, _, ours, checkErr := installedMic()
 		if ours {
@@ -105,10 +118,7 @@ func installation(remove bool, flags string) error {
 		} else if checkErr != nil && !errors.Is(checkErr, errOtherMicOwner) {
 			return checkErr
 		}
-		if err := configureSteam(config, steamUninstall); err != nil {
-			fatalNotice("Не все параметры Steam удалось вернуть. " + err.Error())
-		}
-		if err := setStartup(false); err != nil {
+		if err := startupTarget(installedLauncher(), false); err != nil {
 			return err
 		}
 		for _, v := range links {
@@ -307,7 +317,7 @@ func upgradePreview(src, dest string, tx *previewTxn) (result error) {
 	exe := filepath.Join(dest, "MorphWheels.exe")
 	watching := watcherEnabled(exe)
 	if watching {
-		if err := startupTarget(""); err != nil {
+		if err := startupTarget(exe, false); err != nil {
 			return err
 		}
 	}

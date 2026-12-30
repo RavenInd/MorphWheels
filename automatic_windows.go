@@ -140,12 +140,11 @@ func configureSteam(dir string, mode steamLaunchMode) error {
 	if e != nil {
 		return e
 	}
-	remove := mode == steamUninstall
 	var cfgErr error
 	owned := false
 	if _, err := os.Lstat(backupFile(dir, t.id) + ".ready"); err == nil {
 		if p, ok := activeVoiceStage(filepath.Join(dir, "library.json"), t.id); ok {
-			if mode == steamDetach || mode == steamUninstall {
+			if mode == steamDetach {
 				_ = p.clear()
 			} else if r, e := p.snapshot(); e == nil && p.ready(r) {
 				owned = true
@@ -172,32 +171,51 @@ func configureSteam(dir string, mode steamLaunchMode) error {
 		return err
 	}
 	if _, pendingErr := os.Lstat(record + ".pending"); os.IsNotExist(pendingErr) && bytes.Equal(b, planned) {
-		if !remove {
-			return cfgErr
-		}
-		if _, err = os.Stat(record); os.IsNotExist(err) {
-			return nil
-		}
+		return cfgErr
 	}
+	action := "добавить " + gsiFlag
+	if mode == steamBefore {
+		action = "настроить прямой запуск и автоматический выбор микрофона"
+	}
+	if mode == steamDetach {
+		action = "отключить автоматический выбор микрофона"
+	}
+	return whileSteamClosed(t, action, t.id, func() error {
+		if e := applySteamMode(t.file, record, t.id, mode, steamClosed); e != nil {
+			return e
+		}
+		return cfgErr
+	})
+}
+
+// Removing the integration is independent of the active Steam user.
+// Ask once for the batch and retain the per-profile journals on failure.
+func uninstallSteam(dir string) error {
+	ids, err := steamRemovalIDs(dir)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return whileSteamClosed(steamUser{}, "вернуть параметры запуска", strings.Join(ids, ", "), func() error {
+		return restoreSteamProfiles(dir, dotakeys.SteamRoots(), ids, steamClosed)
+	})
+}
+
+var errSteamDeclined = errors.New("Изменение параметров Steam пропущено")
+
+func whileSteamClosed(t steamUser, action, profiles string, apply func() error) error {
+	removing := t.id == ""
 	pid, ok := processNamed("steam.exe")
 	if !ok {
 		return errors.New("Не удалось проверить Steam")
 	}
 	if pid != 0 {
-		action := "добавить " + gsiFlag
-		if mode == steamBefore {
-			action = "настроить прямой запуск и автоматический выбор микрофона"
+		if !askDialog("Перезапустить Steam, чтобы " + action + " для Dota 2? Профили Steam — " + profiles + ".\n\nСохрани работу и закрой другие игры. Steam завершится штатно и снова откроется. Если выберешь «Нет», параметры останутся прежними.") {
+			return errSteamDeclined
 		}
-		if mode == steamDetach {
-			action = "отключить автоматический выбор микрофона"
-		}
-		if remove {
-			action = "вернуть прежние параметры запуска"
-		}
-		if !askDialog("Перезапустить Steam, чтобы " + action + " для Dota 2? Профиль " + t.id + ".\n\nСохрани работу и закрой другие игры. Steam завершится штатно и снова откроется. Если выберешь «Нет», параметры останутся прежними.") {
-			return errors.New("Изменение параметров Steam пропущено")
-		}
-		if dotakeys.ActiveSteamUser() != t.id || !dotaClosed() {
+		if (!removing && dotakeys.ActiveSteamUser() != t.id) || !dotaClosed() {
 			return errors.New("Состояние Steam изменилось")
 		}
 		h, e := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
@@ -207,7 +225,19 @@ func configureSteam(dir string, mode steamLaunchMode) error {
 		defer windows.CloseHandle(h)
 		var name [32768]uint16
 		size := uint32(len(name))
-		if windows.QueryFullProcessImageName(h, 0, &name[0], &size) != nil || !strings.EqualFold(filepath.Clean(windows.UTF16ToString(name[:])), t.exe) {
+		if e = windows.QueryFullProcessImageName(h, 0, &name[0], &size); e != nil {
+			return e
+		}
+		running := filepath.Clean(windows.UTF16ToString(name[:size]))
+		if removing {
+			for _, root := range dotakeys.SteamRoots() {
+				if exe := filepath.Join(root, "steam.exe"); strings.EqualFold(running, exe) {
+					t.exe = exe
+					break
+				}
+			}
+		}
+		if !strings.EqualFold(running, t.exe) {
 			return errors.New("Не удалось подтвердить путь к Steam")
 		}
 		if e := verifyInstaller(t.exe); e != nil {
@@ -230,17 +260,17 @@ func configureSteam(dir string, mode steamLaunchMode) error {
 					return
 				}
 			}
-			if !remove {
+			if !removing {
 				for i := 0; i < 40 && dotakeys.ActiveSteamUser() == ""; i++ {
 					time.Sleep(400 * time.Millisecond)
 				}
 			}
 		}()
 	}
-	if e := applySteamMode(t.file, record, t.id, mode, steamClosed); e != nil {
-		return e
+	if !steamClosed() {
+		return errors.New("Состояние Steam изменилось")
 	}
-	return cfgErr
+	return apply()
 }
 
 func (s *Studio) repairSteam() (string, error) {
@@ -272,10 +302,7 @@ func installedStartup(dir, target string, enabled bool) error {
 		return e
 	}
 	existed := e == nil
-	if !enabled {
-		target = ""
-	}
-	if e := startupTarget(target); e != nil {
+	if e := startupTarget(target, enabled); e != nil {
 		return e
 	}
 	if s.lib.Options.Autostart == enabled {
@@ -286,7 +313,7 @@ func installedStartup(dir, target string, enabled bool) error {
 		if existed {
 			_ = k.SetStringValue("GachiDuo", previous)
 		} else {
-			_ = startupTarget("")
+			_ = startupTarget(target, false)
 		}
 		return fmt.Errorf("Сохранение автозапуска · %w", e)
 	}

@@ -12,6 +12,7 @@ code=r'''
 #include <cassert>
 #include <string>
 #include <cstdio>
+#include <functional>
 using GUID=unsigned;
 #include "topology.hpp"
 using namespace std;
@@ -20,20 +21,23 @@ using ULONGLONG=unsigned long long;
 sig::PCM phrase(144000,1800);
 atomic_bool cancel{false};
 unsigned pid=12;
-enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,PairOK,PairEarly,PairNoSolo,PairThird,PairReopen,PairRevoke,PairLeave,PairSecondFx,PairDelay,PairMuted,PairGap,PairBusy,PairWrongFocus,PairShort,ChatFirst,ChatChanged,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
+enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,PairOK,PairEarly,PairNoSolo,PairThird,PairReopen,PairRevoke,PairLeave,PairSecondFx,PairDelay,PairMuted,PairGap,PairBusy,PairWrongFocus,PairShort,PairLateStart,ChatFirst,ChatChanged,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
 int scenario;
 bool namedProcess(unsigned id,const wchar_t* name){
  return (scenario<Local&&id==pid&&scenario!=NoGame&&wstring(name)==L"dota2.exe")||(scenario==Steam&&id==87&&wstring(name)==L"steam.exe");
 }
 bool sending=false, lost=false;
 struct Device{};
-struct Bridge{mw::Box* box;unsigned localOwner(unsigned view){return view==pid&&scenario!=LocalWrongUI?91:0;}bool alive(){return !cancel.load();}};
+// Drive the simulated capture clock from waits and liveness polls, like
+// targeted_flow. The real publisher, mixer and guard remain unmodified.
+// Thread scheduling is exercised separately by live, cancel and sim_peer.
+ULONGLONG clockMs=100000;
+function<void(unsigned)> advanceAudio;
+ULONGLONG GetTickCount64(){return clockMs;}
+void Sleep(unsigned ms){advanceAudio(ms);}
+struct Bridge{mw::Box* box;unsigned localOwner(unsigned view){return view==pid&&scenario!=LocalWrongUI?91:0;}bool alive(){Sleep(2);return !cancel.load();}};
 using mw::validSize;
 unsigned foregroundPid(){return lost||scenario==OtherWindow||((scenario==Switched||scenario==LocalFocus)&&sending)?0:pid;}
-ULONGLONG GetTickCount64(){
- return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now().time_since_epoch()).count();
-}
-void Sleep(unsigned ms){this_thread::sleep_for(chrono::milliseconds(ms));}
 struct RestartWatch {unsigned target()const{return 0;}bool safe()const{return false;}};
 struct SessionWatch{
  SessionWatch(const Device&){}
@@ -49,7 +53,7 @@ struct SessionWatch{
     if(scenario==PairShort&&calls==3)recorders->chat.id=L"changed";
     if(l.ring.consumed.load()>=3000){
      if(scenario==PairWrongFocus)lost=true;
-     if(scenario==PairGap)this_thread::sleep_for(chrono::milliseconds(185));
+     if(scenario==PairGap)clockMs+=185; // Deliberately miss the route check.
      if(scenario==PairThird)st.active=3;
      if(scenario==PairReopen||scenario==ChatChanged)recorders->chat.id=L"reopened";
      if(scenario==PairLeave){st.active=1;recorders->chat={};}
@@ -64,9 +68,10 @@ struct SessionWatch{
   if(scenario==Silent||(scenario==Delayed&&calls<=2))st.blocks=0;
   if(scenario==WrongOwner||scenario==Steam)st.owner=87;
   if(scenario==Muted)st.muted=true;
-  if(scenario==Shared||(scenario==SecondRecorder&&calls>=6))st.active=2;
-  if(scenario==MidMute&&calls>=6)st.muted=true;
-  if(scenario==LostFocus&&calls>=6)st.owner=91;
+  const bool playing=l.ring.consumed.load()>=3000;
+  if(scenario==Shared||(scenario==SecondRecorder&&playing))st.active=2;
+  if(scenario==MidMute&&playing)st.muted=true;
+  if(scenario==LostFocus&&playing)st.owner=91;
   if(scenario==Inactive)st.active=0;
   if(scenario==Fault)st.fail=2;
   if(scenario==Changing&&sending)st.locks++;
@@ -128,12 +133,22 @@ int main(){
   mw::Box b{};
   if(pair||scenario==LocalDiscord)b.discord.store(1);
   if(scenario==PairBusy)l.ring.epoch.store(1);
-  atomic_bool live{true};
   int count=0;
-  thread mixer([&]{
-   ma::Mixer engine;
-   float output[960]{};
-   while(live.load()){
+  ma::Mixer engine;
+  // A late paired device cannot supply ten blocks within the 130 ms
+  // preflight. An unpaired device can still start after a delayed ACK.
+  auto nextBlock=clockMs+(scenario==PairLateStart?60:10);
+  bool heldAck=false,delayedReset=false;
+  advanceAudio=[&](unsigned ms){
+   clockMs+=ms;
+   while(nextBlock<=clockMs){
+    if(scenario==SecondRecorder&&l.ring.epoch.load()&&!heldAck){
+     heldAck=true;
+     nextBlock+=80;
+     continue;
+    }
+    nextBlock+=10; // 480 frames at 48 kHz
+    float output[960]{};
     bool added=false;
     engine.process(&l.ring,nullptr,output,480,2,true,added);
     l.blocks.fetch_add(1);
@@ -142,10 +157,12 @@ int main(){
      assert(output[i*2]==output[i*2+1]);
     }
     if(scenario==PairRevoke&&count>3000)b.discord.store(0);
-    if(scenario==PairDelay&&added&&count==144000)this_thread::sleep_for(chrono::milliseconds(50));
-    this_thread::sleep_for(chrono::milliseconds(pair?10:5));
+    if(scenario==PairDelay&&added&&count==144000){
+     delayedReset=true;
+     nextBlock+=50;
+    }
    }
-  });
+  };
   b.bytes.store(phrase.size()*2);
   memcpy(b.data,phrase.data(),b.bytes.load());b.sequence.store(1);
   Bridge br{&b};
@@ -153,12 +170,16 @@ int main(){
   auto rc=send(br,Device{},l,1,pid,b.probe.load(),b.discord.load()?&route:nullptr);
   if(scenario==PairNoSolo)assert(rc==12);
   if(scenario==PairEarly)assert(rc==12);
-  if(scenario==PairDelay)assert(!l.ring.acknowledged.load());
+  advanceAudio=nullptr;
+  if(scenario==PairDelay)assert(delayedReset&&!l.ring.acknowledged.load());
+  if(scenario==PairLateStart)assert(rc==8&&!b.started.load()&&!l.ring.written.load());
+  if(scenario==SecondRecorder)assert(heldAck&&rc==3);
+  if(scenario==MidMute)assert(rc==5);
+  if(scenario==LostFocus)assert(rc==4);
   bool accepted=rc==0;
   if(scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord)assert(rc==11&&!b.started.load());
   if(scenario==LocalShared||scenario==Shared)assert(rc==3);
   if(scenario==WrongOwner)assert(rc==4);
-  live=false;mixer.join();
   if(scenario==OK||scenario==Delayed||scenario==PairOK||scenario==PairDelay||scenario==ChatFirst||scenario==Local)assert(count==144000&&accepted&&b.started.load()==1);
   else if((scenario>=SecondRecorder&&scenario<=LostFocus)||(scenario>=PairThird&&scenario<=PairSecondFx)||scenario==PairMuted||scenario==PairGap||scenario==PairWrongFocus||scenario==ChatChanged)assert(!accepted&&count>0&&count<144000&&b.started.load()==1);
   else assert(!accepted&&count==0);
