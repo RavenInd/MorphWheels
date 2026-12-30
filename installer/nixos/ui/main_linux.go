@@ -95,7 +95,7 @@ func (m *model) show(page string) {
 		primary("install", "Установить")
 		left("exit", "Отмена")
 	case "upgrade":
-		primary("repair", "Обновить до D25")
+		primary("repair", "Обновить до 0.22.0")
 		left("tools", "Управление")
 		add(42, 306, 285, 44, "launch", "Открыть текущую версию", false)
 	case "ready":
