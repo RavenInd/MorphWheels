@@ -500,7 +500,7 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 					return launchDota()
 				}
 				if !background {
-					return openPanel(string(data))
+					return reopenPanel(string(data))
 				}
 				return nil
 			}

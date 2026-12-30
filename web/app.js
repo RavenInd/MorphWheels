@@ -186,38 +186,42 @@ $('#archive').onchange=async e=>{
  ask('Импортировать пак?',`<p>${esc(name)} · колёс ${(p.Wheels||[]).length}</p><p class="soft">Колёса добавятся в отдельный пак. Проверь фразы и клавиши перед активацией.</p>`,'Добавить',async()=>{await save({...lib,Packs:[...lib.Packs,p]},'Пак импортирован')})
  }catch(e){error(e)}
 }
+// Avoid invalidating layout on every status poll when the tray is idle.
+function setIfChanged(el,prop,value){
+ if(el&&el[prop]!==value)el[prop]=value
+}
 async function status(){
  if(ended)return
  if(polling)return polling
  polling=(async()=>{
  try{
  statusInfo=await api('status');const s=statusInfo;offline=false
- $('#soundWarning').hidden=!s.CableWarning
+ setIfChanged($('#soundWarning'),'hidden',!s.CableWarning)
  if(s.CableWarning)hit('windowsSound',()=>api('sound-settings'))
  if(s.Version){
-  $('#buildTag').textContent='v'+s.Version
-  $('#buildTag').hidden=false
+  setIfChanged($('#buildTag'),'textContent','v'+s.Version)
+  setIfChanged($('#buildTag'),'hidden',false)
  }
  showResults(s)
  paintQuad(s)
  showWaiting(s)
- $('#game').className=(s.Match?s.Match==='На карте':s.Game)?'live':''
- $('#gameInfo').textContent=s.Match?.startsWith('Ошибка')?'Ошибка GSI':s.Match||(s.Game?'Запущена':'Ожидание игры')
- $('#gameInfo').title=s.Match||''
+ setIfChanged($('#game'),'className',(s.Match?s.Match==='На карте':s.Game)?'live':'')
+ const gameInfo=s.Paused?'Пауза':s.Match==='Нет данных GSI'?'Ожидание матча':s.Match?.startsWith('Ошибка')?'Проверь настройки':s.Match||(s.Game?'Запущена':'Ожидание игры')
+ setIfChanged($('#gameInfo'),'textContent',gameInfo)
+ setIfChanged($('#gameInfo'),'title',s.Match||'')
  const steam=$('#steamState')
  if(steam&&!$('#steamSetup')?.disabled&&Date.now()-steamAt>15000){steamAt=Date.now();api('steam-mode').then(v=>{if(steam.isConnected&&!$('#steamSetup')?.disabled)steam.textContent=v}).catch(()=>{if(steam.isConnected)steam.textContent='Не удалось прочитать настройки Steam'})}
- if($('#matchState'))$('#matchState').textContent=s.Match||'Ожидание игры'
- $('#pause').className=s.Paused?'paused':''
- if($('#pause').title!==(s.Paused?'Возобновить':'Пауза'))$('#pause').innerHTML=icon(s.Paused?'play':'pause',16)
- $('#pause').title=s.Paused?'Возобновить':'Пауза'
- $('#pause').setAttribute('aria-label',$('#pause').title)
- $('#playGame').hidden=s.OS!=='windows'||s.Game||s.Waiting||![0,2,6,7].includes(s.Quad||0)
- $('#stop').hidden=!s.Playing&&!player
- $('#gameInfo').textContent=s.Paused?'Пауза':s.Match==='Нет данных GSI'?'Ожидание матча':s.Match?.startsWith('Ошибка')?'Проверь настройки':$('#gameInfo').textContent
- $('#stop').className=s.Playing?'activeKey':''
+ setIfChanged($('#matchState'),'textContent',s.Match||'Ожидание игры')
+ const pause=$('#pause'),title=s.Paused?'Возобновить':'Пауза'
+ setIfChanged(pause,'className',s.Paused?'paused':'')
+ if(pause.title!==title){pause.innerHTML=icon(s.Paused?'play':'pause',16);pause.title=title}
+ if(pause.getAttribute('aria-label')!==title)pause.setAttribute('aria-label',title)
+ setIfChanged($('#playGame'),'hidden',s.OS!=='windows'||!!s.Game||!!s.Waiting||![0,2,6,7].includes(s.Quad||0))
+ setIfChanged($('#stop'),'hidden',!s.Playing&&!player)
+ setIfChanged($('#stop'),'className',s.Playing?'activeKey':'')
  $('#message').classList.toggle('alertNote',!!s.Problem||!!s.Note&&lib?.Options.TextMode==='local'&&!!s.ChatResult)
- $('#message').textContent=[s.Paused?'Горячие клавиши отключены':s.Ready?'Оверлей подключён':s.Problem||'Оверлей не подключён',s.Note].filter(Boolean).join('    ·    ')
- if($('#liveState'))$('#liveState').textContent=s.Paused?'Пауза':s.Ready?'Оверлей подключён':'Настройка оверлея'
+ setIfChanged($('#message'),'textContent',[s.Paused?'Горячие клавиши отключены':s.Ready?'Оверлей подключён':s.Problem||'Оверлей не подключён',s.Note].filter(Boolean).join('    ·    '))
+ setIfChanged($('#liveState'),'textContent',s.Paused?'Пауза':s.Ready?'Оверлей подключён':'Настройка оверлея')
  }catch(e){
   offline=true
   if(!ended){
@@ -293,7 +297,7 @@ function dashboard(){
  </section>
  ${!r?'<div class="box empty"><h2>Первое колесо</h2><p class="soft">Добавь файл с фразами или папку со звуками.</p></div>':`<section class="preview"><div class="top"><div class="inline"><h3 class="ell" title="${esc(r.Name)}">${esc(r.Name)}</h3>${btn('edit','edit','Изменить колесо','icon')}</div>
  <button id="toggle" role="switch" aria-checked="${r.Enabled}" aria-label="Использовать колесо в игре" title="${r.Enabled?'Отключить':'Включить'} в игре"><span>${r.Enabled?'Вкл':'Выкл'}</span><i></i></button></div>
- <div class="stage"><div class="platter"><canvas id="wheel" width="1120" height="1120" class="dial" tabindex="0" aria-label="Предпросмотр. Стрелки выбирают сектор, Enter проверяет, Escape отменяет"></canvas></div></div>
+ <div class="stage"><div class="platter"><canvas id="wheel" width="640" height="640" class="dial" tabindex="0" aria-label="Предпросмотр. Стрелки выбирают сектор, Enter проверяет, Escape отменяет"></canvas></div></div>
  <div class="tools">${btn('rand','random','Случайно') }${r.Random?'<kbd>'+esc(r.Random)+'</kbd>':''}</div>
  <p class="hint" id="hint" aria-live="polite"></p></section>`}</div>`
  $('#packList').onchange=async e=>{
@@ -355,15 +359,21 @@ function dashboard(){
    const holder=canvas.parentElement
    if(!layer){
     layer=document.createElement('canvas')
-    layer.width=canvas.width;layer.height=canvas.height;layer.className='fade'
+    layer.className='fade'
     layer.setAttribute('aria-hidden','true')
    }
    fade?.cancel()
+   if(layer.width!==canvas.width||layer.height!==canvas.height){
+    layer.width=canvas.width;layer.height=canvas.height
+   }
    const ctx=layer.getContext('2d')
    ctx.clearRect(0,0,layer.width,layer.height)
    ctx.drawImage(canvas,0,0);holder.append(layer)
    fade=layer.animate([{opacity:1},{opacity:0}],{duration:115,easing:'ease-out'})
-   fade.onfinish=()=>layer.remove()
+   fade.onfinish=()=>{
+    if(fade.playState!=='finished')return
+    layer.remove();layer.width=layer.height=1
+   }
   }
   hover=i;dial(canvas,r,i)
  }
@@ -471,10 +481,32 @@ function wheelRows(g,raw,n,index,audio,diameter){
  return best
 }
 
+// Keep the logical 640px coordinate system. Only allocate a high resolution
+// backing store for displays that can show it. DOM state survives suspension.
+function dialPixels(canvas){
+ return Math.min(1120,Math.max(640,Math.ceil(canvas.clientWidth*devicePixelRatio/64)*64))
+}
+function redrawDials(){
+ for(const c of all('canvas')){
+  if(!c.dialState)continue
+  const {r,slot,diameter}=c.dialState
+  if(document.hidden){
+   c.width=c.height=1
+  }else if(c.width!==dialPixels(c))dial(c,r,slot,diameter)
+ }
+}
+let resizeDialTimer
+window.addEventListener('resize',()=>{
+ clearTimeout(resizeDialTimer)
+ if(!document.hidden)resizeDialTimer=setTimeout(redrawDials,120)
+})
 function dial(c,r,slot=-1,diameter=lib.Options.WheelSize||576){
+ c.dialState={r,slot,diameter}
+ const pixels=dialPixels(c)
+ if(c.width!==pixels)c.width=c.height=pixels
  c.painted=slot
  const g=c.getContext('2d'),items=r.Items,n=items.length,col=colors[r.Kind]
- g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);g.translate(560,560);g.scale(1.75,1.75)
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);g.translate(pixels/2,pixels/2);g.scale(pixels/640,pixels/640)
  const text=(s,x,y,size,color,weight=550)=>{g.font=weight+' '+size+'px Manrope,"Segoe UI",system-ui,sans-serif';g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y)}
  function lines(s,width,max,size){
  g.font='550 '+size+'px Manrope,"Segoe UI",system-ui,sans-serif'
@@ -599,7 +631,7 @@ function edit(index,enable=false){
  <div class="top"><h3 id="count"></h3><div class="actions">${btn('load','import','Файл .md')}${btn('line','plus','Фраза')}</div></div>
  <input hidden type="file" id="source" accept=".md">
  <p class="soft" id="rule"></p><div class="items" id="items"></div></section>
- <section class="editPreview"><canvas width="1120" height="1120" id="draft" class="dial"></canvas><p class="hint" id="testHint">Наведи курсор на сектор для проверки</p><p class="warn" id="collision"></p></section></div>`,(fresh?'':btn('remove','del','Удалить','danger'))+btn('save','','Сохранить','primary'),true)
+ <section class="editPreview"><canvas width="640" height="640" id="draft" class="dial"></canvas><p class="hint" id="testHint">Наведи курсор на сектор для проверки</p><p class="warn" id="collision"></p></section></div>`,(fresh?'':btn('remove','del','Удалить','danger'))+btn('save','','Сохранить','primary'),true)
  const canvas=$('#draft'),source=$('#source')
  let loading=false
  const redial=()=>{
@@ -802,7 +834,7 @@ function paintQuad(s){
   recovered:'Прежнее назначение в микшере Windows отменено.',
   cancelled:'Автопереподключение отменено.'
  }
- $('#copyD20').disabled=cycling
+ $('#copyD21').disabled=cycling
  note.hidden=!auto.step||auto.step==='clean'||(!active&&auto.step!=='restore_pending'&&!(cycling&&auto.recovery))
  note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
  if(!note.hidden&&s.DiscordPhase===15&&auto.attempt===1&&auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))note.textContent+=' '+'Возможен один повтор не раньше чем через 30 секунд.'
@@ -904,12 +936,12 @@ function wireQuad(o){
  for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
- hit('copyD20',async()=>{
+ hit('copyD21',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels D20 · Windows x64 · 0.22.0',
+  const report=['MorphWheels D21 · Windows x64 · 0.22.0',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
-   'D20 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
+   'D21 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
   if(result)report.push('Attempt '+(result.attempt||0)+' · Recovery '+Number(!!result.recovery),
    'Set '+result.writes+' · Restore '+Number(result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'),
    'D10 '+Number(result.first)+' / '+Number(result.second)+' · Ready '+Number(result.ready))
@@ -917,7 +949,7 @@ function wireQuad(o){
   if(last)report.push('Last clip '+last.result+' · '+last.route+' · '+(last.code||'—')+' · '+last.clipMs+' ms · PTT '+last.pttHeldMs+' ms')
   try{await navigator.clipboard.writeText(report.join('\n'))}
   catch{throw Error('Скопировать не удалось. Открой «Помощь → Диагностика».')}
-  toast('Отчёт D20 скопирован')
+  toast('Отчёт D21 скопирован')
  })
  hit('copyRestart',async()=>{
   const command=await api('restart-command')
@@ -963,7 +995,7 @@ function audioPage(list,msg){
  <small id="quadNote"></small>
  <small id="discordPhase" role="status"></small>
  <small id="autoCycle" role="status" hidden></small>
- <div class="actions">${btn('copyD20','','Скопировать отчёт D20')}</div>
+ <div class="actions">${btn('copyD21','','Скопировать отчёт D21')}</div>
  <div id="restartGuide" hidden>
  <p id="explicitGuide" class="soft" hidden>Если вход по умолчанию совпадает с этим микрофоном, выбери его в Dota на 5 секунд и верни исходный микрофон.</p>
  <p id="defaultGuide" class="soft">Если в Dota выбран вход «По умолчанию», выполни команду в консоли игры. Через 5 секунд верни «По умолчанию» в настройках звука Dota, даже если статус не изменился.</p>
@@ -1060,7 +1092,7 @@ function settings(){
  <div class="row"><small>480</small><small>800</small></div>
  <small>Размер в игре для всех колёс. Фразы занимают до пяти строк. В буфер копируется полный текст.</small>
  ${btn('sizeReset','','Вернуть 576 пикселей')}
- </div><div class="ratio"><canvas width="1120" height="1120" id="sampleWheel" aria-label="Масштаб колеса на экране Full HD"></canvas><small>1920 × 1080</small></div></div>
+ </div><div class="ratio"><canvas width="640" height="640" id="sampleWheel" aria-label="Масштаб колеса на экране Full HD"></canvas><small>1920 × 1080</small></div></div>
  </section>
  ${modePanel()}
  <section class="box"><h3>Запуск</h3>
@@ -1122,7 +1154,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D20 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D21 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>
@@ -1156,7 +1188,8 @@ function showWaiting(s){
  const box=$('#waiting')
  if(!box)return
  const on=!!s.Waiting
- $('#exit').innerHTML=icon('exit')+(on?'Отменить выход':'Завершить')
+ const exit=$('#exit')
+ if(exit.waiting!==on){exit.waiting=on;exit.innerHTML=icon('exit')+(on?'Отменить выход':'Завершить')}
  if($('#micRestore'))$('#micRestore').textContent=s.ManagedVoice?'При выходе приложение вернёт прежний вход. Если игра открыта, возврат отложится до её закрытия.':'Сейчас нет запланированного возврата микрофона.'
  if(on&&$('#waitMic'))$('#waitMic').textContent=s.Relay&&!s.Paused?'Настроенный ручной PTT остаётся доступен в игре.':'Передача речи через MorphWheels сейчас не подтверждена.'
  if(on===!box.hidden)return
@@ -1215,9 +1248,21 @@ async function start(){
  const [state]=await Promise.all([api('state'),status(),fonts])
  lib=state
  await render();if(statusInfo.OS!=='windows'&&!statusInfo.Waiting&&lib.Revision===1)onboard()
- const timer=setInterval(()=>{if(!document.hidden&&!ended)status()},2500)
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)status()})
- window.addEventListener('pagehide',e=>{if(!e.persisted)clearInterval(timer);stopLocal()})
+ let timer
+ function schedule(refresh){
+  clearInterval(timer)
+  if(document.hidden||ended)return
+  if(refresh)status()
+  timer=setInterval(()=>{if(!document.hidden&&!ended)status()},2500)
+ }
+ schedule(false)
+ document.addEventListener('visibilitychange',()=>{
+  clearTimeout(resizeDialTimer)
+  redrawDials()
+  schedule(true)
+ })
+ window.addEventListener('pagehide',()=>{clearInterval(timer);stopLocal()})
+ window.addEventListener('pageshow',e=>{if(e.persisted)schedule(true)})
 }
 document.addEventListener('input',e=>{if(e.target.type==='range'&&e.target.id!=='WheelSize')e.target.style.setProperty('--pct',e.target.value+'%')})
 window.onbeforeunload=e=>{if(changed||editing){e.preventDefault();e.returnValue=''}}

@@ -71,68 +71,11 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) != 2 || os.Args[1] != "-window" {
-		exe, e := os.Executable()
-		if e == nil {
-			_ = exec.Command(filepath.Join(filepath.Dir(exe), "MorphWheels.exe")).Start()
-		}
-		return
+	// Direct launches (including old -window shortcuts) go through the
+	// studio so its lifetime and recovery policy are always the same.
+	if exe, e := os.Executable(); e == nil {
+		_ = exec.Command(filepath.Join(filepath.Dir(exe), "MorphWheels.exe")).Start()
 	}
-	if e := run(); e != nil {
-		windows.MessageBox(0, str(e.Error()), str("MorphWheels"), 16)
-		os.Exit(1)
-	}
-}
-func run() error {
-	url := current()
-	if url == "" {
-		return errors.New("Сеанс завершён. Запусти MorphWheels заново.")
-	}
-	lock, e := windows.CreateMutex(nil, false, str(`Local\MorphWheels.Client.0191`))
-	if lock != 0 {
-		defer windows.CloseHandle(lock)
-	}
-	if e == windows.ERROR_ALREADY_EXISTS {
-		for i := 0; i < 25; i++ {
-			if h := win("FindWindowW", uintptr(unsafe.Pointer(str(name))), 0); h != 0 {
-				if win("IsIconic", h) != 0 {
-					win("ShowWindow", h, 9)
-				}
-				win("SetForegroundWindow", h)
-				return nil
-			}
-			time.Sleep(80 * time.Millisecond)
-		}
-		return nil
-	}
-	if e != nil {
-		return e
-	}
-	exe, e := os.Executable()
-	if e != nil {
-		return e
-	}
-	// The supervisor keeps the single-instance mutex while a hung or failed
-	// WebView2 process is replaced. Never send the session URL as an argument.
-	if dir, e := os.UserCacheDir(); e == nil {
-		_ = os.MkdirAll(filepath.Join(dir, "MorphWheels"), 0700)
-		_ = os.WriteFile(filepath.Join(dir, "MorphWheels", "client.log"), []byte("MorphWheels 0.22.0\n"), 0600)
-	}
-	for _, arg := range []string{"-view", "-fresh-view"} {
-		if current() != url {
-			return nil
-		}
-		trace("launch " + arg)
-		if err := exec.Command(exe, arg).Run(); err == nil {
-			return nil
-		} else {
-			if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 16 {
-				return errors.New("Для окна нужен Microsoft Edge WebView2 Runtime. Повтори установку MorphWheels или восстанови WebView2 Evergreen.")
-			}
-			trace("client " + err.Error())
-		}
-	}
-	return errors.New("Не удалось отобразить интерфейс. Проверь Microsoft Edge WebView2 Runtime и повторно открой MorphWheels. Диагностика сохранена в %LOCALAPPDATA%\\MorphWheels\\client.log")
 }
 
 func trace(message string) {
@@ -185,6 +128,7 @@ func view(url string, fresh bool) error {
 	app.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny)
 	var loaded atomic.Bool
 	var splash loader
+	var power panelPower
 	var h uintptr
 	var closing atomic.Bool
 	watchdog := time.AfterFunc(24*time.Second, func() {
@@ -211,12 +155,15 @@ func view(url string, fresh bool) error {
 						app.Focus()
 					}
 				}
+				if win("IsIconic", h) != 0 {
+					power.hide(h, app)
+				}
 				splash.end(h)
 				watchdog.Stop()
 				trace("UI ready")
 			}
 		case "mw-ui-failed":
-			if !loaded.Load() {
+			if !closing.Load() && !loaded.Load() {
 				trace("frontend startup failed")
 				os.Exit(14)
 			}
@@ -226,6 +173,9 @@ func view(url string, fresh bool) error {
 		trace("navigation complete")
 	}
 	app.ProcessFailedCallback = func(_ *edge.ICoreWebView2, args *edge.ICoreWebView2ProcessFailedEventArgs) {
+		if closing.Load() {
+			return
+		}
 		kind, err := args.GetProcessFailedKind()
 		trace(fmt.Sprintf("process failure %d", kind))
 		if err == nil && (kind == edge.COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED || kind == edge.COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
@@ -238,6 +188,10 @@ func view(url string, fresh bool) error {
 	proc := windows.NewCallback(func(h, m, w, l uintptr) uintptr {
 		switch m {
 		case 0x113: // WM_TIMER
+			if w == suspendTimer {
+				power.sleep(h, app)
+				return 0
+			}
 			if w == loadingTimer {
 				splash.tick(h)
 				return 0
@@ -259,6 +213,7 @@ func view(url string, fresh bool) error {
 				return 0
 			}
 		case 2:
+			power.cancel(h)
 			splash.end(h)
 			ready = false
 			win("PostQuitMessage", 0)
@@ -269,10 +224,9 @@ func view(url string, fresh bool) error {
 			}
 			if ready && loaded.Load() {
 				if w == 1 {
-					_ = app.Hide()
+					power.hide(h, app)
 				} else {
-					app.Resize()
-					_ = app.Show()
+					power.wake(h, app)
 				}
 			}
 		case 3:
@@ -291,7 +245,9 @@ func view(url string, fresh bool) error {
 				splash.end(h)
 				return 0
 			}
-			app.ShuttingDown()
+			power.cancel(h)
+			ready = false
+			closeController(app)
 			win("DestroyWindow", h)
 			return 0
 		}

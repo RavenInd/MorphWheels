@@ -30,7 +30,7 @@ func processNamed(process string) (uint32, bool) {
 	p.Size = uint32(unsafe.Sizeof(p))
 	e = windows.Process32First(h, &p)
 	for e == nil {
-		if strings.EqualFold(windows.UTF16ToString(p.ExeFile[:]), process) {
+		if sameProcessName(p.ExeFile[:], process) {
 			return p.ProcessID, true
 		}
 		e = windows.Process32Next(h, &p)

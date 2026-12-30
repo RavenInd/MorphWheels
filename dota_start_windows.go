@@ -100,11 +100,14 @@ func watchDota() error {
 				return e
 			}
 		}
-		if pid == 0 {
-			time.Sleep(140 * time.Millisecond)
-		} else {
-			time.Sleep(time.Second)
+		// Only a staged legacy voice configuration needs the fast scan.
+		// Unknown state (including permission errors) keeps the previous cadence.
+		legacy := false
+		if known && pid == 0 && validSteamID.MatchString(active) {
+			_, e := os.Lstat(backupFile(filepath.Dir(file), active) + ".ready")
+			legacy = !os.IsNotExist(e)
 		}
+		time.Sleep(watcherInterval(pid, known, legacy))
 	}
 	return nil
 }

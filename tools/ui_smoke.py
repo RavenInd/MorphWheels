@@ -145,16 +145,16 @@ def check(page,url):
             }''',phase)
             assert (ru if lang=='ru' else en) in value, value
             assert button==(phase==15)
-        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD20=t}})}''')
+        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD21=t}})}''')
         q['report']={'step':'one_restart','attempt':2,'restored':True,'writes':1,'first':True,'second':False,'ready':False}
-        click('copyD20')
-        expect(page.locator('#toast')).to_contain_text('D20')
+        click('copyD21')
+        expect(page.locator('#toast')).to_contain_text('D21')
         del q['report']
-        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD20')
-        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD20')
-        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD20')
-        assert 'MorphWheels D20' in page.evaluate('window.copiedD20')
-        assert 'Microphone USB' not in page.evaluate('window.copiedD20')
+        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD21')
+        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD21')
+        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD21')
+        assert 'MorphWheels D21' in page.evaluate('window.copiedD21')
+        assert 'Microphone USB' not in page.evaluate('window.copiedD21')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
             const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})
@@ -300,6 +300,24 @@ def check(page,url):
       return packFile.Version===1 && !it.Clip && it.Sound.startsWith('UklGR') &&
         pack().Wheels[1].Items[1].Clip.Item===1 && !pack().Wheels[1].Items[1].Sound
     }""")
+    # Shrink the surface while hidden, then redraw the same draft on resume.
+    click('r1')
+    click('edit')
+    page.locator('#items .label').first.fill('test draft')
+    assert page.evaluate('''()=>{
+      const draft=document.querySelector('#draft')
+      const size=draft.width
+      Object.defineProperty(document,'hidden',{configurable:true,get:()=>true})
+      document.dispatchEvent(new Event('visibilitychange'))
+      if(draft.width!==1||document.querySelector('#wheel').width!==1)return false
+      delete document.hidden
+      document.dispatchEvent(new Event('visibilitychange'))
+      return draft.width===size && size>=640 && draft.width===draft.height &&
+             draft.getContext('2d').getImageData(size/2,size/2,1,1).data[3]>0
+    }''')
+    assert page.locator('#items .label').first.input_value()=='test draft'
+    page.evaluate('()=>{changed=false;closeModal()}')
+    page.wait_for_selector('#modal',state='hidden')
     # Reproduce startup while the native window still covers the browser.
     page.add_init_script("""{Object.defineProperty(document,'hidden',{get:()=>true})}""")
     page.reload()

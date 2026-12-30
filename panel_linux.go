@@ -159,3 +159,5 @@ func runPanel() error {
 	main()
 	return failure
 }
+
+func reopenPanel(url string) error { return openPanel(url) }

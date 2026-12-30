@@ -315,6 +315,12 @@ func native(ctx context.Context, a *app) error {
 				tray(h, 0)
 				return 0
 			}
+			if msg == openEditorMessage {
+				if !a.st.leaving() {
+					go openPanel(a.st.url)
+				}
+				return 0
+			}
 			if msg == 0x8051 {
 				switch l & 0xffff {
 				case 0x202:
@@ -450,6 +456,35 @@ func native(ctx context.Context, a *app) error {
 		return fmt.Errorf("CreateWindowExW")
 	}
 	defer user("DestroyWindow", hwnd)
+	// Mouse movement can otherwise wake us thousands of times a second
+	// on the desktop. Keep keyboard input and the tray message pump alive.
+	mouseRegistered := false
+	var retryMouse time.Time
+	syncMouse := func() {
+		want := a.st.game.Load() || a.st.gate == nil
+		if want == mouseRegistered || !retryMouse.IsZero() && time.Now().Before(retryMouse) {
+			return
+		}
+		dev := inputDevice{Page: 1, Usage: 2, Flags: 0x100, Window: hwnd}
+		if !want {
+			dev.Flags = 1
+			dev.Window = 0
+		} // RIDEV_REMOVE
+		if user("RegisterRawInputDevices", uintptr(unsafe.Pointer(&dev)), 1, unsafe.Sizeof(dev)) == 0 {
+			if want && retryMouse.IsZero() {
+				a.st.note("Windows не зарегистрировала дополнительные клавиши мыши")
+			}
+			retryMouse = time.Now().Add(5 * time.Second)
+			return
+		}
+		retryMouse = time.Time{}
+		mouseRegistered = want
+		if !want {
+			manual.end()
+			held[5], held[6] = false, false
+			hardware[5], hardware[6] = false, false
+		}
+	}
 	if a.overlay {
 		// Raw Input does not suppress game keys. Optional SendInput lives in desktop_windows.go.
 		dev := inputDevice{Page: 1, Usage: 6, Flags: 0x100, Window: hwnd}
@@ -457,10 +492,6 @@ func native(ctx context.Context, a *app) error {
 			return fmt.Errorf("Raw Input registration failed")
 		}
 		if a.st != nil {
-			mouseDevice := inputDevice{Page: 1, Usage: 2, Flags: 0x100, Window: hwnd}
-			if user("RegisterRawInputDevices", uintptr(unsafe.Pointer(&mouseDevice)), 1, unsafe.Sizeof(mouseDevice)) == 0 {
-				a.st.note("Windows не зарегистрировала дополнительные клавиши мыши")
-			}
 			canInput := func() bool { return a.inputAllowed() && eligible() && checkDota(target) == "" }
 			a.deliver = func(_ wheel.Key, label, bind string) error {
 				return deliverChat(hwnd, label, bind, a.active.lib.Options.TextMode == "send", canInput)
@@ -483,6 +514,9 @@ func native(ctx context.Context, a *app) error {
 	}
 	for running && ctx.Err() == nil {
 		if a.st != nil {
+			if a.overlay {
+				syncMouse()
+			}
 			if a.st.stopping.Load() {
 				manual.end()
 			}
@@ -565,7 +599,16 @@ func native(ctx context.Context, a *app) error {
 		} else {
 			if a.overlay && a.cancel == nil && manual.key == 0 && a.trigger == "" {
 				// Wake on queued input immediately, even while the overlay is idle.
-				user("MsgWaitForMultipleObjectsEx", 0, 0, 75, 0x04ff, 4)
+				wait := uintptr(75)
+				if a.st != nil {
+					if !a.st.game.Load() {
+						wait = 200
+					}
+					if !visible {
+						a.retireDials(time.Now(), a.st.matchAllowed())
+					}
+				}
+				user("MsgWaitForMultipleObjectsEx", 0, 0, wait, 0x04ff, 4)
 			} else {
 				time.Sleep(12 * time.Millisecond)
 			}

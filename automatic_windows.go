@@ -18,13 +18,6 @@ import (
 	"time"
 )
 
-func openPanel(_ string) error {
-	path, e := os.Executable()
-	if e != nil {
-		return e
-	}
-	return launchWorker(filepath.Join(filepath.Dir(path), "MorphWheelsClient.exe"), "-window")
-}
 func hasRuntime() bool {
 	v, e := webviewloader.GetAvailableCoreWebView2BrowserVersionString("")
 	return e == nil && v != "" && v != "0.0.0.0"

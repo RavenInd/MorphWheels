@@ -22,6 +22,8 @@ pin=$(sha256sum dist/MorphSession.exe | cut -d ' ' -f 1)
 export GOOS=windows GOARCH=amd64 CGO_ENABLED=0
 go build -mod=vendor -trimpath -buildvcs=false -ldflags "-s -w -H windowsgui -X main.quadHash=$pin" -o dist/MorphWheels.exe .
 go build -mod=vendor -trimpath -buildvcs=false -ldflags '-s -w -H windowsgui' -o dist/MorphWheelsClient.exe ./cmd/client
+# Companion sampler for a Windows A/B run. Never installed with the app.
+go build -mod=vendor -trimpath -buildvcs=false -ldflags '-s -w -H windowsgui' -o dist/MorphWheels-D21-Perf.exe ./cmd/perf
 makensis -INPUTCHARSET UTF8 installer/setup.nsi
 python3 tools/check_setup.py dist/MorphWheels-0.22.0-Setup.exe
-sha256sum dist/MorphWheels{,Client}.exe dist/MorphSession.exe dist/MorphAudio{Send.exe,Capture.dll} voice/session/MorphWheelsCheck.dll dist/MorphWheels-0.22.0-Setup.exe > dist/SHA256SUMS
+sha256sum dist/MorphWheels-D21-Perf.exe dist/MorphWheels{,Client}.exe dist/MorphSession.exe dist/MorphAudio{Send.exe,Capture.dll} voice/session/MorphWheelsCheck.dll dist/MorphWheels-0.22.0-Setup.exe > dist/SHA256SUMS

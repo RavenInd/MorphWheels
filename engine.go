@@ -22,6 +22,7 @@ type live struct {
 	selected     int
 	lastSlot     map[int]int
 	cache        map[int]*render.Dial
+	idleFrom     time.Time
 	lastCommit   [2]time.Time
 	deadline     time.Time
 	pttDown      time.Time
