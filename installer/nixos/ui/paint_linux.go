@@ -265,7 +265,7 @@ func (c canvas) paint(m *model) {
 	switch m.page {
 	case "welcome":
 		c.dial()
-		c.text(42, 123, -13, pink, "0.22.0   /   СБОРКА 28")
+		c.text(42, 123, -13, pink, "0.22.0   /   СБОРКА 29")
 		c.text(40, 175, -39, paper, "Колёса чата")
 		c.text(40, 222, -39, pink, "для Dota 2")
 		c.text(42, 265, 17, grey, "Настроим Dota 2 в Steam и запуск")
@@ -274,7 +274,7 @@ func (c canvas) paint(m *model) {
 		c.panel(61, 352, 8, 8, 4, pink, pink)
 		c.text(82, 361, 15, grey, "Закрой игры. Если нужно, мастер перезапустит Steam.")
 	case "upgrade":
-		c.text(42, 126, -13, pink, "NIXOS    /    0.22.0   ·   28")
+		c.text(42, 126, -13, pink, "NIXOS    /    0.22.0   ·   29")
 		c.text(41, 171, -30, paper, "Установлена другая сборка")
 		c.text(42, 213, 17, grey, "Закрой игры и заверши MorphWheels через меню.")
 		c.text(42, 240, 17, grey, "Личные паки и настройки сохранятся. При необходимости")

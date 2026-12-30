@@ -58,8 +58,8 @@ def check(page,url):
     page.wait_for_selector('#wheel')
     assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
     expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
-    expect(page.locator('#buildTag')).to_have_text('v0.22.0.28')
-    assert page.locator('#packList option').all_text_contents()==['Саппорт','Кор','Техподдержка','Комментатор']
+    expect(page.locator('#buildTag')).to_have_text('v0.22.0.29')
+    assert page.locator('#packList option').all_text_contents()==['Саппорт','Кор','Комментатор']
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
     for lang in ('ru','en'):
@@ -153,7 +153,7 @@ def check(page,url):
         assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedAudioReport')
         assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedAudioReport')
         assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedAudioReport')
-        assert 'MorphWheels 0.22.0.28' in page.evaluate('window.copiedAudioReport')
+        assert 'MorphWheels 0.22.0.29' in page.evaluate('window.copiedAudioReport')
         assert 'Microphone USB' not in page.evaluate('window.copiedAudioReport')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
@@ -258,15 +258,15 @@ def check(page,url):
         assert saved.value.ok
         expect(pepper).to_be_checked()
         click('home')
-        expect(page.locator('#packList option')).to_have_count(6)
-        assert page.locator('#packList option').all_text_contents()[4:]==['Чёрный Мастер','Белый Мастер']
+        expect(page.locator('#packList option')).to_have_count(5)
+        assert page.locator('#packList option').all_text_contents()[3:]==['Чёрный Мастер','Белый Мастер']
         with page.expect_response(lambda r:r.url.endswith('/adjust')) as activated:
-            page.locator('#packList').select_option('5')
+            page.locator('#packList').select_option('4')
         assert activated.value.ok
-        expect(page.locator('#packList')).to_have_value('5')
+        expect(page.locator('#packList')).to_have_value('4')
         page.reload()
         page.wait_for_selector('#wheel')
-        expect(page.locator('#packList')).to_have_value('5')
+        expect(page.locator('#packList')).to_have_value('4')
         menu('tabsettings')
         click('stockPanel')
         expect(pepper).to_be_checked()
@@ -276,7 +276,7 @@ def check(page,url):
         assert saved.value.ok
         expect(page.locator('#toast')).to_contain_text('Саппорт')
         click('home')
-        expect(page.locator('#packList option')).to_have_count(4)
+        expect(page.locator('#packList option')).to_have_count(3)
         expect(page.locator('#packList')).to_have_value('0')
         menu('gameActions')
         page.wait_for_selector('#TextMode')

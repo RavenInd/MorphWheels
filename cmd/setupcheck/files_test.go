@@ -29,11 +29,11 @@ func TestCheckPayload(t *testing.T) {
 	oldExpected, oldPrevious := expected, previous
 	defer func() { expected, previous = oldExpected, oldPrevious }()
 	previous = hex.EncodeToString(h.Sum(nil))
-	if got := payload(dir); !strings.HasPrefix(got, "Build 27") {
+	if got := payload(dir); !strings.HasPrefix(got, "Build 28") {
 		t.Fatal(got)
 	}
 	expected, previous = previous, ""
-	if got := payload(dir); !strings.HasPrefix(got, "Build 28") {
+	if got := payload(dir); !strings.HasPrefix(got, "Build 29") {
 		t.Fatal(got)
 	}
 	f := filepath.Join(dir, assets[0])

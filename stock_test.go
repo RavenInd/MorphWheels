@@ -16,7 +16,7 @@ func TestStockContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := []string{supportPack, corePack, "Техподдержка", "Комментатор"}
+	names := []string{supportPack, corePack, "Комментатор"}
 	if len(l.Packs) != len(names) || l.StockVersion != stockVersion {
 		t.Fatal("missing standard packs")
 	}
@@ -46,7 +46,7 @@ func TestStockContent(t *testing.T) {
 			}
 		}
 	}
-	if len(clips) != 60 {
+	if len(clips) != 40 {
 		t.Fatal(len(clips))
 	}
 }
@@ -58,7 +58,7 @@ func TestStockConflictsAndRestore(t *testing.T) {
 	}
 	personal := Profile{Name: "  ТЕХподдержка  ", Wheels: []Ring{{Name: "Custom", Kind: "team", Key: "F3", Enabled: true, Items: []Entry{{Text: "проверка"}}}}}
 	l.Active = 2
-	l.Packs[2] = personal
+	l.Packs = slices.Insert(l.Packs, 2, personal)
 	l.Packs[1].Wheels[1].Items[1].Sound = bytes.Clone(l.Packs[1].Wheels[1].Items[1].Sound)
 	l.Packs[1].Wheels[1].Items[1].Sound[103] ^= 1
 	l.Packs[0].Wheels[1].Key = "F4"
@@ -77,7 +77,7 @@ func TestStockConflictsAndRestore(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(next.lib.Packs) != 7 || !reflect.DeepEqual(next.lib.Packs[:4], l.Packs) || next.lib.Active != 2 || next.lib.Options != l.Options || next.lib.Revision != l.Revision+1 {
+	if len(next.lib.Packs) != 6 || !reflect.DeepEqual(next.lib.Packs[:4], l.Packs) || next.lib.Active != 2 || next.lib.Options != l.Options || next.lib.Revision != l.Revision+1 {
 		t.Fatal("overwrote custom material or settings")
 	}
 	if again, e := upgradeStock(next); e != nil || again != next {
@@ -91,12 +91,12 @@ func TestStockConflictsAndRestore(t *testing.T) {
 		}
 	}
 	short := next.lib
-	short.Packs = slices.Clone(short.Packs[:6])
+	short.Packs = slices.Clone(short.Packs[:5])
 	shortS, e := compile(short)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if again, e := upgradeStock(shortS); e != nil || again != shortS || len(again.lib.Packs) != 6 {
+	if again, e := upgradeStock(shortS); e != nil || again != shortS || len(again.lib.Packs) != 5 {
 		t.Fatal("deleted pack came back at restart")
 	}
 	st := studioFixture(t)
@@ -106,7 +106,7 @@ func TestStockConflictsAndRestore(t *testing.T) {
 	}
 	for n := 0; n < 2; n++ {
 		state, e := st.restoreStock(short.Revision + n)
-		if e != nil || len(state.Packs) != 7 || state.Packs[6].Wheels[1].Items[0].Sound != nil || state.Packs[6].Wheels[1].Items[0].Clip == nil {
+		if e != nil || len(state.Packs) != 6 || state.Packs[5].Wheels[1].Items[0].Sound != nil || state.Packs[5].Wheels[1].Items[0].Clip == nil {
 			t.Fatal(n, "editor restore", e)
 		}
 	}
@@ -126,7 +126,7 @@ func TestStockSlotsDoNotDisplacePersonalPacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated, err := upgradeStock(old); err != nil || len(updated.lib.Packs) != 36 || !reflect.DeepEqual(updated.lib.Packs[:32], old.lib.Packs) || len(old.lib.Packs) != 32 || old.lib.StockVersion != 0 {
+	if updated, err := upgradeStock(old); err != nil || len(updated.lib.Packs) != 35 || !reflect.DeepEqual(updated.lib.Packs[:32], old.lib.Packs) || len(old.lib.Packs) != 32 || old.lib.StockVersion != 0 {
 		t.Fatal("partial migration")
 	}
 }
@@ -149,7 +149,7 @@ func TestStockRC1(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(next.lib.Packs) != 4 || next.lib.Active != 1 || next.lib.Options != old.lib.Options || next.lib.Packs[0].Wheels[0].Enabled || next.lib.Packs[1].Wheels[1].Items[2].Gain != 38 || next.shortcuts["F6"] != (mapping{index: 1, random: true}) {
+	if len(next.lib.Packs) != 3 || next.lib.Active != 1 || next.lib.Options != old.lib.Options || next.lib.Packs[0].Wheels[0].Enabled || next.lib.Packs[1].Wheels[1].Items[2].Gain != 38 || next.shortcuts["F6"] != (mapping{index: 1, random: true}) {
 		t.Fatal("RC1 state lost")
 	}
 	fresh, err := defaults()

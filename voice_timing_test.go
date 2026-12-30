@@ -109,65 +109,73 @@ func TestBuiltInPacksHold(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-time simulated playback")
 	}
-	for _, c := range []struct {
-		i        int
-		key, hot string
-	}{{0, "MOUSE4", "F11"}, {1, "MOUSE5", "F11"}, {2, "MOUSE4", "F11"}, {2, "MOUSE5", "F7"}, {3, "MOUSE4", "F11"}, {3, "MOUSE5", "F7"}} {
-		i, key := c.i, c.key
-		t.Run(key+"-"+c.hot, func(t *testing.T) {
-			t.Parallel()
-			s := studioFixture(t)
-			l, e := defaults()
-			if e != nil {
-				t.Fatal(e)
+	catalog, err := defaults()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range catalog.Packs {
+		for _, w := range p.Wheels {
+			if w.Kind != "sound" {
+				continue
 			}
-			initial, e := compile(l)
-			if e != nil {
-				t.Fatal(e)
-			}
-			s.current.Store(initial)
-			l.Active = i
-			l.Options.Direct = false
-			l.Options.LocalPTT = true
-			s.bindings.Store(&dotakeys.Keys{TeamPTT: key})
-			if e := s.store(l); e != nil {
-				t.Fatal(e)
-			}
-			a := &app{live: live{st: s}, overlay: true, done: make(chan result, 1)}
-			a.syncLibrary()
-			var down, up int
-			a.ptt = func(binding string) (func() error, error) {
-				if binding != key {
-					t.Fatal(binding)
-				}
-				down++
-				return func() error { up++; return nil }, nil
-			}
-			a.play = func(ctx context.Context, r audio.Route, pcm []byte) error {
-				for _, v := range pcm {
-					if v != 0 {
-						return nil
+			hot := w.Key
+			for _, key := range []string{"MOUSE4", "MOUSE5"} {
+				t.Run(p.StockID+"/"+key+"-"+hot, func(t *testing.T) {
+					t.Parallel()
+					s := studioFixture(t)
+					l, e := defaults()
+					if e != nil {
+						t.Fatal(e)
 					}
-				}
-				return errors.New("all zero")
+					initial, e := compile(l)
+					if e != nil {
+						t.Fatal(e)
+					}
+					s.current.Store(initial)
+					l.Active = i
+					l.Options.Direct = false
+					l.Options.LocalPTT = true
+					s.bindings.Store(&dotakeys.Keys{TeamPTT: key})
+					if e := s.store(l); e != nil {
+						t.Fatal(e)
+					}
+					a := &app{live: live{st: s}, overlay: true, done: make(chan result, 1)}
+					a.syncLibrary()
+					var down, up int
+					a.ptt = func(binding string) (func() error, error) {
+						if binding != key {
+							t.Fatal(binding)
+						}
+						down++
+						return func() error { up++; return nil }, nil
+					}
+					a.play = func(ctx context.Context, r audio.Route, pcm []byte) error {
+						for _, v := range pcm {
+							if v != 0 {
+								return nil
+							}
+						}
+						return errors.New("all zero")
+					}
+					if !a.begin(hot, wheel.Point{}) {
+						t.Fatal(key)
+					}
+					a.finish(hot, wheel.Point{Y: -210}, true)
+					select {
+					case result := <-a.done:
+						a.done <- result
+					case <-time.After(15 * time.Second):
+						t.Fatal("missing playback result")
+					}
+					a.poll()
+					a.wg.Wait()
+					r := s.lastClip.Load()
+					if down != 1 || up != 1 || r == nil || r.Result != "complete" || r.HeldMs < r.ClipMs+550 {
+						t.Fatal(down, up, r)
+					}
+					t.Logf("simulated %s, embedded WAV %d ms, requested hold %d ms", key, r.ClipMs, r.HeldMs)
+				})
 			}
-			if !a.begin(c.hot, wheel.Point{}) {
-				t.Fatal(key)
-			}
-			a.finish(c.hot, wheel.Point{Y: -210}, true)
-			select {
-			case result := <-a.done:
-				a.done <- result
-			case <-time.After(15 * time.Second):
-				t.Fatal("missing playback result")
-			}
-			a.poll()
-			a.wg.Wait()
-			r := s.lastClip.Load()
-			if down != 1 || up != 1 || r == nil || r.Result != "complete" || r.HeldMs < r.ClipMs+550 {
-				t.Fatal(down, up, r)
-			}
-			t.Logf("simulated %s, embedded WAV %d ms, requested hold %d ms", key, r.ClipMs, r.HeldMs)
-		})
+		}
 	}
 }

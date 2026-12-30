@@ -56,7 +56,7 @@ func serviceLibrary(file string, remove bool) error {
 			}
 			next, e = personalOnly(old.lib)
 		} else {
-			if old.lib.StockVersion == stockVersion {
+			if old.lib.StockVersion == stockVersion && !old.lib.retiredStock {
 				continue
 			}
 			updated, err := upgradeStock(old)

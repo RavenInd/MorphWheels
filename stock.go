@@ -52,9 +52,12 @@ func readStockPack(id string) (Profile, error) {
 	return p, nil
 }
 
-// Digests of the actual v1 exports from RC1, including every label, text
-// and canonical WAV. Never infer ownership from a title or a '+' suffix.
-var previousStock = map[string]string{
-	supportPack: "1be8735742fe2ecee2222b803e43f800b3f8b99f171d89fa27812234af1d0496",
-	corePack:    "ccd4e32a14aebfa84410946317747dfd5b0f3505f26f1814a978d30d80b242c0",
+const retiredHelpdesk = "helpdesk"
+
+// Exact v1 exports, RC1 followed by Build 27 where applicable.
+var previousStock = map[string][]string{
+	"support":       {"1be8735742fe2ecee2222b803e43f800b3f8b99f171d89fa27812234af1d0496", "6eae140e3c0e3bedf22a06a2860ab532b32fa1cbf3af26550e2afc386bed24ec"},
+	"core":          {"ccd4e32a14aebfa84410946317747dfd5b0f3505f26f1814a978d30d80b242c0", "9102277c764b282e6e67bd45ecd6a4ba1eef78f9127e3d679d3223bac91fd193"},
+	"matchday":      {"88653070546af8bfc7e1e56f293b5ba659ffa11178d54b050750c586cc0dbb7d"},
+	retiredHelpdesk: {"9050451759894eee30c34d4e33b913e0bd427475a50636107d7f396b8ec81739"},
 }

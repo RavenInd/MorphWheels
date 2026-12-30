@@ -13,7 +13,7 @@ golang.org/x/image v0.45.0
 golang.org/x/sys v0.47.0
 golang.org/x/text v0.41.0
 
-The four Russian starter packs contain original text and synthetic speech generated with Sound for MorphWheels. The application includes the edited WAV recordings only. The two optional English Master packs reuse original text and synthetic speech from the GachiDuo project archives. No speaker profiles, voice models or generation state are distributed.
+The three Russian starter packs contain original text and synthetic speech generated with Sound for MorphWheels. The application includes the edited WAV recordings only. The two optional English Master packs reuse original text and synthetic speech from the GachiDuo project archives. No speaker profiles, voice models or generation state are distributed.
 
 Windows: NSIS installer, MinGW-w64 and GCC runtime notices. MorphAudio diagnostics and MorphSession share the MIT text below. Linux: morphvoice uses PipeWire headers and dynamically links the system library. The PipeWire notice describes the Debian development headers used to build the packaged helper. Nix supplies runtime libraries.
 

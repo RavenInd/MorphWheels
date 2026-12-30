@@ -64,6 +64,7 @@ type Library struct {
 	Stock                     []stockSlot `json:",omitempty"`
 	hidden                    []stockSlot
 	fromSlots                 bool
+	retiredStock              bool // An obsolete slot was removed while decoding a v2 file.
 }
 type mapping struct {
 	index  int
@@ -151,14 +152,12 @@ func defaults() (Library, error) {
 		}
 		l.Packs = append(l.Packs, p)
 	}
-	for _, id := range []string{"helpdesk", "matchday"} {
-		p, e := readStockPack(id)
-		p.StockID = id
-		if e != nil {
-			return l, e
-		}
-		l.Packs = append(l.Packs, p)
+	p, e := readStockPack("matchday")
+	if e != nil {
+		return l, e
 	}
+	p.StockID = "matchday"
+	l.Packs = append(l.Packs, p)
 	return l, nil
 }
 

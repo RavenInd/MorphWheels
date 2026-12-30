@@ -157,6 +157,7 @@ func compactLibrary(l Library) (Library, error) {
 	dst.Packs = []Profile{}
 	dst.Stock = slices.Clone(l.hidden)
 	dst.hidden = nil
+	dst.retiredStock = false
 	seen := map[string]bool{}
 	for _, s := range dst.Stock {
 		if s.Index != -1 || !isMaster(s.ID) || seen[s.ID] || l.Options.Pepper {
@@ -213,6 +214,7 @@ func expandLibrary(d Library) (Library, error) {
 	}
 	l.Packs = make([]Profile, n)
 	seen := map[string]bool{}
+	retired := -1
 	for _, slot := range d.Stock {
 		if seen[slot.ID] || slot.Index < -1 || slot.Index >= n || (slot.Index < 0) != (!d.Options.Pepper && isMaster(slot.ID)) {
 			return Library{}, errSlots
@@ -228,6 +230,13 @@ func expandLibrary(d Library) (Library, error) {
 		if l.Packs[slot.Index].StockID != "" {
 			return Library{}, errSlots
 		}
+		// Reserve the original index until all slot positions and personal
+		// profiles have been validated. The retired WAVs are no longer shipped.
+		if slot.ID == retiredHelpdesk {
+			retired = slot.Index
+			l.Packs[retired].StockID = slot.ID
+			continue
+		}
 		p, e := slot.materialize()
 		if e != nil {
 			return Library{}, e
@@ -241,6 +250,25 @@ func expandLibrary(d Library) (Library, error) {
 			l.Packs[i] = d.Packs[j]
 			j++
 		}
+	}
+	if retired >= 0 {
+		if l.Active < 0 || l.Active >= n {
+			return Library{}, errSlots
+		}
+		l.Packs = slices.Delete(l.Packs, retired, retired+1)
+		if l.Active == retired {
+			l.Active = 0
+		} else if l.Active > retired {
+			l.Active--
+		}
+		if len(l.Packs) == 0 {
+			fresh, e := defaults()
+			if e != nil {
+				return Library{}, e
+			}
+			l.Packs = fresh.Packs
+		}
+		l.retiredStock = true
 	}
 	return l, nil
 }

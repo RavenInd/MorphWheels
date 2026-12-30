@@ -35,31 +35,36 @@ func legacyID(p Profile, all []Profile) string {
 		if sameContent(p, base) {
 			return base.StockID
 		}
-		if digest, ok := previousStock[base.Name]; ok && matchesRC1(p, base, digest) {
+		if matchesLegacyExport(p, base.Name, previousStock[base.StockID]) {
 			return base.StockID
 		}
+	}
+	if stockName(p.Name, "Техподдержка") && matchesLegacyExport(p, "Техподдержка", previousStock[retiredHelpdesk]) {
+		return retiredHelpdesk
 	}
 	return ""
 }
 
-func matchesRC1(p, base Profile, digest string) bool {
-	normalized := base
-	normalized.Wheels = slices.Clone(base.Wheels)
-	for i, w := range p.Wheels {
-		b := &normalized.Wheels[i]
-		if w.Name != b.Name || w.Kind != b.Kind || len(w.Items) != len(b.Items) {
-			return false
-		}
-		b.Items = slices.Clone(b.Items)
-		for j, it := range w.Items {
-			if it.Label != b.Items[j].Label || it.Text != b.Items[j].Text {
-				return false
-			}
-			b.Items[j].Sound = it.Sound
+// v1 had no ownership metadata. Allow only changes to controls on a
+// recognized export. Do not load or ship an obsolete recording to match it.
+func matchesLegacyExport(p Profile, name string, digests []string) bool {
+	keys := [...]string{"F10", "F11", "F8", "F7"}
+	random := [...]string{"F9", "F12", "", ""}
+	if len(digests) == 0 || len(p.Wheels) > len(keys) {
+		return false
+	}
+	p.Name = name
+	p.Wheels = slices.Clone(p.Wheels)
+	for i := range p.Wheels {
+		w := &p.Wheels[i]
+		w.Key, w.Random, w.Enabled = keys[i], random[i], true
+		w.Items = slices.Clone(w.Items)
+		for j := range w.Items {
+			w.Items[j].Gain = 100
 		}
 	}
 	h := sha256.New()
-	return writePack(h, normalized) == nil && fmt.Sprintf("%x", h.Sum(nil)) == digest
+	return writePack(h, p) == nil && slices.Contains(digests, fmt.Sprintf("%x", h.Sum(nil)))
 }
 
 // This one-time step never processes a v2 personal profile, even if an
@@ -138,7 +143,7 @@ func refreshStock(l Library, restore bool) (Library, error) {
 			next.Packs = append(next.Packs, p)
 			continue
 		}
-		if isMaster(p.StockID) && !l.Options.Pepper {
+		if p.StockID == retiredHelpdesk || isMaster(p.StockID) && !l.Options.Pepper {
 			continue
 		}
 		if _, ok := seen[p.StockID]; !ok {
@@ -172,6 +177,14 @@ func refreshStock(l Library, restore bool) (Library, error) {
 
 func upgradeStock(s *session) (*session, error) {
 	if s.lib.StockVersion == stockVersion {
+		if s.lib.retiredStock {
+			// The v2 reader already removed the slot. Keep deleted packs
+			// deleted and preserve the v2 format for a Build 28 rollback.
+			l := s.lib
+			l.retiredStock = false
+			l.Revision++
+			return compileExisting(l, l.Packs)
+		}
 		return s, nil
 	}
 	l, e := refreshStock(s.lib, true)

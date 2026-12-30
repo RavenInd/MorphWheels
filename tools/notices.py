@@ -28,7 +28,7 @@ def render():
         "MorphWheels 0.22.0 / third-party notices",
         "Go runtime and Go fonts (golang.org/x/image). UI font: Manrope.\n"
         "Go modules in the vendored source tree (platforms use different subsets):\n" + "\n".join(deps),
-        "The four Russian starter packs contain original text and synthetic speech generated "
+        "The three Russian starter packs contain original text and synthetic speech generated "
         "with Sound for MorphWheels. The application includes the edited WAV recordings only. "
         "The two optional English Master packs reuse original text and synthetic speech "
         "from the GachiDuo project archives. "

@@ -39,7 +39,7 @@ func TestRolePackMigration(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s.lib.Packs[0].Name != "Саппорт" || !reflect.DeepEqual(s.lib.Packs[1], l.Packs[1]) || s.lib.Active != 1 || s.shortcuts["F6"] != (mapping{index: 0}) || len(s.lib.Packs) != 7 {
+	if s.lib.Packs[0].Name != "Саппорт" || !reflect.DeepEqual(s.lib.Packs[1], l.Packs[1]) || s.lib.Active != 1 || s.shortcuts["F6"] != (mapping{index: 0}) || len(s.lib.Packs) != 6 {
 		t.Fatal("edited pack renamed or displaced")
 	}
 	if e = saveLibrary(file, s.lib); e != nil {
@@ -60,7 +60,7 @@ func TestRolePackNameConflicts(t *testing.T) {
 		l.Packs = []Profile{{Name: name}}
 		l.StockVersion = 0
 		got, e := refreshStock(l, true)
-		if e != nil || len(got.Packs) != 5 || got.Packs[0].StockID != "" || got.Packs[0].Name != name {
+		if e != nil || len(got.Packs) != 4 || got.Packs[0].StockID != "" || got.Packs[0].Name != name {
 			t.Fatal(name, e)
 		}
 	}
