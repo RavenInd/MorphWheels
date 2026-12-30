@@ -28,6 +28,17 @@ vacant(){ [[ ! -e $1 && ! -L $1 ]]; }
 owned_root(){ [[ -L $1 && $(readlink -- "$1") =~ ^/nix/store/[a-z0-9]{32}-morphwheels-[0-9.]+$ ]]; }
 root_ok(){ [[ -L $current && $(readlink -- "$current") =~ ^pkg-[0-9a-f]{64}$ ]]; }
 installed(){ root_ok && owned_root "$state/$(readlink -- "$current")" && [[ -x $app ]]; }
+# The running client keeps the old executable and audio helper until it exits.
+# Match the installed file, not an unrelated process with the same name.
+check_upgrade(){
+ installed || return 0
+ local exe
+ for exe in /proc/[0-9]*/exe;do
+   if [[ $exe -ef $current/bin/.morphwheels-wrapped || $exe -ef $current/bin/morphwheels-setup ]];then
+     fail "Заверши MorphWheels через меню и повтори обновление."
+   fi
+ done
+}
 info(){
  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && -n ${WAYLAND_DISPLAY:-} ]] && command -v hyprctl >/dev/null;then
   check "Hyprland / Wayland"
@@ -68,6 +79,12 @@ configure_steam(){
 case "$action" in
  --configure|--status)
    installed || fail "Сначала установи MorphWheels."
+   # An older setup helper can report a fully configured Steam profile.
+   # That says nothing about the version of the installed client.
+   if [[ $action == --status ]] && ! is_link "$current" "pkg-$pin";then
+     echo MW_PACKAGE=different
+     exit 0
+   fi
    if [[ -x $current/bin/morphwheels-setup ]];then
     if [[ $action == --status ]];then exec "$app" -wizard=nix-status;fi
     if command -v flock >/dev/null;then exec 9>"$state/setup.lock"; flock -n 9 || fail "Установка уже идёт.";fi
@@ -118,6 +135,7 @@ command -v nix-build >/dev/null || fail "Нужен nix-build из NixOS."
 verify_payload
 mkdir -p "$state" "$data/applications" "$HOME/.local/bin"
 if command -v flock >/dev/null; then exec 9>"$state/setup.lock";flock -n 9 || fail "Другой установщик уже запущен.";fi
+check_upgrade
 vacant "$current" || root_ok || fail "Чужой файл $current. Ничего не заменено."
 vacant "$link" || owned_root "$link" || fail "Неизвестная ссылка $link."
 vacant "$bin" || is_link "$bin" "$app" || fail "Уже есть другой файл $bin."
@@ -135,6 +153,7 @@ fi
 owned_root "$link" || fail "Неизвестный результат nix-build."
 "$link/bin/morphwheels" -selftest -data "$link/share/morphwheels" >/dev/null || fail "Проверка паков не пройдена."
 check "Оба пака и шесть колёс проверены"
+check_upgrade
 if vacant "$bin";then ln -s -- "$app" "$bin";fi
 if vacant "$desktop";then ln -s -- "$entry" "$desktop";fi
 ln -s -- "pkg-$pin" "$state/.next-$$"

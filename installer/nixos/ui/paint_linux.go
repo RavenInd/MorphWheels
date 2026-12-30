@@ -3,10 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
+	"image/png"
 	"math"
 	"strings"
 	"time"
@@ -58,18 +60,29 @@ func (c canvas) stroke(x, y, u, v, r float64, col int) {
 		}
 	}
 }
-func (c canvas) logo(x, y, d float64) {
-	t := d / 100
-	for _, start := range []float64{.42, math.Pi + .42} {
-		for n := 0; n < 55; n++ {
-			a := start + float64(n)*.042
-			c.stroke(x+42*t*math.Cos(a), y+42*t*math.Sin(a), x+42*t*math.Cos(a+.042), y+42*t*math.Sin(a+.042), 4.4*t, mix(0xf162d6, 0xffaaa9, (1-math.Sin(a)+math.Cos(a))*.43))
-		}
+
+// Match the launcher's artwork. The release builder embeds both PNGs at
+// the native 2x canvas resolution, so painting a frame only copies pixels.
+var smallLogo, dialLogo = loadLogo(64), loadLogo(128)
+
+func loadLogo(size int) image.Image {
+	b, err := bundle.ReadFile(fmt.Sprintf("resources/MorphWheels-%d.png", size))
+	if err != nil {
+		return nil
+	} // No staged assets in source-only tests.
+	img, err := png.Decode(bytes.NewReader(b))
+	if err != nil || img.Bounds().Size() != image.Pt(size, size) {
+		return nil
 	}
-	p := [][2]float64{{-42, -2}, {-27, -2}, {-18, -20}, {-8, 13}, {0, -14}, {12, 18}, {24, -2}, {42, -2}}
-	for i := 1; i < len(p); i++ {
-		c.stroke(x+t*p[i-1][0], y+t*p[i-1][1], x+t*p[i][0], y+t*p[i][1], 4.3*t, mix(0xf76ada, 0xffaaa9, float64(i)/8))
+	return img
+}
+
+func (c canvas) logo(x, y int, img image.Image) {
+	if img == nil {
+		return
 	}
+	p := image.Pt(x*scale, y*scale).Sub(img.Bounds().Size().Div(2))
+	draw.Draw(c.RGBA, img.Bounds().Add(p), img, image.Point{}, draw.Over)
 }
 
 var faces = map[int]font.Face{}
@@ -187,7 +200,7 @@ func (c canvas) dial() {
 			c.SetRGBA(i, j, rgb(col))
 		}
 	}
-	c.logo(x, y, 60)
+	c.logo(x, y, dialLogo)
 	welcomeArt = image.NewRGBA(rect)
 	draw.Draw(welcomeArt, rect, c.RGBA, rect.Min, draw.Src)
 }
@@ -242,7 +255,7 @@ func (c canvas) button(b button, m *model, i int) {
 }
 func (c canvas) paint(m *model) {
 	c.panel(0, 0, width, height, 0, 0x222128, 0x222128)
-	c.logo(58, 43, 38)
+	c.logo(58, 43, smallLogo)
 	end := c.text(87, 50, -19, paper, "Morph")
 	c.text(end, 50, -19, pink, "Wheels")
 	c.text(411, 48, -13, dim, "NixOS   /   Hyprland")
@@ -252,7 +265,7 @@ func (c canvas) paint(m *model) {
 	switch m.page {
 	case "welcome":
 		c.dial()
-		c.text(42, 123, -13, pink, "ВЕРСИЯ  0.22.0    /    АЛЬФА")
+		c.text(42, 123, -13, pink, "0.22.0   /   D24   /   АЛЬФА")
 		c.text(40, 175, -39, paper, "Колёса чата")
 		c.text(40, 222, -39, pink, "для Dota 2")
 		c.text(42, 265, 17, grey, "Настроим Dota 2 в Steam и запуск")
@@ -260,6 +273,12 @@ func (c canvas) paint(m *model) {
 		c.panel(42, 331, 580, 49, 14, 0x19191f, 0x1d1c23)
 		c.panel(61, 352, 8, 8, 4, pink, pink)
 		c.text(82, 361, 15, grey, "Закрой игры. Если нужно, мастер перезапустит Steam.")
+	case "upgrade":
+		c.text(42, 126, -13, pink, "NIXOS    /    0.22.0   ·   D24")
+		c.text(41, 171, -30, paper, "Установлена другая сборка")
+		c.text(42, 213, 17, grey, "Закрой игры и заверши MorphWheels через меню.")
+		c.text(42, 240, 17, grey, "Мастер сохранит паки и настройки. При необходимости")
+		c.text(42, 267, 17, grey, "Steam перезапустится.")
 	case "ready":
 		c.text(41, 132, -30, paper, "MorphWheels установлен")
 		login := map[string]string{"on": "Включён при входе в систему", "off": "Выключен в настройках", "blocked": "Проверь файлы автозапуска"}[m.login]

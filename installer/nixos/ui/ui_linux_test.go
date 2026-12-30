@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"image"
+	"io"
 	"strings"
 	"testing"
 )
@@ -12,7 +13,7 @@ import (
 func TestPages(t *testing.T) {
 	m := &model{}
 	c := canvas{image.NewRGBA(image.Rect(0, 0, width*scale, height*scale))}
-	for _, page := range []string{"welcome", "ready", "tools", "remove", "busy", "result"} {
+	for _, page := range []string{"welcome", "upgrade", "ready", "tools", "remove", "busy", "result", "profiles"} {
 		m.show(page)
 		m.job = "install"
 		m.rows = []string{"Проверка"}
@@ -87,5 +88,43 @@ func TestSteamProgress(t *testing.T) {
 	m.update(change{done: true})
 	if m.page != "ready" || m.session != "restored" || m.steam != "on" {
 		t.Fatal("missing final status")
+	}
+}
+
+func TestDifferentPackageRequiresExplicitUpdate(t *testing.T) {
+	m := &model{job: "status"}
+	m.show("busy")
+	m.update(change{line: "MW_PACKAGE=different"})
+	m.update(change{done: true})
+	if m.page != "upgrade" || m.job != "status" || m.buttons[0].id != "repair" {
+		t.Fatalf("unexpected page %s, job %s", m.page, m.job)
+	}
+	m.mouse = image.Pt(130, 322)
+	if m.hit() != "launch" {
+		t.Fatal("cannot keep using current installation")
+	}
+	m.job = "repair"
+	m.update(change{done: true, err: io.ErrUnexpectedEOF})
+	if !m.differentPackage || !m.failed {
+		t.Fatal("failed repair was treated as upgrade")
+	}
+	m.update(change{done: true})
+	if m.differentPackage || m.page != "ready" || m.buttons[0].id != "launch" {
+		t.Fatal("repair did not clear update prompt")
+	}
+}
+
+func TestCurrentPackageKeepsSteamSetup(t *testing.T) {
+	m := &model{job: "status"}
+	m.update(change{line: "MW_STEAM=on"})
+	m.update(change{done: true})
+	if m.page != "ready" || m.steam != "on" || m.buttons[0].id != "launch" {
+		t.Fatal("offered update for current package")
+	}
+}
+
+func TestStagedInstallerArtwork(t *testing.T) {
+	if _, err := bundle.Open("resources/setup.run"); err == nil && (smallLogo == nil || dialLogo == nil) {
+		t.Fatal("missing or invalid MorphWheels icons in packaged setup")
 	}
 }

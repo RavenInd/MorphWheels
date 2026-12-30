@@ -52,6 +52,7 @@ type model struct {
 	focus, scroll, tick           int
 	pressed                       string
 	dirty, quit, failed           bool
+	differentPackage              bool
 	started                       time.Time
 }
 
@@ -67,10 +68,13 @@ func exists() bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
 }
 func (m *model) home() {
-	if exists() {
-		m.show("ready")
-	} else {
+	if !exists() {
+		m.differentPackage = false
 		m.show("welcome")
+	} else if m.differentPackage {
+		m.show("upgrade")
+	} else {
+		m.show("ready")
 	}
 }
 func (m *model) show(page string) {
@@ -90,6 +94,10 @@ func (m *model) show(page string) {
 	case "welcome":
 		primary("install", "Установить")
 		left("exit", "Отмена")
+	case "upgrade":
+		primary("repair", "Обновить до D24")
+		left("tools", "Управление")
+		add(42, 306, 285, 44, "launch", "Открыть текущую версию", false)
 	case "ready":
 		primary("launch", "Открыть клиент")
 		left("tools", "Управление")
@@ -233,6 +241,10 @@ func (m *model) update(v change) {
 	m.dirty = true
 	if !v.done {
 		s := strings.TrimSpace(v.line)
+		if m.job == "status" && s == "MW_PACKAGE=different" {
+			m.differentPackage = true
+			return
+		}
 		if val, ok := strings.CutPrefix(s, "MW_SESSION="); ok {
 			m.session = val
 			switch val {
@@ -295,7 +307,15 @@ func (m *model) update(v change) {
 	m.failed = v.err != nil
 	if !m.failed {
 		switch m.job {
-		case "install", "repair", "status", "configure":
+		case "status":
+			if m.differentPackage {
+				m.show("upgrade")
+			} else {
+				m.show("ready")
+			}
+			return
+		case "install", "repair", "configure":
+			m.differentPackage = false
 			m.show("ready")
 			return
 		case "launch":
