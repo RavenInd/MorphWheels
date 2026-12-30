@@ -36,11 +36,25 @@ func TestQuadIPC(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer cmd.Process.Kill()
+	exited := make(chan struct{})
+	var peerErr error
+	go func() {
+		peerErr = cmd.Wait()
+		close(exited)
+	}()
+	defer func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	}()
 	var b *quadBox
 	var unmap func()
 	deadline := time.Now().Add(9 * time.Second)
 	for time.Now().Before(deadline) {
+		select {
+		case <-exited:
+			t.Fatalf("peer exited before transport mapping: %v", peerErr)
+		default:
+		}
 		b, unmap = quadMap(nonce)
 		if b != nil {
 			break
@@ -80,8 +94,13 @@ func TestQuadIPC(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	b.Stop.Store(1)
-	if e := cmd.Wait(); e != nil {
-		t.Fatal(e)
+	select {
+	case <-exited:
+		if peerErr != nil {
+			t.Fatal(peerErr)
+		}
+	case <-ctx.Done():
+		t.Fatalf("peer shutdown: %v", ctx.Err())
 	}
 	if b.State.Load() != quadClosed || b.Cancel.Load() != 2 || b.Ack.Load() != 2 || b.Result.Load() != 9 {
 		t.Fatal("shutdown")
