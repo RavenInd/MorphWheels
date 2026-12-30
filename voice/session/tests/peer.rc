@@ -1,0 +1,3 @@
+// The peer links session.cpp, which imports TaskDialogIndirect from
+// Common Controls v6. Use the same asInvoker manifest without embedding an APO.
+1 24 "app.manifest"

@@ -48,7 +48,10 @@ jobs:
           $peer = Join-Path $dir 'peer.exe'
           go test -mod=vendor -buildvcs=false -c -o $client .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          g++.exe -std=c++17 -Ivoice/session -DUNICODE -D_UNICODE -O2 -static -municode voice/session/tests/peer.cpp -lole32 -luuid -ladvapi32 -lcfgmgr32 -lwinmm -lshell32 -lshlwapi -lwevtapi -lgdi32 -lcomctl32 -lcrypt32 -o $peer
+          $manifest = Join-Path $dir 'peer.res'
+          windres.exe -Ivoice/session -i voice/session/tests/peer.rc -O coff -o $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          g++.exe -std=c++17 -Ivoice/session -DUNICODE -D_UNICODE -O2 -static -municode voice/session/tests/peer.cpp $manifest -lole32 -luuid -ladvapi32 -lcfgmgr32 -lwinmm -lshell32 -lshlwapi -lwevtapi -lgdi32 -lcomctl32 -lcrypt32 -o $peer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $client '-test.v' '-test.timeout=1m' '-test.run' '^(TestQuadIPC|TestPolicyStringCopy)$' | Tee-Object -Variable result
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

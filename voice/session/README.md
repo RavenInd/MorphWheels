@@ -69,4 +69,4 @@ g++ -std=c++17 -O2 -pthread voice/session/tests/sim_peer.cpp -o /tmp/mw-simulati
 MW_SIM_PEER=/tmp/mw-simulation go test -count=1 -race ./...
 ```
 
-Для отдельной проверки Win32 IPC в изолированном каталоге Windows собери Go-тест через `go test -c -o MorphWheels.exe .` и положи рядом консольную сборку tests/peer.cpp под именем peer.exe. Для неё нужны флаги с последней строки build.sh без -mwindows и ui.res с заменой session.cpp на tests/peer.cpp. Включи MW_TEST_PEER=yes только для тестового процесса и запусти `MorphWheels.exe -test.run TestQuadIPC -test.v`. Тестовый peer не устанавливает эффект и не запрашивает UAC.
+Для отдельной проверки Win32 IPC собери тест Go под именем MorphWheels.exe и положи рядом peer.exe. Точные команды PowerShell приведены в [Windows CI](../../.github/workflows/windows-guard.yml). Для peer.exe нужен ресурс tests/peer.rc с тем же app.manifest, что у MorphSession. Без него Windows может не найти TaskDialogIndirect при загрузке тестовой программы. Включи MW_TEST_PEER=yes только для проверки. Тест не устанавливает эффект, не открывает микрофон и не запрашивает UAC.
