@@ -10,7 +10,7 @@ code = r'''
 #include <memory>
 #include <cwctype>
 using GUID=unsigned;
-#include "link.hpp"
+#include "topology.hpp"
 using namespace std;
 using P=voice::DiscordPhase;
 constexpr int TIMER_MODIFY_STATE=1,SYNCHRONIZE=2,WAIT_OBJECT_0=0,FALSE=0;
@@ -24,6 +24,7 @@ trial::Link data;
 uint64_t t=1000,down=0;
 unsigned before=0,k=0;
 Fault fault=None;
+bool many=false;
 uint64_t ms(){return t;}
 struct Sink{
  Handle wake;
@@ -51,36 +52,57 @@ int WaitForSingleObject(int,int){
  t+=fault==Gap?11:2;
  if(t>=down+20){
   data.ring.signature=0;data.locks=before+1;
-  data.instances=fault==SkipZero?1:fault==Extra?2:0;
+  data.instances=(many?1:0)+(fault==SkipZero?1:fault==Extra?2:0);
+  if(many){data.streams[1].tag=0;++data.blocks;}
   if(fault==Busy)data.ring.epoch=1;
  }
  if(t>=down+30){
-  data.instances=1;data.locks=before+2;data.ring.signature=ma::magic;
+  data.instances=many?2:1;data.locks=before+2;data.ring.signature=ma::magic;
+  if(many){
+   data.streams[1].tag=before+2;data.streams[1].blocks=0;
+   if(fault==WrongRate)data.streams[1].queue.rate=44100;
+  }
   data.ring.rate=fault==WrongRate?44100:48000;
  }
  return 0;
 }
 struct Monitor{
- Subscription game,chat;
+ Subscription game,peers[voice::maxCaptures-1];
+ unsigned peerCount=1;
+ trial::StreamEdges streams;
  voice::RestartProof proof;
  trial::Link* link=nullptr;
  GUID endpoint{};
- void attach(int,const voice::Recorders&,trial::Link& l){link=&l;game.sink->game=true;}
-''' + src[src.index(' bool unchanged()'):src.rindex('}')] + r'''
+ void attach(int,const voice::Recorders& r,trial::Link& l){
+  link=&l;game.sink->game=true;peerCount=r.peers();
+  assert(streams.begin(l,l.instances.load(),l.locks.load()));
+ }
+''' + src[src.index(' bool activePeers()'):src.rindex('}')] + r'''
 using namespace restart;
 void Sleep(int){}
 void replay(Fault test){
  t=1000;down=0;k=0;fault=test;
  auto& l=restart::data;
- l.version=trial::abi;l.locks=5;l.instances=1;l.blocks=100;l.ring.epoch=0;
+ l.version=trial::abi;l.locks=5;l.instances=many?2:1;l.blocks=100;l.ring.epoch=0;
  l.ring.signature=ma::magic;l.ring.rate=48000;
  voice::DiscordTracker tr;
  voice::Recorders r{{11,L"game"},{25,L"chat"}};
+ if(many){
+  assert(r.add(false,{65,L"third"}));
+  for(int i=0;i<2;i++){
+   auto& stream=l.streams[i];
+   stream.tag=i?5:1;stream.blocks=0;stream.queue.rate=48000;stream.queue.signature=ma::magic;
+  }
+ }
  SessionWatch sessions;
  RestartWatch watch;
  auto poll=[&](){
   t+=60;l.blocks.fetch_add(6);
   voice::State s{2,11,false,false,1,l.locks.load(),0,ma::magic,48000,l.blocks.load()};
+  if(many){
+   s.active=3;s.instances=2;s.perStream=true;
+   l.streams[1].blocks.fetch_add(6);
+  }
   tr.observe(t,s,r);
   return watch.observe(sessions,l,tr,s,r,false);
  };
@@ -100,7 +122,7 @@ void replay(Fault test){
   assert(poll());
   assert(watch.phase(tr.status())==(edge?P::RestartVerify:P::RestartReturn));
   if(!edge){
-   if(test==Swapped)r.chat.id=L"other";
+   if(test==Swapped)(many?r.extra[0]:r.chat).id=L"other";
    if(test==Reset)l.locks.fetch_add(2);
    if(test==Swapped||test==Reset){assert(!poll()&&!tr.ready(11));return;}
    for(int i=0;i<(test==Early?3:30);i++)assert(poll()&&!tr.ready(11));
@@ -108,11 +130,12 @@ void replay(Fault test){
  }
  for(int i=0;i<58;i++)assert(poll()&&!tr.ready(11));
  assert(poll()&&tr.ready(11)&&watch.safe());
+ assert(watch.target()==(many?9u:0u));
  down=t+=10;assert(!watch.safe());
  bool urgent=false;assert(!watch.advance(urgent)&&!watch.safe());
 }
 int main(){
- for(int i=None;i<=Early;i++)replay(Fault(i));
+ for(bool multi:{false,true}){many=multi;for(int i=None;i<=Early;i++)replay(Fault(i));}
 }
 '''
 code = code.replace('class RestartWatch {','void Sleep(int); using restart::WaitForSingleObject;\nclass RestartWatch {')
@@ -122,4 +145,4 @@ with TemporaryDirectory() as tmp:
     binary = source.with_suffix('')
     subprocess.run(['g++','-O2','-std=c++17','-I.','-Wall','-Wextra','-Werror',str(source),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True,timeout=10)
-    print('PASS restart watch: two timed stops, third stop revocation and 12 denied traces')
+    print('PASS restart watch: single and multi-SFX, two timed stops, third stop revocation and 24 denied traces')

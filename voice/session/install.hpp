@@ -78,6 +78,8 @@ wstring library(){return directory()+L"\\MorphWheelsCheck.dll";}
 // Only hashes shipped with the helper may authorize a previous binary.
 // Never treat a value from the registry as proof of ownership by itself.
 constexpr auto legacyDigest=L"ed48f6d35052273def14b49c9124833287bf67e89ca434636f4e8409ccfb8dca";
+constexpr auto d11Digest=L"d9dec38c57a285e99c8068fecf95c8d52b9fb8d70597d4b3cc2cceb70974fe04";
+bool priorImage(const wstring& hash){return hash==legacyDigest||hash==d11Digest;}
 wstring fingerprint(const BYTE* bytes,DWORD len){
  BYTE out[32];DWORD n=sizeof(out);
  if(!CryptHashCertificate2(L"SHA256",0,nullptr,bytes,len,out,&n)||n!=sizeof(out))error(L"Проверка версии DLL");
@@ -130,7 +132,7 @@ bool filePresent(const wstring& path){
 void checkImage(Key& j,const wstring& path){
  auto b=readImage(path);
  auto hash=fingerprint(b.data(),DWORD(b.size()));
- expect(hash==legacyDigest||hash==Embedded().digest(),L"Неизвестная DLL. Восстанови файлы через исходный установщик.");
+ expect(priorImage(hash)||hash==Embedded().digest(),L"Неизвестная DLL. Восстанови файлы через исходный установщик.");
  expect(!j.has(L"ImageSHA256")||j.eq(L"ImageSHA256",hash),L"Файл эффекта отличается от установленной версии.");
 }
 void registerPlugin(const wstring& file,bool legacy){
@@ -158,7 +160,7 @@ void checkRegistration(){
  }
 }
 void preflightRemoval(Key& j,const wstring& fx){
- expect(!j.has(L"EffectABI")||j.get(L"EffectABI")==trial::abi,L"Для удаления нужна совместимая версия MorphWheels.");
+ expect(!j.has(L"EffectABI")||j.get(L"EffectABI")==trial::abi||j.get(L"EffectABI")==trial::previousABI,L"Для удаления нужна совместимая версия MorphWheels.");
  if(filePresent(directory())&&filePresent(library()))checkImage(j,library());
  checkRegistration();
  Key k;
@@ -183,7 +185,7 @@ struct Install {
   try{
    j.str(L"Endpoint",id);j.str(L"Token",token);j.num(L"Plans",mask);j.num(L"Cycle",0);
    j.str(L"Account",account);j.str(L"Owner",classId);
-   j.num(L"EffectABI",trial::abi);j.str(L"ImageSHA256",res.digest());j.flush();
+   j.num(L"EffectABI",priorImage(res.digest())?trial::previousABI:trial::abi);j.str(L"ImageSHA256",res.digest());j.flush();
   }catch(...){drop(journal);throw;}
   ours=true;
   if(!hasFx)k.create(fx);

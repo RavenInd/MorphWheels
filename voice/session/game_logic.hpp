@@ -22,6 +22,8 @@ struct State{
  unsigned active=0,owner=0;
  bool singleProcess=false,muted=false;
  unsigned instances=0,locks=0,fail=0,signature=0,rate=0,blocks=0;
+ bool perStream=false; // complete D12 directory, never inferred from a count
+ bool usable()const{return instances==1||(perStream&&instances>1&&instances<=active);}
 };
 inline Status evaluate(const State& s,unsigned target,unsigned foreground,unsigned lock=0){
  if(!target||target!=foreground)return Status::NoFocus;

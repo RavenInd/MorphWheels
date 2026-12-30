@@ -1,5 +1,6 @@
 #pragma once
 #include "discord.hpp"
+#include "topology.hpp"
 inline DWORD foregroundPid(){
  DWORD pid=0;auto win=GetForegroundWindow();if(win)GetWindowThreadProcessId(win,&pid);return pid;
 }
@@ -27,11 +28,8 @@ inline wstring sessionIdentity(IAudioSessionControl2* session){
 }
 inline void identify(voice::Recorders& owners,IAudioSessionControl2* session,DWORD pid){
  const auto name=processName(pid);
- auto* owner=!_wcsicmp(name.c_str(),L"dota2.exe")?&owners.game:discordName(name)?&owners.chat:nullptr;
- if(!owner||owner->pid){owners.unknown=true;return;}
- owner->id=sessionIdentity(session);
- if(owner->id.empty()){owners.unknown=true;return;}
- owner->pid=pid;
+ if(name.empty()){owners.unknown=true;return;}
+ owners.add(!_wcsicmp(name.c_str(),L"dota2.exe"),{pid,sessionIdentity(session)});
 }
 struct SessionWatch{
  // These two IDs explain an ordinary refusal. Paired playback uses the
@@ -84,11 +82,11 @@ struct SessionWatch{
     }
     continue;
    }
-   if(++state.active>2){if(clients)clients->unknown=true;break;}
+   if(++state.active>voice::maxCaptures){if(clients)clients->unknown=true;break;}
    DWORD pid=0;
    state.singleProcess=SUCCEEDED(s.As(&s2))&&s2->GetProcessId(&pid)==S_OK&&pid!=0;
    state.owner=pid;
-   if(state.singleProcess)owners[state.active-1]=pid;
+   if(state.singleProcess&&state.active<=2)owners[state.active-1]=pid;
    if(clients){
     if(state.singleProcess)identify(*clients,s2.Get(),pid);
     else clients->unknown=true;
@@ -100,6 +98,13 @@ struct SessionWatch{
   auto state=sessions(clients,prior);
   state.locks=link.locks.load();state.instances=link.instances.load();state.fail=link.fail.load();
   state.signature=link.ring.signature.load();state.rate=link.ring.rate.load();state.blocks=link.blocks.load();
+  if(clients&&state.instances>1&&state.instances<=state.active){
+   trial::Topology graph;
+   if(graph.read(link,state.instances,state.locks)){
+    state.perStream=true;state.rate=48000;state.signature=ma::magic;
+    state.blocks=link.flow.load();
+   }
+  }
   return state;
  }
 };

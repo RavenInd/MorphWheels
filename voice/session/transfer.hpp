@@ -38,7 +38,7 @@ struct StreamLink {
 template<class Valid,class Focused>
 unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned seq,
                          const sig::PCM& clip,unsigned pid,Valid valid,Focused focused,bool explain=false,
-                         voice::DiscordTracker* route=nullptr){
+                         voice::DiscordTracker* route=nullptr,unsigned target=0){
  using S=voice::Status;
  const auto bytes=clip.size()*sizeof(ma::s16);
  SessionWatch watch(device);
@@ -56,8 +56,9 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
   return route->check(GetTickCount64(),sample,clients,pid,focused(),lock,paired);
  };
  auto refused=[&](S why){
-  if(explain&&(why==S::Shared||why==S::Other)&&watch.discordConflict()){
-   if(!route)return 11u;
+  if(explain&&(why==S::Shared||why==S::Other)){
+   if(!route)return watch.discordConflict()?11u:unsigned(why);
+   if(why==S::Other)return unsigned(why);
    switch(route->status()){
     case voice::DiscordPhase::Recheck:
     case voice::DiscordPhase::Pair:return 13u;
@@ -69,8 +70,10 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
  };
  auto reason=S::NoMic;
  voice::State s{};
- auto busy=[&]{return link.ring.epoch.load()||link.ring.acknowledged.load();};
- if(paired&&busy())return 8;
+ trial::Grant grant;
+ auto* queue=&link.ring;
+ auto busy=[&]{return queue->epoch.load()||queue->acknowledged.load();};
+ if(paired&&!target&&busy())return 8;
  const auto deadline=GetTickCount64()+1400;
  bool ready=false;
  while(valid()&&GetTickCount64()<deadline){
@@ -89,19 +92,30 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
  }
  if(!valid())return 9;
  if(!ready)return reason==S::Ready?8u:refused(reason);
+ if(s.instances>1){
+  if(!paired||!s.perStream||route->status()!=voice::DiscordPhase::RestartReady||route->target()!=target||
+     !valid()||!grant.bind(link,target,s.locks))return 8;
+  queue=&grant.slot->queue;
+ }else if(target)return 8;
+ auto intact=[&]{
+  return link.locks.load()==s.locks&&link.instances.load()==s.instances&&
+         !link.fail.load()&&(!target||grant.active(link));
+ };
+ auto blocks=[&]{return target?grant.slot->blocks.load():link.blocks.load();};
+ const auto initial=blocks();
  auto until=GetTickCount64()+bytes/96u+1500;
  ULONGLONG next=0,lastCheck=GetTickCount64(),motion=lastCheck;
- unsigned lastBlock=s.blocks;
+ unsigned lastBlock=initial;
  bool preflight=paired;
  auto live=[&]{
   if(!valid()||GetTickCount64()>until)return false;
   if(focused()!=pid){reason=S::NoFocus;return false;}
-  if(link.locks.load()!=s.locks||link.instances.load()!=1||link.fail.load()||
-     (paired&&(b.discord.load()!=1||link.ring.rate.load()!=48000||link.ring.signature.load()!=ma::magic))){
+  if(!intact()||
+     (paired&&(b.discord.load()!=1||queue->rate.load()!=48000||queue->signature.load()!=ma::magic))){
    reason=S::Stale;return false;
   }
   if(paired){
-   const auto n=link.blocks.load();
+   const auto n=blocks();
    const auto t=GetTickCount64();
    if(n<lastBlock||t-motion>220||t-lastCheck>175||(preflight&&busy())){
     reason=S::Stale;return false;
@@ -125,25 +139,25 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
   while(GetTickCount64()<lead&&live())Sleep(3);
   if(reason!=S::Ready)return unsigned(reason);
   next=0;
-  if(!live()||busy()||link.blocks.load()-s.blocks<10)return valid()?8u:9u;
+  if(!live()||busy()||blocks()-initial<10)return valid()?8u:9u;
   preflight=false;
  }
- const auto rc=ma::publish(link.ring,clip,live,[&]{
+ const auto rc=ma::publish(*queue,clip,live,[&]{
   // Consumption belongs to this epoch, not an earlier capture callback.
-  if(valid()&&link.instances.load()==1&&link.locks.load()==s.locks&&focused()==pid)
+  if(valid()&&intact()&&focused()==pid)
    b.started.store(seq);
  });
  if(route&&!rc){
   // The final audio callback acknowledges epoch=0 after publish returns.
   // Do not confuse this bounded handoff with a second writer (D2.1).
   const auto deadline=GetTickCount64()+160;
-  while(!link.ring.epoch.load()&&link.ring.acknowledged.load()&&GetTickCount64()<deadline&&live())Sleep(2);
+  while(!queue->epoch.load()&&queue->acknowledged.load()&&GetTickCount64()<deadline&&live())Sleep(2);
   next=0;
   if(reason==S::Ready&&(!live()||busy()))reason=S::Stale;
  }
- auto delta=link.blocks.load()-s.blocks;b.blocks.store(delta);
+ auto delta=blocks()-initial;b.blocks.store(delta);
  if(!valid())return 9;
  if(reason!=S::Ready)return refused(reason);
- return !rc&&delta&&link.locks.load()==s.locks&&!link.fail.load()&&link.instances.load()==1?0u:8u;
+ return !rc&&delta&&intact()?0u:8u;
 }
 }

@@ -25,7 +25,7 @@ struct Previous {
  }
  void validate()const{
   auto hash=fingerprint(bytes.data(),DWORD(bytes.size()));
-  expect(hash==Embedded().digest()||hash==legacyDigest,L"Не удалось подтвердить сохранённую версию эффекта.");
+  expect(hash==Embedded().digest()||priorImage(hash),L"Не удалось подтвердить сохранённую версию эффекта.");
  }
  bool save(const wstring& id,const wstring& account){
   Key j;

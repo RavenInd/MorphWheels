@@ -11,7 +11,7 @@ import (
 )
 
 // Mirror of voice/session/box.hpp. Only the helper sees the APO mapping.
-const quadMagic = 0x4d572003
+const quadMagic = 0x4d572004
 const (
 	quadStarting uint32 = iota + 1
 	quadReady
@@ -22,7 +22,7 @@ const (
 
 type quadBox struct {
 	Magic, State, Stop, Pulse, Seq, Ack, Cancel, Size, Result, Blocks, Started, Probe atomic.Uint32
-	Discord, DiscordPhase                                                             atomic.Uint32
+	Discord, DiscordPhase, CaptureStats                                               atomic.Uint32
 	PCM                                                                               [960000]byte
 }
 type quadRun struct {
@@ -30,6 +30,7 @@ type quadRun struct {
 	input              atomic.Pointer[audio.Endpoint]
 	phase              atomic.Uint32
 	discordPhase       atomic.Uint32
+	captureStats       atomic.Uint32
 	discordAmbiguities atomic.Uint32
 	discordRestored    atomic.Uint32
 	discordSkips       atomic.Uint32
@@ -55,6 +56,7 @@ func (s *Studio) quadStatus() uint32 {
 func (q *quadRun) syncDiscord(b *quadBox) {
 	if q.resetWatch.Load() {
 		b.Discord.Store(0)
+		q.captureStats.Store(0)
 		q.discordPhase.Store(discordAmbiguous)
 		if b.DiscordPhase.Load() == 0 {
 			q.resetWatch.Store(false)
@@ -63,11 +65,13 @@ func (q *quadRun) syncDiscord(b *quadBox) {
 	}
 	if !q.active() {
 		b.Discord.Store(0)
+		q.captureStats.Store(0)
 		q.discordPhase.Store(0)
 		return
 	}
 	b.Discord.Store(1)
 	phase := b.DiscordPhase.Load()
+	q.captureStats.Store(b.CaptureStats.Load())
 	if q.discordPhase.Swap(phase) != phase {
 		switch phase {
 		case discordAmbiguous:
@@ -88,6 +92,8 @@ const (
 	discordChatFirst      uint32 = 10
 	discordReadyChatFirst uint32 = 11
 	discordAmbiguous      uint32 = 6
+	discordBlocked        uint32 = 7
+	discordRate           uint32 = 8
 	discordRecheck        uint32 = 12
 	discordPaused         uint32 = 13
 	discordRecovered      uint32 = 14
@@ -105,13 +111,19 @@ func (q *quadRun) discordHold() error {
 		return quadProblem(12)
 	case discordPaused:
 		return quadProblem(15)
+	case discordBlocked, discordRate:
+		stats := q.captureStats.Load()
+		if stats&255 > 1 || (stats>>8)&255 > 1 {
+			return quadProblem(14)
+		}
 	}
 	return nil
 }
 
 func (s *Studio) routeCounters() map[string]uint32 {
 	if q := s.quad.Load(); q != nil {
-		return map[string]uint32{"phase": q.discordPhase.Load(), "ambiguous": q.discordAmbiguities.Load(), "recovered": q.discordRestored.Load(), "skippedBeforePTT": q.discordSkips.Load()}
+		stats := q.captureStats.Load()
+		return map[string]uint32{"sessions": stats & 255, "effects": (stats >> 8) & 255, "targeted": (stats >> 16) & 1, "phase": q.discordPhase.Load(), "ambiguous": q.discordAmbiguities.Load(), "recovered": q.discordRestored.Load(), "skippedBeforePTT": q.discordSkips.Load()}
 	}
 	return nil
 }

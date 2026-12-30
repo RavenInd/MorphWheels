@@ -130,6 +130,7 @@ class Effect final:public IAudioProcessingObject,public IAudioProcessingObjectRT
  UINT32 channels=0,maxFrames=0;
  Mapping map;
  ma::Mixer mixer{};
+ ma::Shared* lastQueue=nullptr;
  HRESULT supports(IAudioMediaType* other,IAudioMediaType* proposed,IAudioMediaType** result){
   if(!proposed)return E_POINTER;
   UNCOMPRESSEDAUDIOFORMAT a{},b{};
@@ -230,7 +231,7 @@ public:
   if(!format((*in)->pFormat,a)||!format((*out)->pFormat,b)||!same(a,b))return APOERR_INVALID_CONNECTION_FORMAT;
   if((*out)->u32MaxFrameCount<(*in)->u32MaxFrameCount)return APOERR_INVALID_OUTPUT_MAXFRAMECOUNT;
   channels=a.dwSamplesPerFrame;maxFrames=(*in)->u32MaxFrameCount;
-  mixer={};
+  mixer={};lastQueue=nullptr;
 #ifdef MA_DRY_LAB
   map.open(guid,UINT32(a.fFramesPerSecond));
 #else
@@ -252,7 +253,9 @@ public:
    d.u32BufferFlags=BUFFER_INVALID;d.u32ValidFrameCount=0;return;
   }
   bool added=false;
-  mixer.process(map.ready(),reinterpret_cast<const float*>(s.pBuffer),reinterpret_cast<float*>(d.pBuffer),
+  auto* queue=map.ready();
+  if(queue!=lastQueue){lastQueue=queue;mixer={};}
+  mixer.process(queue,reinterpret_cast<const float*>(s.pBuffer),reinterpret_cast<float*>(d.pBuffer),
    s.u32ValidFrameCount,channels,s.u32BufferFlags==BUFFER_SILENT,added);
   d.u32ValidFrameCount=s.u32ValidFrameCount;d.u32BufferFlags=added?BUFFER_VALID:s.u32BufferFlags;
  }

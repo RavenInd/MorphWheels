@@ -13,7 +13,7 @@ code=r'''
 #include <string>
 #include <cstdio>
 using GUID=unsigned;
-#include "link.hpp"
+#include "topology.hpp"
 using namespace std;
 using DWORD=unsigned;
 using ULONGLONG=unsigned long long;
@@ -34,7 +34,7 @@ ULONGLONG GetTickCount64(){
  return chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now().time_since_epoch()).count();
 }
 void Sleep(unsigned ms){this_thread::sleep_for(chrono::milliseconds(ms));}
-struct RestartWatch {bool safe()const{return false;}};
+struct RestartWatch {unsigned target()const{return 0;}bool safe()const{return false;}};
 struct SessionWatch{
  SessionWatch(const Device&){}
  bool discordConflict()const{return (scenario>=PairOK&&scenario<Local)||scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord;}

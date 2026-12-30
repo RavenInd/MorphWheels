@@ -85,7 +85,7 @@ unsigned send(Bridge& bridge,const Device& device,trial::Link& link,unsigned seq
   return guardedTransfer(b,device,link,seq,clip,owner,valid,focused,true);
  }
  if(!namedProcess(view,L"dota2.exe"))return unsigned(S::NoFocus);
- return guardedTransfer(b,device,link,seq,clip,view,valid,foregroundPid,true,route);
+ return guardedTransfer(b,device,link,seq,clip,view,valid,foregroundPid,true,route,restarted?restarted->target():0);
 }
 void run(Bridge& br,const Device& d){
  using Phase=voice::DiscordPhase;
@@ -97,7 +97,7 @@ void run(Bridge& br,const Device& d){
  std::unique_ptr<StreamLink> pinned;
  RestartWatch restart;
  auto forget=[&](Phase why){
-  restart.clear();pinned.reset();tracker.reset(why);b.discordPhase.store(unsigned(why));
+  restart.clear();pinned.reset();b.captureStats.store(0);tracker.reset(why);b.discordPhase.store(unsigned(why));
  };
  // Enumerate only sessions on the configured capture device. Do not open
  // a capture stream or read microphone samples to learn the join order.
@@ -112,7 +112,7 @@ void run(Bridge& br,const Device& d){
    const auto sample=watch.sessions(&owners);
    l=pinned->current(&absent);
    if(absent){
-    restart.clear();tracker.withoutEffect(GetTickCount64(),sample,owners);
+    b.captureStats.store(sample.active);restart.clear();tracker.withoutEffect(GetTickCount64(),sample,owners);
     b.discordPhase.store(unsigned(tracker.status()));
     pinned.reset();return;
    }
@@ -121,9 +121,12 @@ void run(Bridge& br,const Device& d){
   }
   auto sample=watch.read(*l,&owners,tracker.previousChat());
   if(restart.pending())return; // an event arrived during the session enumeration
-  bool busy=l->ring.epoch.load()||l->ring.acknowledged.load();
+  // Anonymous counts only. No session identities or process names leave this helper.
+  b.captureStats.store(sample.active|(std::min(255u,sample.instances)<<8));
+  bool busy=l->ring.epoch.load()||(sample.instances==1&&l->ring.acknowledged.load());
   tracker.observe(GetTickCount64(),sample,owners,busy);
   if(!restart.observe(watch,*l,tracker,sample,owners,busy)){forget(Phase::Blocked);return;}
+  if(tracker.status()==Phase::RestartReady&&restart.target())b.captureStats.fetch_or(1u<<16);
   b.discordPhase.store(unsigned(restart.phase(tracker.status())));
   if(!tracker.pinned())pinned.reset();
  };
@@ -179,7 +182,8 @@ bool ask(const wstring& question){
 }
 // No capture data is read, saved or sent during this check. Demand real
 // processing callbacks on the selected endpoint, not just a registry entry.
-void verifyEffect(const Device& d,wstring& log){
+template<class Layout>
+void verifyLayout(const Device& d,wstring& log,unsigned abi){
  for(bool comm:{false,true}){
   try{
    auto en=enumerator();
@@ -189,7 +193,12 @@ void verifyEffect(const Device& d,wstring& log){
    unsigned generation=0,initial=0;
    for(int i=0;i<40;i++){
     Sleep(25);
-    auto ptr=queue.current();if(!ptr){generation=0;continue;}
+    Handle section;
+    section.h=OpenFileMappingW(FILE_MAP_READ,FALSE,queue.name.c_str());
+    if(!section.h){generation=0;continue;}
+    std::unique_ptr<Layout,decltype(&UnmapViewOfFile)> ptr(
+     static_cast<Layout*>(MapViewOfFile(section.h,FILE_MAP_READ,0,0,sizeof(Layout))),UnmapViewOfFile);
+    if(!ptr||ptr->version.load()!=abi||ptr->endpoint!=queue.expected){generation=0;continue;}
     auto& link=*ptr;
     const auto locks=link.locks.load(),blocks=link.blocks.load();
     if(!locks||link.instances.load()!=1){generation=0;continue;}
@@ -204,6 +213,10 @@ void verifyEffect(const Device& d,wstring& log){
   }catch(const Problem&){if(comm)throw;}
  }
  throw Problem{L"На выбранном микрофоне Windows не запустила эффект. Проверь улучшения звука или выбери другой вход."};
+}
+void verifyEffect(const Device& d,wstring& log,bool previous=false){
+ if(previous)verifyLayout<trial::PreviousLink>(d,log,trial::previousABI);
+ else verifyLayout<trial::Link>(d,log,trial::abi);
 }
 Device selectMic(const wstring& previous,const wstring& account){
  auto devices=scan();
@@ -284,6 +297,9 @@ void playback(Bridge& br){
   ~PlaybackApartment(){CoUninitialize();}
  } apartment;
  const auto d=installedInput(br);
+ Key profile;
+ expect(profile.open(journal)&&profile.has(L"EffectABI")&&profile.get(L"EffectABI")==trial::abi,
+        L"Обнови эффект D12 через настройку микрофона MorphWheels.");
  run(br,d);
  br.box->state.store(Closed);
 }
@@ -300,7 +316,7 @@ void installVerified(Bridge& br,const Device& d,bool aura,wstring& log,const Emb
   Key j;expect(j.open(journal,KEY_QUERY_VALUE|KEY_SET_VALUE),L"Нет доступа к записи установки.");
   if(aura)svc.restore(j,log);
   expect(returns(d)&&fxSummary(id,log,true),L"Не удалось подтвердить привязку микрофона.");
-  verifyEffect(d,log);
+  verifyEffect(d,log,priorImage(image.digest()));
   j.str(L"Label",d.name.substr(0,240));j.num(L"Installed",1);j.flush();
   return;
  }catch(const Problem& e){problem=e.message;}catch(...){problem=L"Ошибка проверки микрофона.";}

@@ -2,6 +2,8 @@
 #pragma once
 #include "game_logic.hpp"
 #include <string>
+#include <array>
+#include "capture_limits.hpp"
 
 namespace voice {
 // The UI sees only this phase. PIDs and opaque WASAPI IDs never leave the helper.
@@ -14,14 +16,50 @@ struct Recorder {
  std::wstring id;
  bool known()const{return pid&&!id.empty();}
  bool operator==(const Recorder& r)const{return pid==r.pid&&id==r.id;}
+ bool operator<(const Recorder& r)const{return pid!=r.pid?pid<r.pid:id<r.id;}
 };
 struct Recorders {
  Recorder game,chat;
  bool unknown=false;
  bool previousChatInactive=false;
+ // Keep a canonical set of peers. A browser can expose several session
+ // instance IDs in the same process. PID alone is never an identity.
+ std::array<Recorder,maxCaptures-2> extra{};
+ unsigned more=0;
+ unsigned peers()const{return chat.known()?1+more:0;}
+ const Recorder& peer(unsigned i)const{return i?extra[i-1]:chat;}
+ bool add(bool dota,Recorder r){
+  if(unknown||!r.known()){unknown=true;return false;}
+  if(dota){
+   if(game.pid){unknown=true;return false;}
+   game=r;
+  }else{
+   if(peers()>=maxCaptures-1){unknown=true;return false;}
+   if(!chat.known())chat=r;
+   else{
+    if(r<chat)std::swap(r,chat);
+    unsigned i=more++;
+    while(i&&r<extra[i-1]){extra[i]=extra[i-1];--i;}
+    extra[i]=r;
+   }
+  }
+  return true;
+ }
+ bool validPeers()const{
+  if(unknown||more>extra.size()||(!chat.known()&&(chat.pid||more)))return false;
+  for(unsigned i=0;i<peers();++i){
+   const auto& p=peer(i);
+   if(!p.known()||p.pid==game.pid||p.id==game.id)return false;
+   for(unsigned j=0;j<i;++j)if(p.id==peer(j).id)return false;
+  }
+  return true;
+ }
+ bool samePeers(const Recorders& r)const{
+  return more==r.more&&chat==r.chat&&extra==r.extra;
+ }
+ void copyPeers(const Recorders& r){chat=r.chat;extra=r.extra;more=r.more;}
  bool valid(unsigned count)const{
-  return !unknown&&game.known()&&((count==1&&!chat.pid)||
-    (count==2&&chat.known()&&chat.pid!=game.pid));
+  return game.known()&&validPeers()&&count==1+peers();
  }
 };
 
@@ -35,7 +73,7 @@ class DiscordTracker {
  Recorders clients;
  Recorder retiring;
  Tick last=0,motion=0,start=0;
- unsigned generation=0,blocks=0,first=0,samples=0;
+ unsigned generation=0,blocks=0,first=0,samples=0,streams=0,verifiedTag=0;
  Phase phase=Phase::Waiting;
  bool chatFirst=false,dense=true;
  void begin(Phase next,Tick now){
@@ -51,22 +89,23 @@ class DiscordTracker {
   return samples>=10&&now-start>=1800&&blocks-first>=65;
  }
  void unresolved(Tick now,const State& s,const Recorders& seen){
-  reset();clients=seen;generation=s.locks;blocks=s.blocks;
+  reset();clients=seen;streams=s.instances;generation=s.locks;blocks=s.blocks;
   last=motion=now;begin(Phase::Ambiguous,now);samples=1;
  }
 public:
  Phase status()const{return phase;}
  bool canWatchRestart()const{
-  return phase==Phase::Ambiguous&&pinned()&&clients.valid(2)&&stable(last);
+  return phase==Phase::Ambiguous&&pinned()&&clients.peers()&&clients.valid(1+clients.peers())&&stable(last);
  }
  bool pinned()const{return generation!=0;}
+ unsigned target()const{return phase==Phase::RestartReady?verifiedTag:0;}
  bool ready(unsigned pid)const{
   return (phase==Phase::Ready||phase==Phase::ReadyChatFirst||phase==Phase::Recovered||phase==Phase::RestartReady)
          &&pid&&clients.game.pid==pid;
  }
  const Recorder* previousChat()const{
   if(phase==Phase::Recheck&&retiring.known())return &retiring;
-  return phase==Phase::Ambiguous&&pinned()&&clients.chat.known()?&clients.chat:nullptr;
+  return phase==Phase::Ambiguous&&pinned()&&streams==1&&clients.peers()==1?&clients.chat:nullptr;
  }
  unsigned pollMs()const{
   switch(phase){
@@ -85,23 +124,23 @@ public:
  // enumeration qualifies. Never infer absence from a permission error.
  void withoutEffect(Tick now,const State& s,const Recorders& seen){
   if(!s.active){reset();return;}
-  if(s.muted||s.fail||s.instances||seen.unknown||!seen.chat.known()){
+  if(s.muted||s.fail||s.instances||!seen.validPeers()||!seen.peers()){
    reset(Phase::Blocked);return;
   }
   const bool continuous=(phase==Phase::ChatSolo||phase==Phase::ChatFirst)&&
-                        now-last<=650&&clients.chat==seen.chat;
+                        now-last<=650&&clients.samePeers(seen);
   if(now-last>100)dense=false;
-  if(s.active==2){
-   if(!continuous||(phase!=Phase::ChatFirst&&!shortSolo())||!seen.valid(2)||
+  if(seen.game.known()){
+   if(!continuous||(phase!=Phase::ChatFirst&&!shortSolo())||!seen.valid(s.active)||
       (clients.game.known()&&!(clients.game==seen.game)))reset(Phase::Ambiguous);
    else clients.game=seen.game;
    return;
   }
-  if(s.active!=1||seen.game.pid||!s.singleProcess||s.owner!=seen.chat.pid){
+  if(s.active!=seen.peers()||seen.game.pid||!s.singleProcess||(s.active==1&&s.owner!=seen.chat.pid)){
    reset(Phase::Blocked);return;
   }
   if(!continuous||clients.game.known()){
-   reset();clients.chat=seen.chat;begin(Phase::ChatSolo,now);
+   reset();clients=seen;begin(Phase::ChatSolo,now);
   }
   last=now;
   if(phase==Phase::ChatSolo&&++samples>=10&&now-start>=1800)phase=Phase::ChatFirst;
@@ -110,18 +149,18 @@ public:
   if(!s.active){reset();return;}
   // Never carry a short-restart grant to another stream or across a pause.
   if(phase==Phase::RestartReady&&
-     (s.active!=2||s.muted||busy||now-last>175||s.locks!=generation||s.blocks<blocks||
-      !(clients.game==seen.game)||!(clients.chat==seen.chat))){
+     (s.active<2||s.instances!=streams||s.muted||busy||now-last>175||s.locks!=generation||s.blocks<blocks||
+      !(clients.game==seen.game)||!(clients.samePeers(seen)))){
    reset(Phase::Blocked);return;
   }
-  if(!seen.valid(s.active)||s.fail||s.instances!=1||!s.locks||s.signature!=ma::magic){
+  if(!seen.valid(s.active)||s.fail||!s.usable()||!s.locks||s.signature!=ma::magic){
    reset(Phase::Blocked);return;
   }
   if(s.rate!=48000){reset(Phase::Rate);return;}
-  if(pinned()&&(now-last>650||s.locks!=generation||!(clients.game==seen.game)||s.blocks<blocks))
+  if(pinned()&&(streams!=s.instances||now-last>650||s.locks!=generation||!(clients.game==seen.game)||s.blocks<blocks))
    reset();
   if(now-last>100)dense=false;
-  const bool samePair=pinned()&&s.active==2&&clients.chat==seen.chat;
+  const bool samePair=pinned()&&s.active>1&&clients.samePeers(seen);
   if(s.muted||busy){
    // A mute or a draining queue revokes the grant immediately. Only a
    // previously validated pair may retain a continuously checked baseline.
@@ -132,14 +171,23 @@ public:
    if(now-motion>460){reset(Phase::Blocked);return;}
    blocks=s.blocks;last=now;begin(Phase::Paused,now);return;
   }
+  // With more than one effect ONLY the two-edge proof may identify
+  // the game. A stable count or a join in either order is insufficient.
+  if(s.instances>1&&phase!=Phase::RestartReady){
+   if(phase!=Phase::Ambiguous||!samePair||now-motion>460){
+    unresolved(now,s,seen);return;
+   }
+   if(blocks!=s.blocks)motion=now;
+   blocks=s.blocks;last=now;++samples;return;
+  }
   if(!pinned()){
-   const bool fromChat=s.active==2;
+   const bool fromChat=s.active>1;
    const bool early=shortSolo();
-   if(fromChat&&((phase!=Phase::ChatFirst&&!early)||now-last>650||!(clients.chat==seen.chat)||
+   if(fromChat&&((phase!=Phase::ChatFirst&&!early)||now-last>650||!(clients.samePeers(seen))||
       (clients.game.known()&&!(clients.game==seen.game))||s.locks!=1||s.blocks>128)){
     unresolved(now,s,seen);return;
    }
-   reset();chatFirst=fromChat;clients=seen;generation=s.locks;
+   reset();chatFirst=fromChat;clients=seen;streams=s.instances;generation=s.locks;
    blocks=s.blocks;motion=now;begin(!fromChat?Phase::Solo:early?Phase::Recheck:Phase::Pair,now);
   }
   if(phase==Phase::RestartReady&&now-motion>220){reset(Phase::Blocked);return;}
@@ -149,18 +197,18 @@ public:
    if(s.active==1){
     reset();observe(now,s,seen);return;
    }
-   if(!(clients.chat==seen.chat)){
+   if(!(clients.samePeers(seen))){
     // A new ID alone proves nothing. Require a positive inactive state
-    // for the exact previous Discord session and the same live Dota graph.
-    if(!stable(last)||!seen.previousChatInactive||clients.chat.id==seen.chat.id){
+    // for the exact previous peer session and the same live Dota graph.
+    if(clients.peers()!=1||seen.peers()!=1||!stable(last)||!seen.previousChatInactive||clients.chat.id==seen.chat.id){
      unresolved(now,s,seen);return;
     }
     retiring=clients.chat;
-    clients.chat=seen.chat;begin(Phase::Recheck,now);
+    clients.copyPeers(seen);begin(Phase::Recheck,now);
    }
   }else if(phase==Phase::Recheck&&retiring.known()){
    // Confirm the old session in multiple independent enumerations. A
-   // disappearing entry, even with a new Discord ID, is not confirmation.
+   // disappearing entry, even with a new peer ID, is not confirmation.
    if(!samePair||!seen.previousChatInactive){
     if(s.active==1){reset();observe(now,s,seen);}
     else unresolved(now,s,seen);
@@ -170,16 +218,16 @@ public:
   }else if(phase==Phase::Paused){
    if(!samePair){reset(Phase::Blocked);return;}
    begin(Phase::Recheck,now);
-  }else if(s.active==2){
-   if(!(clients.chat==seen.chat)){
+  }else if(s.active>1){
+   if(!(clients.samePeers(seen))){
     if(chatFirst||phase==Phase::Recheck||phase==Phase::Recovered||
        (phase==Phase::Solo&&!shortSolo())){
      unresolved(now,s,seen);return;
     }
-    clients.chat=seen.chat;begin(phase==Phase::Solo?Phase::Recheck:Phase::Pair,now);
+    clients.copyPeers(seen);begin(phase==Phase::Solo?Phase::Recheck:Phase::Pair,now);
    }
   }else if(clients.chat.pid){
-   clients.chat={};
+   clients.copyPeers(seen);
    if(chatFirst||phase==Phase::Recheck||phase==Phase::Recovered){
     chatFirst=false;begin(Phase::Solo,now);
    }else phase=Phase::Join;
@@ -192,16 +240,19 @@ public:
    phase=Phase::Recovered;
  }
  // A transfer can never upgrade from a strict solo route to a shared route
- // halfway through a clip, nor switch to another Discord session.
+ // halfway through a clip, nor switch to another peer session.
  Status check(Tick now,const State& s,const Recorders& seen,unsigned pid,unsigned focus,
               unsigned lock,bool paired){
   const auto expected=generation;
+  if(paired&&(!clients.samePeers(seen)||!(clients.game==seen.game)||!seen.valid(s.active))){
+   reset(Phase::Blocked);return Status::Stale;
+  }
   observe(now,s,seen);
   if(!paired)return evaluate(s,pid,focus,lock);
   if(!pid||pid!=focus)return Status::NoFocus;
   if(s.fail)return Status::Fault;
   if(s.muted)return Status::Muted;
-  if(!ready(pid)||s.active!=2||!expected||s.locks!=expected||(lock&&lock!=s.locks))
+  if(!ready(pid)||s.active<2||streams!=s.instances||!expected||s.locks!=expected||(lock&&lock!=s.locks))
    return Status::Stale;
   return Status::Ready;
  }

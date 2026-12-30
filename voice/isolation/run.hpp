@@ -4,7 +4,7 @@
 namespace iso {
 constexpr wchar_t title[]=L"MorphWheels · Изоляция микрофона";
 constexpr wchar_t build[]=L"MorphWheels Isolation 0.22.0 · A3.3 · Windows x64";
-constexpr wchar_t expected[]=L"d9dec38c57a285e99c8068fecf95c8d52b9fb8d70597d4b3cc2cceb70974fe04";
+constexpr wchar_t expected[]=L"fc0e9b37642793f09a479665fce41529da27d3f56d082f83cce96245be3510f5";
 const wchar_t* name(Test kind){
  switch(kind){
  case Test::Primary:return L"Контроль A";
@@ -56,8 +56,8 @@ Device resolve(wstring& log){
  expect(own,L"Эффект настроен для другой учётной записи.");
  const auto digest=profileText(L"ImageSHA256");
  const bool match=digest==expected;
- log+=wstring(L"Профиль SFX 0.22.0 · ")+(match?L"совпадает":L"другая версия")+L"\r\n";
- expect(match&&profileValue(L"EffectABI")==trial::abi,L"Сначала установи эффект из тестовой сборки 0.22.0.");
+ log+=wstring(L"Профиль SFX 0.22.0 D12 · ")+(match?L"совпадает":L"другая версия")+L"\r\n";
+ expect(match&&profileValue(L"EffectABI")==trial::abi,L"Сначала установи эффект из тестовой сборки 0.22.0 D12.");
  auto d=chosenInput(profileText(L"Endpoint"));
  log+=L"Вход · "+d.name.substr(0,144)+L"\r\n";
  return d;

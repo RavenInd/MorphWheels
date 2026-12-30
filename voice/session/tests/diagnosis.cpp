@@ -98,4 +98,5 @@ int main(){
   assert(!data.instances&&!pinned&&!views&&!handles&&!data.ring.signature.load());
  }
  std::printf("PASS diagnostics: %u independent marker names and %d simulated APO mapping cases\n",stages::Count,Total);
+ return 0;
 }

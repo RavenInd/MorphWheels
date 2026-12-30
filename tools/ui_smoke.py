@@ -33,7 +33,7 @@ def check(page,url):
     page.route('**/usb-test',usb_test)
     def status(route):
         reply=route.fetch().json()
-        route.fulfill(json={**reply, 'AutoCycle':q.get('report'), 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
+        route.fulfill(json={**reply, 'AutoCycle':q.get('report'),'CaptureRoute':dict(sessions=3,effects=2,targeted=1),'LastClip':dict(result='complete',route='session',clipMs=1050,pttHeldMs=1450), 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
     page.route('**/status',status)
     mic='{0.0.1.00000000}.{10000000-1111-2222-3333-444444444444}'
     output='{0.0.0.00000000}.{20000000-1111-2222-3333-444444444444}'
@@ -94,21 +94,23 @@ def check(page,url):
         expect(page.locator('#autoMic')).to_be_checked()
         expect(page.locator('#hearClips')).to_be_checked()
         expect(page.locator('#discordMic')).to_have_count(0)
-        for phase, en, ru in [(10,'Discord connected','Подключён Discord'),(11,'Discord first','сначала Discord'),(5,'Dota first','сначала Dota'),(6,'Waiting for a session','Ждём смены'),(12,'Rechecking','Повторно'),(13,'paused','приостановлена'),(14,'restored','восстановлен'),(15,'two Dota','два переподключения'),(16,'First restart','Первое переподключение'),(17,'Both restarts','Оба переподключения'),(18,'reconnected','переподключён')]:
+        for phase, en, ru in [(10,'Other apps connected','Другие приложения подключены'),(11,'other apps first','сначала другие приложения'),(5,'Dota first','сначала Dota'),(6,'Waiting for a session','Ждём смены'),(12,'Rechecking','Повторно'),(13,'paused','приостановлена'),(14,'restored','восстановлен'),(15,'two Dota','два переподключения'),(16,'First restart','Первое переподключение'),(17,'Both restarts','Оба переподключения'),(18,'reconnected','переподключён')]:
             value, button = page.evaluate('''phase=>{
                 paintQuad({...statusInfo,Quad:2,DiscordPhase:phase})
                 return [$('#discordPhase').textContent,!!$('#copyRestart').offsetWidth]
             }''',phase)
             assert (ru if lang=='ru' else en) in value, value
             assert button==(phase==15)
-        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD11=t}})}''')
+        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD12=t}})}''')
         q['report']={'step':'one_restart','attempt':2,'restored':True,'writes':1,'first':True,'second':False,'ready':False}
-        click('copyD11')
-        expect(page.locator('#toast')).to_contain_text('D11')
+        click('copyD12')
+        expect(page.locator('#toast')).to_contain_text('D12')
         del q['report']
-        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD11')
-        assert 'MorphWheels D11' in page.evaluate('window.copiedD11')
-        assert 'Microphone USB' not in page.evaluate('window.copiedD11')
+        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD12')
+        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD12')
+        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD12')
+        assert 'MorphWheels D12' in page.evaluate('window.copiedD12')
+        assert 'Microphone USB' not in page.evaluate('window.copiedD12')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
             const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})

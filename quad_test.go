@@ -114,7 +114,7 @@ func TestQuadWheel(t *testing.T) {
 }
 func TestQuadFrame(t *testing.T) {
 	q, b := testQuad()
-	if unsafe.Sizeof(*b) != 960056 || unsafe.Offsetof(b.PCM) != 56 || unsafe.Offsetof(b.Discord) != 48 || unsafe.Offsetof(b.DiscordPhase) != 52 {
+	if unsafe.Sizeof(*b) != 960060 || unsafe.Offsetof(b.CaptureStats) != 56 || unsafe.Offsetof(b.PCM) != 60 || unsafe.Offsetof(b.Discord) != 48 || unsafe.Offsetof(b.DiscordPhase) != 52 {
 		t.Fatal("ABI")
 	}
 	for _, n := range []int{0, 1, 960001, 960002} {
@@ -218,5 +218,31 @@ func TestDiscordGuardBeforePTT(t *testing.T) {
 	counters := s.routeCounters()
 	if counters["ambiguous"] != 1 || counters["skippedBeforePTT"] != 7 || counters["recovered"] != 2 {
 		t.Fatal(counters)
+	}
+}
+
+func TestSharedCaptureRoute(t *testing.T) {
+	q, b := testQuad()
+	var s Studio
+	s.quad.Store(q)
+	b.CaptureStats.Store(3 | 2<<8)
+	for _, phase := range []uint32{discordBlocked, discordRate, discordAmbiguous, discordRestartVerify} {
+		b.DiscordPhase.Store(phase)
+		q.syncDiscord(b)
+		if q.discordHold() == nil {
+			t.Fatalf("unproven route at %d", phase)
+		}
+	}
+	b.DiscordPhase.Store(discordRestartReady)
+	b.CaptureStats.Store(3 | 2<<8 | 1<<16)
+	q.syncDiscord(b)
+	counts := s.routeCounters()
+	if counts["sessions"] != 3 || counts["effects"] != 2 || counts["targeted"] != 1 || q.discordHold() != nil {
+		t.Fatal(counts)
+	}
+	q.micState.Store(quadMissing)
+	q.syncDiscord(b)
+	if s.routeCounters()["targeted"] != 0 {
+		t.Fatal("stale target after USB removal")
 	}
 }

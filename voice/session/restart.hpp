@@ -24,22 +24,22 @@ class RestartProof {
  using Tick=std::uint64_t;
  using Phase=DiscordPhase;
  Recorders owners;
- unsigned generation=0,blocks=0,count=0,initial=0,samples=0;
+ unsigned generation=0,blocks=0,count=0,initial=0,samples=0,streams=0;
  Tick last=0,moved=0,returned=0;
  bool abort(){*this=RestartProof{};return false;}
  bool same(const State& s,const Recorders& r,bool busy)const{
-  return !busy&&!s.fail&&!s.muted&&s.active==2&&s.instances==1&&
-    s.signature==ma::magic&&s.rate==48000&&r.valid(2)&&
-    owners.game==r.game&&owners.chat==r.chat;
+  return !busy&&!s.fail&&!s.muted&&s.active>1&&s.usable()&&s.instances==streams&&
+    s.signature==ma::magic&&s.rate==48000&&r.valid(s.active)&&
+    owners.game==r.game&&owners.samePeers(r);
  }
 public:
  bool started()const{return generation!=0;}
  unsigned edges()const{return count;}
  unsigned current()const{return generation;}
  bool begin(const DiscordTracker& tr,Tick t,const State& s,const Recorders& r,bool busy){
-  if(!tr.canWatchRestart()||!(tr.clients.game==r.game)||!(tr.clients.chat==r.chat)||
+  if(!tr.canWatchRestart()||!(tr.clients.game==r.game)||!(tr.clients.samePeers(r))||
      !s.locks||s.locks!=tr.generation||s.blocks<tr.blocks)return abort();
-  owners=r;
+  owners=r;streams=tr.streams;
   if(!same(s,r,busy))return abort();
   generation=s.locks;last=moved=t;blocks=s.blocks;return true;
  }
@@ -58,12 +58,13 @@ public:
   if(count==2&&++samples==1)initial=blocks;
   return true;
  }
- bool confirm(DiscordTracker& tr)const{
+ bool confirm(DiscordTracker& tr,unsigned tag=0)const{
+  if(streams!=tr.streams||tag!=(streams>1?generation:0u))return false;
   if(count!=2||samples<30||last-returned<3600||blocks-initial<180||
      last-moved>100||tr.phase!=Phase::Ambiguous||tr.generation!=generation||
-     !(tr.clients.game==owners.game)||!(tr.clients.chat==owners.chat)||
+     !(tr.clients.game==owners.game)||!(tr.clients.samePeers(owners))||
      tr.blocks!=blocks)return false;
-  tr.phase=Phase::RestartReady;
+  tr.verifiedTag=tag;tr.phase=Phase::RestartReady;
   return true;
  }
 };

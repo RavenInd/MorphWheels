@@ -17,7 +17,7 @@ code=r'''
 #include <cwctype>
 #include <cstdio>
 using GUID=unsigned;
-#include "link.hpp"
+#include "topology.hpp"
 using namespace std;
 using namespace mw;
 using ULONGLONG=unsigned long long;
@@ -70,7 +70,7 @@ unsigned foregroundPid(){return 11;}
 void Sleep(unsigned n){this_thread::sleep_for(chrono::milliseconds(n));}
 // Existing D5 routes with no restart notifications. The live observer
 // and its timer path are exercised separately by restart_flow.py.
-struct RestartWatch {
+struct RestartWatch {unsigned target()const{return 0;}
  void clear(){}
  bool pending()const{return false;}
  bool safe()const{return false;}

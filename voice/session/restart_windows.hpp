@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "restart.hpp"
+#include "topology.hpp"
 namespace mw {
 namespace restart {
 inline std::uint64_t ms() noexcept {
@@ -63,12 +64,18 @@ struct Subscription{
  }
 };
 struct Monitor{
- Subscription game,chat;
+ Subscription game;
+ Subscription peers[voice::maxCaptures-1];
+ unsigned peerCount=0;
+ trial::StreamEdges streams;
  voice::RestartProof proof;
  trial::Link* link=nullptr;
  GUID endpoint{};
  void attach(IMMDevice* input,const voice::Recorders& pair,trial::Link& current){
   link=&current;endpoint=current.endpoint;
+  peerCount=pair.peers();
+  expect(peerCount&&peerCount<voice::maxCaptures&&
+    streams.begin(current,current.instances.load(),proof.current()),L"Не удалось подтвердить потоки.");
   ComPtr<IAudioSessionManager2> mgr;ComPtr<IAudioSessionEnumerator> list;
   check(input->Activate(__uuidof(IAudioSessionManager2),CLSCTX_ALL,nullptr,
         reinterpret_cast<void**>(mgr.GetAddressOf())),L"Диспетчер сеансов");
@@ -83,18 +90,31 @@ struct Monitor{
    expect(SUCCEEDED(ctl.As(&info))&&info->GetProcessId(&pid)==S_OK&&pid,L"Неизвестный сеанс.");
    voice::Recorder who{pid,sessionIdentity(info.Get())};
    if(pair.game==who)game.attach(ctl.Get());
-   else if(pair.chat==who)chat.attach(ctl.Get());
-   else throw Problem{L"Изменился список сеансов."};
+   else{
+    unsigned j=0;
+    while(j<peerCount&&!(pair.peer(j)==who))++j;
+    expect(j<peerCount,L"Изменился список сеансов.");
+    peers[j].attach(ctl.Get());
+   }
   }
-  expect(game.ctl&&chat.ctl,L"Не удалось подтвердить пару.");
+  expect(game.ctl&&activePeers(),L"Не удалось подтвердить сеансы.");
+ }
+ bool activePeers()const{
+  for(unsigned i=0;i<peerCount;++i)if(!peers[i].is(AudioSessionStateActive))return false;
+  return peerCount!=0;
+ }
+ bool peerEvent()const{
+  for(unsigned i=0;i<peerCount;++i)if(peers[i].sink->count())return true;
+  return false;
  }
  bool unchanged()const{
-  return !chat.sink->count()&&game.sink->count()==2*proof.edges();
+  return !peerEvent()&&game.sink->count()==2*proof.edges();
  }
  bool valid()const{
   return link->version.load()==trial::abi&&link->endpoint==endpoint&&!link->fail.load()&&
-         link->instances.load()==1&&link->locks.load()==proof.current()&&
-         link->ring.signature.load()==ma::magic&&link->ring.rate.load()==48000;
+         link->locks.load()==proof.current()&&
+         (streams.multi()?streams.valid(*link):(link->instances.load()==1&&
+          link->ring.signature.load()==ma::magic&&link->ring.rate.load()==48000));
  }
  bool zero(unsigned gen,unsigned blocks)const{
   return link->version.load()==trial::abi&&link->endpoint==endpoint&&!link->fail.load()&&
@@ -115,30 +135,32 @@ struct Monitor{
   if(!timer.h)return false;
   auto prev=edge.down;
   unsigned frozen=0;
+  const auto total=streams.multi()?streams.full.count:1u;
   while(true){
    const auto now=ms();
-   if(now-edge.down>125||now-prev>8||chat.sink->count()||game.sink->count()>k+2||
+   if(now-edge.down>125||now-prev>8||peerEvent()||game.sink->count()>k+2||
       link->version.load()!=trial::abi||link->endpoint!=endpoint||link->fail.load()||
       link->ring.epoch.load()||link->ring.acknowledged.load())return false;
    edge.maxGap=std::max(edge.maxGap,now-prev);prev=now;
    auto gen=link->locks.load(),count=link->instances.load(),blocks=link->blocks.load();
-   if(count>1||gen<edge.before||gen-edge.before>2)return false;
-   if(!count){
-    if(gen!=edge.before+1||!zero(gen,blocks))return false;
+   if(count>total||count+1<total||gen<edge.before||gen-edge.before>2)return false;
+   if(count+1==total){
+    auto reduced=[&]{return streams.multi()?streams.reduced(*link,gen):zero(gen,blocks);};
+    if(gen!=edge.before+1||!reduced())return false;
     if(!edge.mid){edge.mid=gen;frozen=blocks;}
-    if(blocks!=frozen)return false;
-    if(game.is(AudioSessionStateInactive)&&chat.is(AudioSessionStateActive)&&
-       chat.is(AudioSessionStateActive)&&game.is(AudioSessionStateInactive)&&zero(gen,blocks)){
+    if(!streams.multi()&&blocks!=frozen)return false;
+    if(game.is(AudioSessionStateInactive)&&activePeers()&&activePeers()&&
+       game.is(AudioSessionStateInactive)&&reduced()){
      if(!edge.first)edge.first=now;
      ++edge.checked;edge.last=now;
     }
-   }else if(gen==edge.before+2&&link->ring.signature.load()==ma::magic){
-    if(!edge.first||link->ring.rate.load()!=48000)return false;
+   }else if(gen==edge.before+2&&(streams.multi()||link->ring.signature.load()==ma::magic)){
+    if(!edge.first||(!streams.multi()&&link->ring.rate.load()!=48000))return false;
     edge.up=game.sink->at(k+1,2);
     if(edge.up){
      edge.back=ms();edge.after=gen;
-     return game.is(AudioSessionStateActive)&&chat.is(AudioSessionStateActive)&&
-            proof.transition(edge)&&unchanged()&&valid();
+     return game.is(AudioSessionStateActive)&&activePeers()&&
+            streams.back(*link,gen,edge.back)&&proof.transition(edge)&&unchanged()&&valid();
     }
    }
    LARGE_INTEGER due{};due.QuadPart=-15000;
@@ -156,7 +178,8 @@ public:
  void clear(){m.reset();}
  bool pending()const{return m&&!m->unchanged();}
  void wait()const{if(m)WaitForSingleObject(m->game.sink->wake.h,10);else Sleep(10);}
- bool safe()const{return m&&m->proof.edges()==2&&m->unchanged()&&m->valid();}
+ unsigned target()const{return m?m->streams.target:0;}
+ bool safe()const{return m&&m->proof.edges()==2&&m->unchanged()&&m->valid()&&m->streams.progress(*m->link,restart::ms());}
  Phase phase(Phase normal)const{
   if(!m||normal!=Phase::Ambiguous)return normal;
   return !m->proof.edges()?Phase::RestartWatch:
@@ -166,7 +189,7 @@ public:
  bool advance(bool& poll){
   if(!m||m->unchanged())return true;
   poll=true;
-  if(m->chat.sink->count()||!m->burst()){clear();return false;}
+  if(m->peerEvent()||!m->burst()){clear();return false;}
   return true;
  }
  bool observe(SessionWatch& watch,trial::Link& link,voice::DiscordTracker& tracker,
@@ -180,9 +203,10 @@ public:
    m=std::move(fresh);
   }
   if(m){
+   const auto now=restart::ms();
    if(m->link!=&link||!m->unchanged()||!m->valid()||
-      !m->proof.observe(restart::ms(),s,r,busy))return false;
-   m->proof.confirm(tracker);
+      !m->streams.progress(link,now)||!m->proof.observe(now,s,r,busy))return false;
+   if(m->streams.confirmed(now))m->proof.confirm(tracker,m->streams.target);
   }
   return true;
  }

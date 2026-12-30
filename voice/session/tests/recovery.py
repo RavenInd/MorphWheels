@@ -20,7 +20,7 @@ using HKEY=wstring;
 constexpr int KEY_QUERY_VALUE=1,KEY_SET_VALUE=2,REG_MULTI_SZ=3,RRF_RT_REG_SZ=4,
   FILE_ATTRIBUTE_REPARSE_POINT=5,LOAD_LIBRARY_SEARCH_SYSTEM32=6;
 constexpr unsigned INVALID_FILE_ATTRIBUTES=~0u;
-namespace trial {constexpr unsigned abi=0x4D574121;const wchar_t *journal=L"state",*classId=L"class";
+namespace trial {constexpr unsigned previousABI=0x4D574121,abi=0x4D574122;const wchar_t *journal=L"state",*classId=L"class";
  bool guidString(const wchar_t* p){return wcslen(p)>0;}}
 namespace setup {
 using Table=map<wstring,wstring>;
@@ -50,6 +50,7 @@ void drop(wstring x){point();reg.erase(x);}
 wstring directory(){return L"dir";}
 wstring library(){return L"dll";}
 constexpr auto legacyDigest=L"legacy";
+bool priorImage(const wstring& h){return h==legacyDigest||h==L"d11";}
 struct Embedded{
  void write(wstring)const{point();dll=true;}
  wstring digest()const{return L"known";}
