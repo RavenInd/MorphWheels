@@ -152,39 +152,24 @@ func installation(remove bool, flags string) error {
 	if !dotaClosed() {
 		return errors.New("Закрой Dota 2 перед установкой")
 	}
-	var plan updatePlan
 	if prepare {
-		plan, err = planUpdate(filepath.Dir(src), dest)
+		mode, err := prepareWindowsSetup(filepath.Dir(src), local, dest)
 		if err != nil {
 			return err
 		}
-		if plan.installed {
-			release, err := beginClientShutdown()
-			if err != nil {
-				return err
-			}
-			defer release()
-			idle := func() bool { return removalIdle(dest, false) }
-			legacy := func() { closeLegacyWindow(filepath.Join(dest, "MorphWheels.exe")) }
-			if err = waitForUpdateExit(plan, dotaClosed, idle, legacy, 15*time.Second, 200*time.Millisecond); err != nil {
-				return err
-			}
+		// The prepare helper has returned and released its shutdown handle.
+		// Only the wizard may launch the new client after the second stage.
+		if mode != freshInstall {
+			os.Exit(int(mode))
 		}
+		return nil
 	}
-	if !dotaClosed() || isStudioOnline() {
-		return errors.New("Dota 2 или MorphWheels снова запущены. Повтори установку")
-	}
-	if plan.replace != "" {
-		if err := upgradePreview(filepath.Dir(src), dest, plan.replace); err != nil {
-			return err
-		}
+	if isStudioOnline() {
+		return errors.New("MorphWheels снова запущен. Повтори установку")
 	}
 	path, e := ensureBundle(filepath.Dir(src), local)
 	if e != nil {
 		return e
-	}
-	if prepare {
-		return nil
 	}
 	target := filepath.Join(path, "MorphWheels.exe")
 	if err := desktopShortcut(target, withDesktop, false); err != nil {
@@ -240,6 +225,38 @@ func installation(remove bool, flags string) error {
 }
 func steamSetupNotice(msg string) {
 	windows.MessageBox(0, wide(msg), wide("MorphWheels · Steam"), 0x40)
+}
+
+func prepareWindowsSetup(src, local, dest string) (updateLaunch, error) {
+	plan, err := planUpdate(src, dest)
+	if err != nil {
+		return freshInstall, err
+	}
+	mode := installedLaunchMode(plan, dest)
+	if plan.installed {
+		release, err := beginClientShutdown()
+		if err != nil {
+			return freshInstall, err
+		}
+		defer release()
+		idle := func() bool { return removalIdle(dest, false) }
+		legacy := func() { closeLegacyWindow(filepath.Join(dest, "MorphWheels.exe")) }
+		if err = waitForUpdateExit(plan, dotaClosed, idle, legacy, 15*time.Second, 200*time.Millisecond); err != nil {
+			return freshInstall, err
+		}
+	}
+	if !dotaClosed() || isStudioOnline() {
+		return freshInstall, errors.New("Dota 2 или MorphWheels снова запущены. Повтори установку")
+	}
+	if plan.replace != "" {
+		if err = upgradePreview(src, dest, plan.replace); err != nil {
+			return freshInstall, err
+		}
+	}
+	if _, err = ensureBundle(src, local); err != nil {
+		return freshInstall, err
+	}
+	return mode, nil
 }
 
 // The old watcher has no removal signal. Suspend only our exact Run entry.

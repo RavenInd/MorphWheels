@@ -37,6 +37,7 @@ const (
 	d11Digest = "fc0af15c1cca897a53f250e9f0c5caba20c4cf8c19725c562f75913d3f312fde"
 	d12Digest = "3a42ef14c6e0bc4e677b098abe5afa18ba753e7195e5ebe5bd020a98768b2380"
 	d13Digest = "ed61b6fe1ac1c0426be9347ac60b1ec084ffc039070f03046a5993e845ce6f70"
+	d14Digest = "fd1429b5869375afb077e1db48be261121394d988f697c5bd927e3ec54698f27"
 )
 
 func previousPreview(dir string) string {
@@ -48,7 +49,7 @@ func previousPreview(dir string) string {
 		return ""
 	}
 	switch digest {
-	case d11Digest, d12Digest, d13Digest:
+	case d11Digest, d12Digest, d13Digest, d14Digest:
 		return digest
 	}
 	return ""
@@ -126,4 +127,32 @@ func planUpdate(src, dest string) (updatePlan, error) {
 		return updatePlan{}, fmt.Errorf("В папке %s обнаружены файлы неизвестной версии. Приложение и файлы оставлены без изменений", dest)
 	}
 	return updatePlan{installed: true}, nil
+}
+
+// Successful -wizard=prepare exit codes shared with installer/setup.nsi.
+// The installer remembers this only for the current invocation.
+type updateLaunch int
+
+const (
+	freshInstall updateLaunch = 0
+	updateClosed updateLaunch = 10
+	updateTray   updateLaunch = 11
+	updateWindow updateLaunch = 12
+)
+
+// The startup watcher shares the backend executable. It has no studio
+// listener or window. Neither a process name nor a busy port proves a session.
+func (p updatePlan) launchMode(online, editor, overlay bool) updateLaunch {
+	switch {
+	case !p.installed:
+		return freshInstall
+	case !online:
+		return updateClosed
+	case editor:
+		return updateWindow
+	case overlay:
+		return updateTray
+	default:
+		return updateClosed
+	}
 }

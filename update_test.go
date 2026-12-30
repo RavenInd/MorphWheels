@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,7 +41,7 @@ func TestUpdateExit(t *testing.T) {
 	if err := waitForUpdateExit(updatePlan{}, no, no, unexpected, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, digest := range []string{d11Digest, d12Digest, d13Digest, ""} {
+	for _, digest := range []string{d11Digest, d12Digest, d13Digest, d14Digest, ""} {
 		p := updatePlan{installed: true, replace: digest}
 		if err := waitForUpdateExit(p, no, no, unexpected, time.Second, 0); err == nil {
 			t.Fatal("game is open")
@@ -110,7 +111,7 @@ func TestUpdateLaunchGate(t *testing.T) {
 		t.Fatal("setup section missing")
 	}
 	section, _, _ = strings.Cut(section, "SectionEnd")
-	seq := []string{"MorphWheels.Updating.${VER}", "-wizard=prepare", "WriteUninstaller", "-wizard=$Link", "  done:", "Call ReleaseUpdate"}
+	seq := []string{"MorphWheels.Updating.${VER}", "-wizard=prepare", "StrCpy $ResumeMode $0", "WriteUninstaller", "-wizard=$Link", "StrCpy $InstallResult $0", "  done:", "Call ReleaseUpdate", "Call ResumeClient"}
 	rest := section
 	for _, part := range seq {
 		_, rest, ok = strings.Cut(rest, part)
@@ -123,5 +124,68 @@ func TestUpdateLaunchGate(t *testing.T) {
 		if strings.HasPrefix(strings.TrimSpace(line), "Abort") && !strings.Contains(line, "Не удалось приостановить") && strings.TrimSpace(lines[i-1]) != "Call ReleaseUpdate" {
 			t.Fatal("installer failure leaves new launches blocked", line)
 		}
+	}
+}
+
+func TestUpdateLaunchMode(t *testing.T) {
+	for _, tc := range []struct {
+		name                               string
+		installed, online, editor, overlay bool
+		want                               updateLaunch
+	}{
+		{"first install", false, true, true, true, freshInstall},
+		{"watcher alone", true, false, false, false, updateClosed},
+		{"unrelated listener", true, true, false, false, updateClosed},
+		{"stale windows", true, false, true, true, updateClosed},
+		{"tray", true, true, false, true, updateTray},
+		{"editor and tray", true, true, true, true, updateWindow},
+		{"editor with overlay restarting", true, true, true, false, updateWindow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := updatePlan{installed: tc.installed}
+			if got := plan.launchMode(tc.online, tc.editor, tc.overlay); got != tc.want {
+				t.Fatalf("got %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUpdateResumeContract(t *testing.T) {
+	raw, err := os.ReadFile("installer/setup.nsi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nsis := string(raw)
+	for id, code := range map[string]updateLaunch{
+		"UPDATE_CLOSED": updateClosed, "UPDATE_TRAY": updateTray, "UPDATE_WINDOW": updateWindow,
+	} {
+		if !strings.Contains(nsis, fmt.Sprintf("!define %s %d", id, code)) ||
+			!strings.Contains(nsis, "StrCmp $ResumeMode ${"+id+"} success") {
+			t.Fatal("prepare code mismatch", id)
+		}
+	}
+	if strings.Count(nsis, "Call ResumeClient") != 1 {
+		t.Fatal("expected one resume point")
+	}
+	_, body, ok := strings.Cut(nsis, "Function ResumeClient")
+	if !ok {
+		t.Fatal("missing resume handler")
+	}
+	body, _, _ = strings.Cut(body, "FunctionEnd")
+	for _, part := range []string{
+		"$InstallResult != 0", "$Restarted == 1", "Return",
+		"$ResumeMode == ${UPDATE_TRAY}", "Exec '\"$INSTDIR\\MorphWheels.exe\" -background'",
+		"$ResumeMode == ${UPDATE_WINDOW}", "Exec '\"$INSTDIR\\MorphWheels.exe\"'",
+		"${Else}", "Return", "${Errors}", "Return", "StrCpy $Restarted 1",
+	} {
+		_, body, ok = strings.Cut(body, part)
+		if !ok {
+			t.Fatal("bad resume ordering", part)
+		}
+	}
+	_, finish, ok := strings.Cut(nsis, "Function FinishReady")
+	finish, _, _ = strings.Cut(finish, "FunctionEnd")
+	if !ok || !strings.Contains(finish, "$ResumeMode != 0") || !strings.Contains(finish, "${BST_UNCHECKED}") || !strings.Contains(finish, "ShowWindow $mui.FinishPage.Run ${SW_HIDE}") {
+		t.Fatal("finish can reopen a closed or already resumed client")
 	}
 }

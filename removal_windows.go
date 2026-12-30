@@ -95,23 +95,46 @@ func awaitRemovalIdle(dest string, includeWatcher bool) error {
 	return waitForExit(func() bool { return removalIdle(dest, includeWatcher) }, 15*time.Second, 150*time.Millisecond)
 }
 
-// Target the installed backend's hidden overlay window, never a matching
-// title, the WebView host, a different installation or a process by name.
+// Snapshot before creating the D13 shutdown signal. Closing the editor
+// destroys its window while the hidden overlay continues to run in the tray.
+const overlayClass = "MorphWheelsWheelLab"
+const editorClass = "MorphWheels.Studio.0191"
+
+func installedLaunchMode(plan updatePlan, dest string) updateLaunch {
+	if !plan.installed {
+		return freshInstall
+	}
+	present := func(windows.HWND) bool { return true }
+	editor := visitInstalledWindow(editorClass, filepath.Join(dest, "MorphWheelsClient.exe"), present)
+	overlay := visitInstalledWindow(overlayClass, filepath.Join(dest, "MorphWheels.exe"), present)
+	online := (editor || overlay) && isStudioOnline()
+	return plan.launchMode(online, editor, overlay)
+}
+
+// Only D11/D12 need WM_CLOSE. Keep the owner handle open during dispatch.
 func closeLegacyWindow(exe string) {
-	className := wide("MorphWheelsWheelLab")
+	visitInstalledWindow(overlayClass, exe, func(hwnd windows.HWND) bool {
+		return user("PostMessageW", uintptr(hwnd), 0x10, 0, 0) != 0 // WM_CLOSE -> requestExit(false)
+	})
+}
+
+func visitInstalledWindow(class, exe string, visit func(windows.HWND) bool) bool {
+	className := wide(class)
 	var after uintptr
 	for i := 0; i < 64; i++ {
 		w, _, _ := userProcedure("FindWindowExW").Call(0, after, uintptr(unsafe.Pointer(className)), 0)
 		if w == 0 || w == after {
-			return
+			return false
 		}
 		after = w
-		if closeInstalledWindow(windows.HWND(w), exe) {
-			return
+		if withVerifiedOwner(windows.HWND(w), exe, visit) {
+			return true
 		}
 	}
+	return false
 }
-func closeInstalledWindow(hwnd windows.HWND, exe string) bool {
+
+func withVerifiedOwner(hwnd windows.HWND, exe string, visit func(windows.HWND) bool) bool {
 	var pid, again uint32
 	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil || pid == 0 || pid == uint32(os.Getpid()) {
 		return false
@@ -129,5 +152,5 @@ func closeInstalledWindow(hwnd windows.HWND, exe string) bool {
 	if _, err = windows.GetWindowThreadProcessId(hwnd, &again); err != nil || pid != again {
 		return false
 	}
-	return user("PostMessageW", uintptr(hwnd), 0x10, 0, 0) != 0 // WM_CLOSE -> requestExit(false)
+	return visit(hwnd)
 }

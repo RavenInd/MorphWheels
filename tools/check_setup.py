@@ -27,7 +27,7 @@ while pos < len(blob)-4:
     blocks.append(data)
 assert pos == len(blob)-4 and len(blocks[0]) == header_len
 header = blocks[0].decode('utf-16-le',errors='ignore')
-for text in ['Настроить микрофон заново','micforce','D14','MorphWheels.Updating.0.22.0','мастер сам закроет MorphWheels','Эффект микрофона (нужны права администратора)','Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
+for text in ['Настроить микрофон заново','micforce','D15','-background','Мастер запустил MorphWheels','MorphWheels.Updating.0.22.0','мастер закроет его и запустит снова','Эффект микрофона (нужны права администратора)','Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
     assert text in header,text
 for text in ['VB-CABLE','Использовать имеющийся','MorphAudioExtension.inf','MorphAudioCapture.cat','pnputil']:
     assert text.lower() not in header.lower(),text

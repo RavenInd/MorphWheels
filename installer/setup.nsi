@@ -4,6 +4,10 @@ Unicode true
 !include "LogicLib.nsh"
 !include "Sections.nsh"
 !define VER "0.22.0"
+; Successful prepare exit codes, shared with preview_upgrade.go.
+!define UPDATE_CLOSED 10
+!define UPDATE_TRAY 11
+!define UPDATE_WINDOW 12
 !define DEST "$LOCALAPPDATA\MorphWheels\${VER}"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\MorphWheels"
 Name "MorphWheels"
@@ -19,8 +23,8 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   D14   •   Windows x64"
-VIProductVersion "${VER}.14"
+BrandingText "MorphWheels  ${VER}   •   D15   •   Windows x64"
+VIProductVersion "${VER}.15"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
@@ -36,6 +40,9 @@ Var ResultText
 Var Lock
 Var RemovalLock
 Var UpdateLock
+Var ResumeMode
+Var InstallResult
+Var Restarted
 !define MUI_ICON "..\brand\MorphWheels.ico"
 !define MUI_UNICON "..\brand\MorphWheels.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "panel.bmp"
@@ -43,7 +50,7 @@ Var UpdateLock
 !define MUI_ABORTWARNING
 !define MUI_PAGE_HEADER_TEXT "Установка MorphWheels"
 !define MUI_PAGE_HEADER_SUBTEXT "По умолчанию выбор фразы отправляет текст или открывает микрофон."
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Сохрани изменения и закрой Dota 2. При обновлении мастер сам закроет MorphWheels. Паки, клавиши и настроенный микрофон сохранятся."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Сохрани изменения и закрой Dota 2. Если MorphWheels запущен, мастер закроет его и запустит снова после обновления. Паки и настройки сохранятся."
 !define MUI_COMPONENTSPAGE_TEXT_COMPLIST "Компоненты"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ChoicesReady
 !insertmacro MUI_PAGE_COMPONENTS
@@ -52,6 +59,7 @@ Var UpdateLock
 !define MUI_FINISHPAGE_TEXT "$ResultText"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MorphWheels.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить MorphWheels"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishReady
 !insertmacro MUI_PAGE_FINISH
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "Сохрани изменения и закрой Dota 2. Мастер сам закроет MorphWheels и уберёт эту версию, её ярлыки и автозапуск. Паки и настройки сохранятся. Для снятия эффекта микрофона потребуется подтверждение Windows."
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -83,10 +91,50 @@ Var UpdateLock
 Function .onInit
   !insertmacro scope
   StrCpy $UpdateLock 0
+  StrCpy $Restarted 0
   StrCpy $Mic ""
   StrCpy $Startup 0
   StrCpy $Steam 0
   StrCpy $Link ""
+FunctionEnd
+
+; Keep the existing first-install checkbox. An update may already have
+; launched the client, including in tray mode. Never run it a second time.
+Function FinishReady
+  ${If} $ResumeMode != 0
+  ${OrIf} $InstallResult != 0
+    SendMessage $mui.FinishPage.Run ${BM_SETCHECK} ${BST_UNCHECKED} 0
+  ${EndIf}
+  ${If} $Restarted == 1
+    ShowWindow $mui.FinishPage.Run ${SW_HIDE}
+    GetDlgItem $0 $HWNDPARENT 1
+    ${NSD_SetFocus} $0
+  ${EndIf}
+FunctionEnd
+
+Function ResumeClient
+  ${If} $InstallResult != 0
+  ${OrIf} $Restarted == 1
+    Return
+  ${EndIf}
+  ClearErrors
+  ${If} $ResumeMode == ${UPDATE_TRAY}
+    Exec '"$INSTDIR\MorphWheels.exe" -background'
+  ${ElseIf} $ResumeMode == ${UPDATE_WINDOW}
+    Exec '"$INSTDIR\MorphWheels.exe"'
+  ${Else}
+    Return
+  ${EndIf}
+  ${If} ${Errors}
+    StrCpy $ResultText "Обновление завершено. Не удалось запустить MorphWheels. Повтори запуск с помощью галочки ниже или через меню «Пуск»."
+    Return
+  ${EndIf}
+  StrCpy $Restarted 1
+  ${If} $ResumeMode == ${UPDATE_TRAY}
+    StrCpy $ResultText "Обновление завершено. Мастер запустил MorphWheels в трее."
+  ${Else}
+    StrCpy $ResultText "Обновление завершено. Мастер запустил MorphWheels снова."
+  ${EndIf}
 FunctionEnd
 
 Function ChoicesReady
@@ -201,7 +249,11 @@ Section "-Setup"
   ClearErrors
   ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=prepare' $0
   IfErrors cannotRun
-  StrCmp $0 0 success
+  StrCpy $ResumeMode $0
+  StrCmp $ResumeMode 0 success
+  StrCmp $ResumeMode ${UPDATE_CLOSED} success
+  StrCmp $ResumeMode ${UPDATE_TRAY} success
+  StrCmp $ResumeMode ${UPDATE_WINDOW} success
   SetErrorLevel 1
   Call ReleaseUpdate
   Abort "Установка не завершена. Устрани причину ошибки и запусти мастер снова."
@@ -235,6 +287,7 @@ Section "-Setup"
   IfErrors regerror
   ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Link$Mic$Startup$Steam' $0
   IfErrors cannotRun
+  StrCpy $InstallResult $0
   StrCpy $ResultText "Клиент установлен. Параметры чата и PTT доступны в разделе «Дополнительно». Для настройки микрофона открой меню «Пуск»."
   ${If} $0 == 3
     StrCpy $ResultText "Клиент установлен. Настройка микрофона не завершена. Закрой клиент и открой «Пуск → Настройка микрофона MorphWheels»."
@@ -255,6 +308,7 @@ Section "-Setup"
     Abort
   done:
   Call ReleaseUpdate
+  Call ResumeClient
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
