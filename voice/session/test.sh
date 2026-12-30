@@ -9,3 +9,4 @@ done
 python3 tests/restart_flow.py
 python3 tests/targeted_flow.py
 python3 tests/writer.py
+python3 tests/profile.py

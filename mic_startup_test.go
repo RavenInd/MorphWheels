@@ -74,7 +74,7 @@ func TestBoundMicUpgrade(t *testing.T) {
 	}
 	s.autoMic()
 	s.game.Store(true)
-	s.gate.latest.Store(&matchSample{time.Now(), true})
+	s.gate.latest.Store(&matchSample{at: time.Now(), playable: true})
 	a.syncLibrary()
 	before := a.active.lib.Options
 	a.play = func(context.Context, audio.Route, []byte) error {
@@ -131,7 +131,7 @@ func TestBoundMicFailureNoLegacyPTT(t *testing.T) {
 		t.Fatal("no connection attempt or error")
 	}
 	s.game.Store(true)
-	s.gate.latest.Store(&matchSample{time.Now(), true})
+	s.gate.latest.Store(&matchSample{at: time.Now(), playable: true})
 	a.syncLibrary()
 	a.ptt = func(string) (func() error, error) {
 		t.Fatal("opened PTT without a working microphone")

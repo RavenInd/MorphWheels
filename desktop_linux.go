@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -53,7 +54,8 @@ func linuxTray(s *Studio) func() {
 	}
 	return func() { c.Close() }
 }
-func gameRunning() bool {
+func gameRunning() bool { return runningDotaPID() != 0 }
+func runningDotaPID() uint32 {
 	ds, _ := os.ReadDir("/proc")
 	for _, d := range ds {
 		if d.Name()[0] < '0' || d.Name()[0] > '9' {
@@ -61,8 +63,10 @@ func gameRunning() bool {
 		}
 		name, e := os.Readlink("/proc/" + d.Name() + "/exe")
 		if e == nil && (filepath.Base(name) == "dota2" || strings.EqualFold(filepath.Base(name), "dota2.exe")) {
-			return true
+			if pid, err := strconv.ParseUint(d.Name(), 10, 32); err == nil {
+				return uint32(pid)
+			}
 		}
 	}
-	return false
+	return 0
 }

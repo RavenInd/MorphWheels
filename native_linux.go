@@ -266,7 +266,7 @@ func native(ctx context.Context, a *app) error {
 					}
 				}
 				if time.Now().After(nextCheck) {
-					a.st.game.Store(gameRunning())
+					a.st.observeGame(runningDotaPID(), true)
 					nextCheck = time.Now().Add(4 * time.Second)
 				}
 			}

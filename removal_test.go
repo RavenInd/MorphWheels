@@ -122,3 +122,16 @@ func TestRemovalUsesTrayExit(t *testing.T) {
 		t.Fatal("exit not called")
 	}
 }
+
+// Run the same three phases as the wizard for an isolated file fixture.
+// Production additionally keeps the backup until registration succeeds.
+func replacePreview(src, dest, expected string, rename func(string, string) error) error {
+	tx, err := beginPreview(src, dest, expected, updateClosed, false)
+	if err != nil {
+		return err
+	}
+	if err = tx.publish(src, dest, rename); err != nil {
+		return errors.Join(err, tx.finish(src, dest, true))
+	}
+	return tx.finish(src, dest, false)
+}

@@ -48,6 +48,20 @@ func startupTarget(exe string) error {
 	}
 	return k.SetStringValue("GachiDuo", watchCommand(exe))
 }
+
+// A retry may run after the user or another installation changed Run.
+func restoreWatcher(exe string) error {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	_, _, err = k.GetStringValue("GachiDuo")
+	if errors.Is(err, registry.ErrNotExist) {
+		return k.SetStringValue("GachiDuo", watchCommand(exe))
+	}
+	return err
+}
 func gameRunning() bool { pid, _ := dotaProcess(); return pid != 0 }
 
 type notifyIcon struct {

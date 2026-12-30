@@ -128,20 +128,26 @@ func quadProcess(ctx context.Context, nonce string) (windows.Handle, error) {
 	return h, err
 }
 
-// A profile label does not prove that the current APO is still installed.
-func reusableMic() bool {
-	if configuredMic() == "" {
-		return false
-	}
+// Inspect the same endpoint, registry and binary as playback, without
+// opening the microphone. A failed inspection never implies setup consent.
+func inspectMicProfile() error {
 	path, err := micProgram()
 	if err != nil {
-		return false
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "inspect", strconv.Itoa(os.Getpid()))
 	cmd.Dir = filepath.Dir(path)
-	return cmd.Run() == nil
+	if err = cmd.Run(); err == nil {
+		return nil
+	}
+	if e, ok := err.(*exec.ExitError); ok {
+		if problem := profileIssue(e.ExitCode()); problem != nil {
+			return problem
+		}
+	}
+	return errors.New("Не удалось проверить профиль микрофона. Повтори проверку через меню «Пуск»")
 }
 
 // This optional check never handles PCM in Go and cannot change the binding.
@@ -156,8 +162,13 @@ func checkInstalledEffect(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return errors.New("Проверка микрофона прервана")
 		}
-		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() == 21 {
-			return errors.New("Эффект не ответил. Закрой другие приложения записи и проверь улучшения звука Windows")
+		if e, ok := err.(*exec.ExitError); ok {
+			if problem := profileIssue(e.ExitCode()); problem != nil {
+				return problem
+			}
+			if e.ExitCode() == 21 {
+				return errors.New("Эффект не ответил. Закрой другие приложения записи и проверь улучшения звука Windows")
+			}
 		}
 		return errors.New("Не удалось проверить установленный микрофон. Проверь подключение и настройку эффекта")
 	}
@@ -327,6 +338,12 @@ func launchQuad(s *Studio, q *quadRun, action string) error {
 		if rc == windows.WAIT_OBJECT_0 {
 			if box != nil && box.State.Load() == quadClosed {
 				return nil
+			}
+			var code uint32
+			if windows.GetExitCodeProcess(proc, &code) == nil {
+				if problem := profileIssue(int(code)); problem != nil {
+					return problem
+				}
 			}
 			return errors.New("Не удалось подключить микрофон. Проверь вход и его эффекты в Windows")
 		}

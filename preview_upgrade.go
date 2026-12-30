@@ -40,6 +40,7 @@ const (
 	d14Digest = "fd1429b5869375afb077e1db48be261121394d988f697c5bd927e3ec54698f27"
 	d15Digest = "c8cdfccc9746d3ab9583c1c4f78b0b73faff718c2a8d6d1a6d498f7a437e31e5"
 	d16Digest = "0515ff7c120aae817dbbfa3121a7f3575203765c77c851ab6b619a62d5f8f977"
+	d17Digest = "f8ce180649bccafb0874ce3999a5e999d2a53243f03fa390c6342b1936a69fdc"
 )
 
 func previousPreview(dir string) string {
@@ -50,55 +51,18 @@ func previousPreview(dir string) string {
 	if err != nil {
 		return ""
 	}
-	switch digest {
-	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest:
+	if knownPreview(digest) {
 		return digest
 	}
 	return ""
 }
 
-// Stage and verify all new assets before moving any old ones. On failure
-// unwind in reverse order and retain the backup if a restore fails.
-func replacePreview(src, dest, expected string, rename func(string, string) error) error {
-	stage, err := os.MkdirTemp(filepath.Dir(dest), ".preview-")
-	if err != nil {
-		return err
+func knownPreview(digest string) bool {
+	switch digest {
+	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest:
+		return true
 	}
-	keep := false
-	defer func() {
-		if !keep {
-			os.RemoveAll(stage)
-		}
-	}()
-	ready, err := installBundle(src, stage)
-	if err != nil {
-		return err
-	}
-	if _, err = ensureBundle(src, stage); err != nil {
-		return err
-	}
-	if digest, e := previewDigest(dest); e != nil || expected == "" || digest != expected {
-		return fmt.Errorf("Состав предыдущей версии изменился. Установка остановлена")
-	}
-	type move struct{ from, to string }
-	var moved []move
-	for _, name := range assets {
-		old := filepath.Join(dest, name)
-		for _, m := range []move{{old, filepath.Join(stage, name)}, {filepath.Join(ready, name), old}} {
-			if err = rename(m.from, m.to); err != nil {
-				for i := len(moved) - 1; i >= 0; i-- {
-					r := moved[i]
-					if e := rename(r.to, r.from); e != nil {
-						keep = true
-						return fmt.Errorf("Не удалось вернуть файлы. Сохранена копия в %s. %w", stage, e)
-					}
-				}
-				return fmt.Errorf("Обновление отменено. Предыдущие файлы возвращены. %w", err)
-			}
-			moved = append(moved, m)
-		}
-	}
-	return nil
+	return false
 }
 
 // A missing destination is a fresh install. Do not signal a client for a
@@ -106,16 +70,24 @@ func replacePreview(src, dest, expected string, rename func(string, string) erro
 type updatePlan struct {
 	installed bool
 	replace   string
+	pending   *previewTxn
 }
 
 func planUpdate(src, dest string) (updatePlan, error) {
+	pending, err := loadPreview(src, dest)
+	if err != nil {
+		return updatePlan{}, err
+	}
+	if pending != nil {
+		if !knownPreview(pending.Before) {
+			return updatePlan{}, errPreviewState
+		}
+		return updatePlan{installed: true, replace: pending.Before, pending: pending}, nil
+	}
 	if _, err := os.Lstat(dest); os.IsNotExist(err) {
 		return updatePlan{}, nil
 	} else if err != nil {
 		return updatePlan{}, err
-	}
-	if prior := previousPreview(dest); prior != "" {
-		return updatePlan{installed: true, replace: prior}, nil
 	}
 	current, err := previewDigest(dest)
 	if err != nil {
@@ -126,13 +98,16 @@ func planUpdate(src, dest string) (updatePlan, error) {
 		return updatePlan{}, err
 	}
 	if incoming != current {
+		if audioPackagePin == "" && version == "0.22.0" && knownPreview(current) {
+			return updatePlan{installed: true, replace: current}, nil
+		}
 		return updatePlan{}, fmt.Errorf("В папке %s обнаружены файлы неизвестной версии. Приложение и файлы оставлены без изменений", dest)
 	}
 	return updatePlan{installed: true}, nil
 }
 
 // Successful -wizard=prepare exit codes shared with installer/setup.nsi.
-// The installer remembers this only for the current invocation.
+// A pending preview also keeps this value across wizard restarts.
 type updateLaunch int
 
 const (

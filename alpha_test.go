@@ -116,16 +116,18 @@ func TestAlternatingGSI(t *testing.T) {
 	e.Map.State = "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"
 	e.Player.Team = "dire"
 	e.Hero.ID = 20
+	var denied int64
 	for i := range 3600 {
 		e.Provider.Timestamp = time.Now().Unix()
 		e.Player.Activity = "playing"
 		if i%2 == 1 {
 			e.Player.Activity = "menu"
+			denied = e.Provider.Timestamp
 		}
 		b, _ := json.Marshal(e)
 		w := httptest.NewRecorder()
 		s.gate.receive(w, httptest.NewRequest("POST", "/gsi", bytes.NewReader(b)))
-		if w.Code != 200 || s.matchAllowed() != (i%2 == 0) {
+		if w.Code != 200 || s.matchAllowed() != (i%2 == 0 && e.Provider.Timestamp > denied) {
 			t.Fatal(i)
 		}
 	}

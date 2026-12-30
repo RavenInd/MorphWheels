@@ -41,7 +41,7 @@ func TestUpdateExit(t *testing.T) {
 	if err := waitForUpdateExit(updatePlan{}, no, no, unexpected, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, digest := range []string{d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, ""} {
+	for _, digest := range []string{d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, ""} {
 		p := updatePlan{installed: true, replace: digest}
 		if err := waitForUpdateExit(p, no, no, unexpected, time.Second, 0); err == nil {
 			t.Fatal("game is open")
@@ -111,7 +111,7 @@ func TestUpdateLaunchGate(t *testing.T) {
 		t.Fatal("setup section missing")
 	}
 	section, _, _ = strings.Cut(section, "SectionEnd")
-	seq := []string{"MorphWheels.Updating.${VER}", "-wizard=prepare", "StrCpy $ResumeMode $0", "WriteUninstaller", "-wizard=$Link", "StrCpy $InstallResult $0", "  done:", "Call ReleaseUpdate", "Call ResumeClient"}
+	seq := []string{"MorphWheels.Updating.${VER}", "-wizard=prepare", "StrCpy $ResumeMode $0", `"SetupPending" 1`, "WriteUninstaller", `"UninstallString"`, "-wizard=$Link", "StrCpy $InstallResult $0", `"SetupPending" $0`, "-wizard=commit", "  done:", "Call ReleaseUpdate", "Call ResumeClient"}
 	rest := section
 	for _, part := range seq {
 		_, rest, ok = strings.Cut(rest, part)

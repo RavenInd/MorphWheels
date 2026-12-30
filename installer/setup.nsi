@@ -266,6 +266,8 @@ Section "-Setup"
   SetOutPath "$INSTDIR"
   DetailPrint "Регистрируем удаление до изменения настроек…"
   ClearErrors
+  WriteRegDWORD HKCU "${ARP}" "SetupPending" 1
+  IfErrors regerror
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors regerror
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -283,8 +285,6 @@ Section "-Setup"
     WriteRegDWORD HKCU "${ARP}" "SetupProcessToPageMs" $ReadyMs
   ${EndIf}
   ClearErrors
-  WriteRegDWORD HKCU "${ARP}" "SetupPending" 1
-  IfErrors regerror
   ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Link$Mic$Startup$Steam' $0
   IfErrors cannotRun
   StrCpy $InstallResult $0
@@ -300,7 +300,14 @@ Section "-Setup"
   ${EndIf}
   WriteRegDWORD HKCU "${ARP}" "SetupPending" $0
   IfErrors regerror
-  Goto done
+  ; Keep the backup and launch state until Windows registration succeeds.
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=commit' $1
+  IfErrors cannotRun
+  StrCmp $1 0 done
+  SetErrorLevel 1
+  Call ReleaseUpdate
+  Abort "Не удалось завершить обновление. Повтори установку тем же установщиком."
   regerror:
     MessageBox MB_ICONSTOP "Файлы установлены, но не удалось зарегистрировать удаление в Windows. Повтори установку."
     SetErrorLevel 1

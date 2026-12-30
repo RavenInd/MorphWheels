@@ -23,6 +23,17 @@ func (c *gameCycle) observe(pid uint32, known bool) (started, ended bool) {
 	}
 	return
 }
+
+// Drop the prior process's GSI permission before publishing a PID change.
+func (s *Studio) observeGame(pid uint32, known bool) {
+	if s.gate != nil && (!known || pid == 0 || s.gamePID.Load() != pid) {
+		s.gate.reset(time.Now())
+	}
+	if known {
+		s.gamePID.Store(pid)
+		s.game.Store(pid != 0)
+	}
+}
 func (s *Studio) followDota(probe func() (uint32, bool), interval, timeout time.Duration) {
 	var cycle gameCycle
 	tick := time.NewTicker(interval)
@@ -31,13 +42,7 @@ func (s *Studio) followDota(probe func() (uint32, bool), interval, timeout time.
 	for {
 		pid, known := probe()
 		started, ended := cycle.observe(pid, known)
-		if !known || pid == 0 || started {
-			s.gate.latest.Store(nil)
-		}
-		if known {
-			s.gamePID.Store(pid)
-			s.game.Store(pid != 0)
-		}
+		s.observeGame(pid, known)
 		if started {
 			s.relay.Store(nil)
 			go func() { s.detect(); s.refreshRelay() }()

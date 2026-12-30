@@ -26,6 +26,14 @@ func installation(remove bool, flags string) error {
 		return fmt.Errorf("Не найдена папка профиля Windows")
 	}
 	dest := filepath.Join(local, "MorphWheels", version)
+	// NSIS calls commit only after writing the uninstaller, its registry
+	// entry, the requested settings and the final SetupPending result.
+	if !remove && flags == "commit" {
+		if !mutexPresent(updateName) {
+			return errors.New("Открой мастер установки MorphWheels")
+		}
+		return commitPreview(filepath.Dir(src), dest)
+	}
 	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
 	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
 	micShortcut := filepath.Join(filepath.Dir(shortcut), "Настройка микрофона MorphWheels.lnk")
@@ -46,6 +54,9 @@ func installation(remove bool, flags string) error {
 			return errors.New("Сначала закрой Dota 2, затем повтори удаление")
 		}
 		if err := awaitRemovalIdle(dest, false); err != nil {
+			return err
+		}
+		if err := retireBeforeRemoval(dest); err != nil {
 			return err
 		}
 		if err := restoreBeforeRemoval(path, dotaProcess, recoverInputPolicy); err != nil {
@@ -182,6 +193,10 @@ func installation(remove bool, flags string) error {
 	}
 	watch := choices.startup
 	if err := installedStartup(config, target, watch); err != nil {
+		// A failed Run write must not commit a pending preview.
+		if pending, e := readPreview(dest); e != nil || pending != nil {
+			return fmt.Errorf("Не удалось изменить автозапуск. Повтори установку. %w", err)
+		}
 		watch = false
 		fatalNotice("Не удалось изменить автозапуск. " + err.Error())
 	}
@@ -193,16 +208,21 @@ func installation(remove bool, flags string) error {
 			steamSetupNotice(err.Error() + "\n\nПриложение установлено. Повтори настройку Steam через «Дополнительно → Настройки». Если стояла 0.9.7, сохрани её до проверки параметров запуска Dota.")
 		}
 	}
-	// Skip elevation only for an intact binding with the same effect binary.
 	micFailed := false
-	_, _, _, profileErr := installedMic()
-	if withMic && errors.Is(profileErr, errOtherMicOwner) {
-		micFailed = true
-		fatalNotice(profileErr.Error())
-	} else if withMic && (forceMic || !reusableMic()) {
-		if e := setupMicEffect("install"); e != nil {
+	if withMic {
+		_, _, present, profileErr := installedMic()
+		if forceMic && present && !errors.Is(profileErr, errOtherMicOwner) {
+			// Explicit repair of an incomplete installation owned by this account.
+			profileErr = nil
+		}
+		if profileErr == nil {
+			profileErr = configureWizardMic(present, forceMic, inspectMicProfile, func() bool {
+				return askDialog(errProfileUpgrade.Error() + "\n\nОбновить эффект сейчас? Windows запросит права администратора.")
+			}, func() error { return setupMicEffect("install") })
+		}
+		if profileErr != nil {
 			micFailed = true
-			fatalNotice(e.Error() + ". Клиент установлен. Повторить можно через «Пуск → Настройка микрофона MorphWheels».")
+			fatalNotice(profileErr.Error() + ". Клиент установлен.")
 		}
 	}
 	// A previously staged cable CFG must not select a different Dota input.
@@ -227,12 +247,34 @@ func steamSetupNotice(msg string) {
 	windows.MessageBox(0, wide(msg), wide("MorphWheels · Steam"), 0x40)
 }
 
-func prepareWindowsSetup(src, local, dest string) (updateLaunch, error) {
+func prepareWindowsSetup(src, local, dest string) (launch updateLaunch, result error) {
 	plan, err := planUpdate(src, dest)
 	if err != nil {
 		return freshInstall, err
 	}
 	mode := installedLaunchMode(plan, dest)
+	if plan.pending != nil {
+		mode = plan.pending.Mode
+	} else if plan.replace != "" {
+		// Record the exact previous launch state before signaling the client
+		// or temporarily removing its Run entry.
+		plan.pending, err = beginPreview(src, dest, plan.replace, mode, watcherEnabled(filepath.Join(dest, "MorphWheels.exe")))
+		if err != nil {
+			return freshInstall, err
+		}
+	}
+	if tx := plan.pending; tx != nil {
+		defer func() {
+			// A normal cancellation with a fully restored old package needs no
+			// recovery. A failed rollback or suspended watcher keeps its record.
+			if result == nil || (tx.Watch && !watcherEnabled(filepath.Join(dest, "MorphWheels.exe"))) {
+				return
+			}
+			if current, e := previewDigest(dest); e == nil && current == tx.Before {
+				result = errors.Join(result, tx.finish(src, dest, true))
+			}
+		}()
+	}
 	if plan.installed {
 		release, err := beginClientShutdown()
 		if err != nil {
@@ -249,7 +291,7 @@ func prepareWindowsSetup(src, local, dest string) (updateLaunch, error) {
 		return freshInstall, errors.New("Dota 2 или MorphWheels снова запущены. Повтори установку")
 	}
 	if plan.replace != "" {
-		if err = upgradePreview(src, dest, plan.replace); err != nil {
+		if err = upgradePreview(src, dest, plan.pending); err != nil {
 			return freshInstall, err
 		}
 	}
@@ -259,29 +301,35 @@ func prepareWindowsSetup(src, local, dest string) (updateLaunch, error) {
 	return mode, nil
 }
 
-// The old watcher has no removal signal. Suspend only our exact Run entry.
-// Its loop will exit on its own. Restore the entry even if preparation fails.
-func upgradePreview(src, dest, priorHash string) (result error) {
+// The watcher exits when its exact Run entry disappears. On retry that
+// entry may already be absent. Never point it at an incomplete bundle.
+func upgradePreview(src, dest string, tx *previewTxn) (result error) {
 	exe := filepath.Join(dest, "MorphWheels.exe")
-	if watcherEnabled(exe) {
+	watching := watcherEnabled(exe)
+	if watching {
 		if err := startupTarget(""); err != nil {
 			return err
 		}
-		defer func() {
-			if err := startupTarget(exe); err != nil {
-				result = errors.Join(result, err)
-				return
-			}
-			if result != nil && previousPreview(dest) == priorHash {
-				_ = launchWorker(exe, "-watch-dota")
-			}
-		}()
 	}
+	defer func() {
+		if !watching && !tx.Watch {
+			return
+		}
+		digest, err := previewDigest(dest)
+		if err != nil || (digest != tx.Before && digest != tx.After) {
+			return
+		}
+		if err = restoreWatcher(exe); err != nil {
+			result = errors.Join(result, err)
+		} else if result != nil && digest == tx.Before && watcherEnabled(exe) {
+			_ = launchWorker(exe, "-watch-dota")
+		}
+	}()
 	if err := awaitRemovalIdle(dest, true); err != nil {
 		return err
 	}
 	if !dotaClosed() {
 		return errors.New("Закрой Dota 2 перед обновлением")
 	}
-	return replacePreview(src, dest, priorHash, os.Rename)
+	return tx.publish(src, dest, os.Rename)
 }

@@ -266,30 +266,29 @@ wstring value(const wchar_t* name){
  expect(RegGetValueW(HKEY_LOCAL_MACHINE,journal,name,RRF_RT_REG_SZ|RRF_SUBKEY_WOW6464KEY,nullptr,data,&size)==ERROR_SUCCESS,L"Не удалось прочитать настройку микрофона.");
  return data;
 }
-// Called only by the installer, without opening a live capture stream.
-void inspectInstall(Bridge& br){
- Key saved;expect(!saved.open(backupKey)||!saved.has(L"Ready"),L"Заверши восстановление микрофона.");
- Key j,proc,meta,fx;
- expect(j.open(journal)&&committed(j)&&j.eq(L"Owner",classId)&&j.eq(L"Account",br.account),L"Профиль требует настройки.");
- auto id=value(L"Endpoint");
- expect(trial::guidString(id.c_str())&&trial::guidString(value(L"Token").c_str()),L"Профиль повреждён.");
- expect(!j.has(L"EffectABI")||j.get(L"EffectABI")==trial::abi,L"Требуется обновление эффекта.");
- expect(filePresent(directory())&&filePresent(library()),L"Файл эффекта отсутствует.");
- checkImage(j,library());
- expect(Embedded().matches(library()),L"Требуется обновить эффект.");
- checkRegistration();
- expect(proc.open(factory)&&proc.eq(L"",library())&&meta.open(apo)&&meta.has(L"APOInterface0")&&
-        fx.open(cap+id+L"\\FxProperties")&&fx.eq(effect,classId),L"Требуется восстановить регистрацию.");
-}
+// Shared by inspect, check and start. Enumeration reads endpoint properties
+// only. No capture stream, service change or registry write on this path.
+enum class ProfileIssue:int {Disabled=22,Upgrade=23,Offline=24,Damaged=25};
 Device installedInput(Bridge& br){
- Key k;
- expect(k.open(journal)&&k.eq(L"Owner",classId)&&k.has(L"Installed")&&k.get(L"Installed")==1&&
-  k.eq(L"Account",br.account),L"Настрой эффект микрофона через меню «Пуск» для этой учётной записи.");
- auto id=value(L"Endpoint");
- const auto d=chosenInput(id);
- wstring log;
- expect(fxSummary(id,log,true),L"Эффект отключён. Проверь микрофон и улучшения звука в Windows.");
- return d;
+ try{
+  Key saved,j,proc,meta,fx;
+  if((saved.open(backupKey)&&saved.has(L"Ready"))||!j.open(journal)||!committed(j)||
+     !j.eq(L"Owner",classId)||!j.eq(L"Account",br.account))throw ProfileIssue::Damaged;
+  const auto id=value(L"Endpoint");
+  if(!trial::guidString(id.c_str())||!trial::guidString(value(L"Token").c_str()))throw ProfileIssue::Damaged;
+  Device device;
+  try{device=chosenInput(id);}catch(const Problem&){throw ProfileIssue::Offline;}
+  if(!fx.open(cap+id+L"\\FxProperties")||!fx.eq(effect,classId))throw ProfileIssue::Damaged;
+  if(fx.has(disabled)&&fx.get(disabled)!=0)throw ProfileIssue::Disabled;
+  if(!j.has(L"EffectABI")||j.get(L"EffectABI")!=trial::abi)throw ProfileIssue::Upgrade;
+  if(!filePresent(directory())||!filePresent(library()))throw ProfileIssue::Damaged;
+  checkImage(j,library());
+  if(!Embedded().matches(library()))throw ProfileIssue::Upgrade;
+  checkRegistration();
+  if(!proc.open(factory)||!proc.eq(L"",library())||!proc.eq(L"ThreadingModel",L"Both")||
+     !meta.open(apo)||!meta.has(L"APOInterface0"))throw ProfileIssue::Damaged;
+  return device;
+ }catch(const Problem&){throw ProfileIssue::Damaged;}
 }
 void playback(Bridge& br){
  // WASAPI notifications must be dispatched while the helper is polling.
@@ -298,9 +297,6 @@ void playback(Bridge& br){
   ~PlaybackApartment(){CoUninitialize();}
  } apartment;
  const auto d=installedInput(br);
- Key profile;
- expect(profile.open(journal)&&profile.has(L"EffectABI")&&profile.get(L"EffectABI")==trial::abi,
-        L"Обнови эффект D12 через настройку микрофона MorphWheels.");
  run(br,d);
  br.box->state.store(Closed);
 }
@@ -424,7 +420,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   if(n==3&&mode==L"inspect"){
    bridge.identify(pid);
    Apartment apartment;
-   mw::inspectInstall(bridge);
+   mw::installedInput(bridge);
    return 0;
   }
   // Explicit, read-only check. Never run it as a side effect of connecting.
@@ -440,6 +436,9 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
   interactive=true;
   bridge.identify(pid);
   return mw::configure(bridge,mode==L"remove");
+ }catch(mw::ProfileIssue issue){
+  if(bridge.box)bridge.box->state.store(mw::Failed);
+  return static_cast<int>(issue);
  }catch(const Problem& e){failure=e.message;}catch(...){failure=L"Сбой модуля микрофона.";}
  if(bridge.box)bridge.box->state.store(mw::Failed);
  if(interactive)MessageBoxW(nullptr,failure.c_str(),mw::title,MB_ICONWARNING|MB_SETFOREGROUND);

@@ -136,6 +136,9 @@ func copyAsset(src, dst string) error {
 		return e
 	}
 	_, e = io.CopyN(to, f, st.Size())
+	if e == nil {
+		e = to.Sync()
+	}
 	if closeErr := to.Close(); e == nil {
 		e = closeErr
 	}

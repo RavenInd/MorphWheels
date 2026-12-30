@@ -27,7 +27,47 @@ type matchGate struct {
 type matchSample struct {
 	at       time.Time
 	playable bool
+	stamp    int64 // provider time, with one-second precision
+	cycle    uint64
 }
+
+func (g *matchGate) cycle() uint64 {
+	if v := g.latest.Load(); v != nil {
+		return v.cycle
+	}
+	return 0
+}
+
+// Process boundaries are serialized by the platform's game monitor. In-flight HTTP
+// requests retain their original cycle. GSI has no PID, so a packet dated
+// within the boundary second cannot safely re-enable the new game.
+func (g *matchGate) reset(now time.Time) {
+	g.latest.Store(&matchSample{stamp: now.Unix(), cycle: g.cycle() + 1})
+}
+
+func (g *matchGate) record(cycle uint64, stamp int64, playable bool, now time.Time) {
+	// Preserve the monotonic clock for expiry. A future timestamp within
+	// the tolerated skew must never grant extra time.
+	at := now
+	if age := now.Sub(time.Unix(stamp, 0)); age > 0 {
+		at = now.Add(-age)
+	}
+	next := &matchSample{at: at, playable: playable, stamp: stamp, cycle: cycle}
+	for {
+		prev := g.latest.Load()
+		if prev != nil {
+			// A denial wins ties in either arrival order. Replays cannot
+			// refresh the deadline or undo a newer denial.
+			if prev.cycle != cycle || prev.stamp > stamp || (prev.stamp == stamp && (!prev.playable || playable)) {
+				return
+			}
+		}
+		if g.latest.CompareAndSwap(prev, next) {
+			return
+		}
+	}
+}
+
 type gameEvent struct {
 	Auth     struct{ Token string }
 	Provider struct {
@@ -49,6 +89,7 @@ func (g *matchGate) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
+	cycle := g.cycle()
 	data, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 512<<10))
 	if e != nil {
 		http.Error(w, "Bad body", 400)
@@ -63,14 +104,17 @@ func (g *matchGate) receive(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	age := now.Unix() - msg.Provider.Timestamp
 	if e != nil || msg.Provider.AppID != 570 || age < -2 || age >= int64(gsiTTL/time.Second) {
-		g.latest.Store(nil)
+		// Invalid authenticated traffic must not discard the ordering barrier.
+		if e != nil || msg.Provider.AppID != 570 || age < -2 {
+			g.record(cycle, now.Unix(), false, now)
+		}
 		http.Error(w, "Invalid event", 400)
 		return
 	}
 	// Practice sessions need no match ID. Spectators get nested teams, not a local player.
 	onMap := msg.Map.State == "DOTA_GAMERULES_STATE_PRE_GAME" || msg.Map.State == "DOTA_GAMERULES_STATE_GAME_IN_PROGRESS"
 	active := onMap && msg.Player.Activity == "playing" && (msg.Player.Team == "radiant" || msg.Player.Team == "dire") && msg.Hero.ID > 0
-	g.latest.Store(&matchSample{now, active})
+	g.record(cycle, msg.Provider.Timestamp, active, now)
 	w.WriteHeader(http.StatusOK)
 }
 func (s *Studio) matchStatus() string {
