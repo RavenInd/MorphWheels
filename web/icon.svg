@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<title>MorphWheels</title>
+<defs>
+<linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="74" y1="356" x2="444" y2="179">
+  <stop stop-color="#a526fb"/><stop offset=".34" stop-color="#e12bd1"/><stop offset=".68" stop-color="#ff3ba9"/><stop offset="1" stop-color="#ff7694"/>
+</linearGradient>
+<radialGradient id="plate" gradientUnits="userSpaceOnUse" cx="61" cy="24" r="616">
+  <stop stop-color="#4b425c"/><stop offset=".4" stop-color="#302a3c"/><stop offset=".68" stop-color="#242130"/><stop offset="1" stop-color="#191724"/>
+</radialGradient>
+<filter id="tile" color-interpolation-filters="sRGB" x="-25%" y="-25%" width="150%" height="150%">
+  <feGaussianBlur in="SourceAlpha" stdDeviation="21" result="blur"/>
+  <feOffset in="blur" dx="5" dy="10" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#dccaff" flood-opacity="0.2"/>
+  <feComposite in2="lip" operator="in" result="light0"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="blur"/>
+  <feOffset in="blur" dx="2" dy="3" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#f8e9ff" flood-opacity="0.16"/>
+  <feComposite in2="lip" operator="in" result="light1"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="1" result="blur"/>
+  <feOffset in="blur" dx="0.7" dy="1" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#ffffff" flood-opacity="0.24"/>
+  <feComposite in2="lip" operator="in" result="light2"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="14" result="blur"/>
+  <feOffset in="blur" dx="-4" dy="-7" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#070411" flood-opacity="0.48"/>
+  <feComposite in2="lip" operator="in" result="light3"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="2" result="blur"/>
+  <feOffset in="blur" dx="-1" dy="-2" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#080617" flood-opacity="0.33"/>
+  <feComposite in2="lip" operator="in" result="light4"/>
+  <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="light0"/><feMergeNode in="light1"/><feMergeNode in="light2"/><feMergeNode in="light3"/><feMergeNode in="light4"/></feMerge>
+</filter>
+<filter id="raised" color-interpolation-filters="sRGB" x="-25%" y="-25%" width="150%" height="150%">
+  <feGaussianBlur in="SourceAlpha" stdDeviation="13" result="blur"/>
+  <feOffset in="blur" dx="5" dy="15" result="offset"/>
+  <feFlood flood-color="#060311" flood-opacity="0.8"/>
+  <feComposite in2="offset" operator="in" result="light0"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="blur"/>
+  <feOffset in="blur" dx="1" dy="5" result="offset"/>
+  <feFlood flood-color="#090111" flood-opacity="0.73"/>
+  <feComposite in2="offset" operator="in" result="light1"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="13" result="blur"/>
+  <feOffset in="blur" dx="-5" dy="-10" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#560247" flood-opacity="0.47"/>
+  <feComposite in2="lip" operator="in" result="light2"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="blur"/>
+  <feOffset in="blur" dx="-1.2" dy="-4" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#400029" flood-opacity="0.3"/>
+  <feComposite in2="lip" operator="in" result="light3"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="13" result="blur"/>
+  <feOffset in="blur" dx="5" dy="10" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#ffdbf7" flood-opacity="0.48"/>
+  <feComposite in2="lip" operator="in" result="light4"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+  <feOffset in="blur" dx="1" dy="2" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#ffe1fd" flood-opacity="0.36"/>
+  <feComposite in2="lip" operator="in" result="light5"/>
+  <feGaussianBlur in="SourceAlpha" stdDeviation="0.85" result="blur"/>
+  <feOffset in="blur" dx="0.35" dy="0.85" result="offset"/>
+  <feComposite in="SourceAlpha" in2="offset" operator="out" result="lip"/>
+  <feFlood flood-color="#fff5ff" flood-opacity="0.43"/>
+  <feComposite in2="lip" operator="in" result="light6"/>
+  <feMerge><feMergeNode in="light0"/><feMergeNode in="light1"/><feMergeNode in="SourceGraphic"/><feMergeNode in="light2"/><feMergeNode in="light3"/><feMergeNode in="light4"/><feMergeNode in="light5"/><feMergeNode in="light6"/></feMerge>
+</filter>
+</defs>
+<rect x="5" y="5" width="502" height="502" rx="121" fill="url(#plate)" filter="url(#tile)"/>
+<path fill="url(#ink)" fill-rule="evenodd" filter="url(#raised)" d="M66.4 222.9
+C71.2 137 156.4 55.8 248.5 55.8
+C275.1 55.8 294.9 66.1 299 96.1
+C311.9 79 319.4 75.6 330.3 75.6
+C369.9 75.6 438.1 159.5 447 232.5
+C449 246.1 447 252.9 434.7 248.2
+C425.1 244.7 412.2 240.7 394.4 242
+L366.5 243.4
+C337.2 245.4 326.2 228.4 332.4 195.6
+L336.5 167
+C339.9 144.5 319.4 143.8 314 168.4
+L309.9 190.9
+C306.5 210.6 297.6 220.2 287.4 219.5
+C264.9 219.5 251.9 203.8 256 179.3
+L266.2 146.5
+C273.1 125.4 251.2 126.8 244.4 146.5
+L228 201.1
+C223.9 230.4 212.4 246.1 192.6 246.1
+C170.8 246.1 158.5 227.7 161.2 204.5
+L177.6 162.2
+C184.4 139.7 161.2 140.4 153 166.3
+L134.6 226.3
+C128.5 250.9 117.6 262.5 96.4 262.5
+C73.2 262.5 64.4 244.7 66.4 222.9Z
+M64.4 282.3
+C63.7 265.9 67.1 267.3 76.6 274.8
+C97.8 292.5 116.9 289.1 142.8 287.7
+C165.3 287 175.5 297.3 175.5 322.5
+L175.5 337.5
+C175.5 360.7 198 362.7 203.5 336.8
+L216.4 289.8
+C225.3 252.9 237.6 236.6 259.4 236.6
+C282.6 236.6 288.1 257.7 292.1 286.3
+L304.4 332.7
+C311.2 360 328.3 353.9 333.1 333.4
+L343.3 303.4
+C354.2 269.3 367.8 268.6 406.7 269.3
+C436 269.3 449.7 269.3 446.3 291.8
+C440.1 361.4 345.3 456.2 277.1 456.2
+C258 456.2 246.5 448 243.7 427.5
+C232.8 443.2 221.9 450 203.5 449.3
+C141.4 443.2 71.2 367.5 64.4 282.3Z
+M244.4 340.2
+C247.1 312.9 271 308.9 273.7 334.8
+C275.8 351.8 274.4 378.4 271 394.1
+C266.9 411.8 245.1 410.5 241.7 390.7
+C239.6 377.7 242.4 350.5 244.4 340.2Z"/>
+</svg>

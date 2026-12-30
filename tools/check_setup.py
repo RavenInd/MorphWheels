@@ -2,6 +2,7 @@
 import hashlib
 import lzma
 import pathlib
+import struct
 import sys
 import zlib
 
@@ -27,7 +28,7 @@ while pos < len(blob)-4:
     blocks.append(data)
 assert pos == len(blob)-4 and len(blocks[0]) == header_len
 header = blocks[0].decode('utf-16-le',errors='ignore')
-for text in ['Настроить микрофон заново','micforce','D15','-background','Мастер запустил MorphWheels','MorphWheels.Updating.0.22.0','мастер закроет его и запустит снова','Эффект микрофона (нужны права администратора)','Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
+for text in ['Настроить микрофон заново','micforce','D16','-background','Мастер запустил MorphWheels','MorphWheels.Updating.0.22.0','мастер закроет его и запустит снова','Эффект микрофона (нужны права администратора)','Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
     assert text in header,text
 for text in ['VB-CABLE','Использовать имеющийся','MorphAudioExtension.inf','MorphAudioCapture.cat','pnputil']:
     assert text.lower() not in header.lower(),text
@@ -41,3 +42,20 @@ if dll.exists():
     assert helper.count(dll.read_bytes())==1
 print('Checked NSIS CRC, components, seven exact payload files, no INF/CAT')
 print(len(blob),hashlib.sha256(blob).hexdigest())
+
+# Prevent stale helper, launcher, client and setup resources after a rebrand.
+ico = (root / 'brand/MorphWheels.ico').read_bytes()
+assert ico == (root / 'voice/session/MorphWheels.ico').read_bytes()
+sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+assert struct.unpack_from('<HHH', ico) == (0, 1, len(sizes))
+resources = [blob, helper, (root/'dist/MorphWheels.exe').read_bytes(),
+             (root/'dist/MorphWheelsClient.exe').read_bytes()]
+for i, size in enumerate(sizes):
+    w, h, n, offset = struct.unpack_from('<BB6xII', ico, 6 + 16*i)
+    assert (w or 256) == (h or 256) == size
+    frame = ico[offset:offset+n]
+    assert frame == (root / f'brand/MorphWheels-{size}.png').read_bytes()
+    assert all(frame in binary for binary in resources), size
+for svg, source in [('icon', 'MorphWheels'), ('mark', 'MorphWheels-Mark')]:
+    assert (root/f'web/{svg}.svg').read_bytes() == (root/f'brand/{source}.svg').read_bytes()
+print('Checked ten icon sizes in four Windows executables and both web assets')

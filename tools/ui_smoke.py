@@ -51,6 +51,8 @@ def check(page,url):
             page.wait_for_timeout(180)
             page.screenshot(path=str(args.screenshots/(name+'.png')))
     page.wait_for_selector('#wheel')
+    assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
+    expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
     expect(page.locator('#buildTag')).to_have_text('v0.22.0')
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
@@ -101,16 +103,16 @@ def check(page,url):
             }''',phase)
             assert (ru if lang=='ru' else en) in value, value
             assert button==(phase==15)
-        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD15=t}})}''')
+        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD16=t}})}''')
         q['report']={'step':'one_restart','attempt':2,'restored':True,'writes':1,'first':True,'second':False,'ready':False}
-        click('copyD15')
-        expect(page.locator('#toast')).to_contain_text('D15')
+        click('copyD16')
+        expect(page.locator('#toast')).to_contain_text('D16')
         del q['report']
-        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD15')
-        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD15')
-        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD15')
-        assert 'MorphWheels D15' in page.evaluate('window.copiedD15')
-        assert 'Microphone USB' not in page.evaluate('window.copiedD15')
+        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD16')
+        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD16')
+        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD16')
+        assert 'MorphWheels D16' in page.evaluate('window.copiedD16')
+        assert 'Microphone USB' not in page.evaluate('window.copiedD16')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
             const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})
@@ -212,6 +214,8 @@ def check(page,url):
         with page.expect_navigation():
             menu('language')
     page.wait_for_selector('#wheel')
+    assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
+    expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
     assert page.evaluate('document.documentElement.lang')=='ru'
     assert not errors,errors
     print('PASS: RU/EN roundtrip, 48 layouts, seam/release, native prompt guard, modal focus/Escape, routing, auto defaults, pack integrity')

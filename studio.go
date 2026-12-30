@@ -211,7 +211,7 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == "GET" {
-		typ := map[string]string{"/": "text/html", "/style.css": "text/css", "/mark.svg": "image/svg+xml", "/Manrope_400Regular.ttf": "font/ttf", "/Manrope_700Bold.ttf": "font/ttf", "/app.js": "text/javascript", "/bindings.js": "text/javascript", "/integration.js": "text/javascript"}[path]
+		typ := map[string]string{"/": "text/html", "/style.css": "text/css", "/mark.svg": "image/svg+xml", "/icon.svg": "image/svg+xml", "/Manrope_400Regular.ttf": "font/ttf", "/Manrope_700Bold.ttf": "font/ttf", "/app.js": "text/javascript", "/bindings.js": "text/javascript", "/integration.js": "text/javascript"}[path]
 		if typ == "" {
 			http.NotFound(w, r)
 			return

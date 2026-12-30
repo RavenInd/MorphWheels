@@ -16,7 +16,7 @@ pkgs.buildGoModule {
     mkdir -p $out/share/morphwheels $out/share/applications
     cp -r examples packs $out/share/morphwheels/
     cp io.gachiduo.WheelLab.desktop $out/share/applications/
-    install -Dm644 ${./web/mark.svg} $out/share/icons/hicolor/scalable/apps/morphwheels.svg
+    install -Dm644 ${./brand/MorphWheels.svg} $out/share/icons/hicolor/scalable/apps/morphwheels.svg
     $CXX -O2 -std=gnu++20 ${./voice/linux/pipewire.cpp} $(pkg-config --cflags --libs libpipewire-0.3) -o $out/bin/morphvoice
     wrapProgram "$out/bin/morphwheels" \
       --set GACHIDUO_LAUNCHER "$out/bin/morphwheels" \

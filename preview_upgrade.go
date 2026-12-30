@@ -38,6 +38,7 @@ const (
 	d12Digest = "3a42ef14c6e0bc4e677b098abe5afa18ba753e7195e5ebe5bd020a98768b2380"
 	d13Digest = "ed61b6fe1ac1c0426be9347ac60b1ec084ffc039070f03046a5993e845ce6f70"
 	d14Digest = "fd1429b5869375afb077e1db48be261121394d988f697c5bd927e3ec54698f27"
+	d15Digest = "c8cdfccc9746d3ab9583c1c4f78b0b73faff718c2a8d6d1a6d498f7a437e31e5"
 )
 
 func previousPreview(dir string) string {
@@ -49,7 +50,7 @@ func previousPreview(dir string) string {
 		return ""
 	}
 	switch digest {
-	case d11Digest, d12Digest, d13Digest, d14Digest:
+	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest:
 		return digest
 	}
 	return ""
