@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import subprocess
 s=Path("session.cpp").read_text()
 code=r'''
-#include "discord.hpp"
+#include "restart.hpp"
 #include "box.hpp"
 #include <cstring>
 #include "morphaudio/producer.hpp"
@@ -43,7 +43,7 @@ struct SessionWatch{
   sending=++calls>2;
   auto st=voice::State{1,pid,true,false,1,1,0,ma::magic,48000,l.blocks.load()};
   if(scenario>=PairOK&&scenario<Local){
-   st.active=2;
+   st.active=2;st.locks=l.locks.load();
    if(recorders){
     *recorders={{pid,L"g"},{87,L"d"},false};
     if(scenario==PairShort&&calls==3)recorders->chat.id=L"changed";
@@ -88,7 +88,8 @@ int main(){
   voice::DiscordTracker route;
   const bool pair=scenario>=PairOK&&scenario<Local;
   if(pair||scenario==LocalDiscord){
-   auto stamp=GetTickCount64();
+   const bool prove=pair&&scenario!=PairEarly&&scenario!=PairNoSolo;
+   auto stamp=GetTickCount64()-(prove?2*(45+64*60):0);
    voice::State sample{1,pid,true,false,1,1,0,ma::magic,48000,0};
    voice::Recorders owners{{pid,L"g"},{},false};
    for(int i=0;i<=40;++i){
@@ -101,6 +102,26 @@ int main(){
     if(i>=(scenario==PairNoSolo?0:scenario==PairEarly?38:20)){sample.active=2;owners.chat={87,L"d"};}
     sample.blocks+=10;
     route.observe(stamp-4000+100*i,sample,owners);
+   }
+   // Neither join order authorizes a send. Exercise the positive and
+   // interrupted sends only after the two real proof transitions.
+   assert(!route.ready(pid));
+   if(prove){
+    voice::RestartProof proof;
+    auto now=stamp;
+    assert(proof.begin(route,now,sample,owners,false));
+    for(unsigned i=0;i<2;i++){
+     unsigned gen=sample.locks;
+     assert(proof.transition({now+10,now+42,now+25,now+33,now+45,4,gen,gen+1,gen+2,4}));
+     now+=45;sample.locks+=2;
+     for(int j=0;j<64;j++){
+      now+=60;sample.blocks+=6;
+      route.observe(now,sample,owners);
+      assert(proof.observe(now,sample,owners,false));
+     }
+    }
+    assert(proof.confirm(route));
+    l.locks=sample.locks;
    }
    l.blocks=sample.blocks;
   }
@@ -131,7 +152,7 @@ int main(){
   if(scenario>=Local)b.probe.store(scenario==LocalStale?2:1);
   auto rc=send(br,Device{},l,1,pid,b.probe.load(),b.discord.load()?&route:nullptr);
   if(scenario==PairNoSolo)assert(rc==12);
-  if(scenario==PairEarly)assert(rc==13);
+  if(scenario==PairEarly)assert(rc==12);
   if(scenario==PairDelay)assert(!l.ring.acknowledged.load());
   bool accepted=rc==0;
   if(scenario==DiscordSole||scenario==DiscordShared||scenario==LocalDiscord)assert(rc==11&&!b.started.load());

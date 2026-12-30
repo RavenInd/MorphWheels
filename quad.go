@@ -76,7 +76,7 @@ func (q *quadRun) syncDiscord(b *quadBox) {
 		switch phase {
 		case discordAmbiguous:
 			q.discordAmbiguities.Add(1)
-		case discordRecovered, discordRestartReady:
+		case discordRestartReady:
 			q.discordRestored.Add(1)
 		}
 	}
@@ -104,18 +104,30 @@ const (
 )
 
 func (q *quadRun) discordHold() error {
-	switch q.discordPhase.Load() {
+	phase := q.discordPhase.Load()
+	switch phase {
 	case discordPair, discordRecheck, discordRestartVerify:
 		return quadProblem(13)
 	case discordAmbiguous, discordRestartWatch, discordRestartReturn:
 		return quadProblem(12)
 	case discordPaused:
 		return quadProblem(15)
-	case discordBlocked, discordRate:
-		stats := q.captureStats.Load()
-		if stats&255 > 1 || (stats>>8)&255 > 1 {
+	case discordBlocked:
+		// A lost watcher clears the counts. Zero here cannot establish
+		// that Dota is the only recorder.
+		return quadProblem(14)
+	case discordReady, discordReadyChatFirst, discordRecovered:
+		// A pre-D17 helper may have inferred a shared route from join order.
+		return quadProblem(12)
+	}
+	stats := q.captureStats.Load()
+	sessions, effects := stats&255, (stats>>8)&255
+	if phase == discordRestartReady {
+		if sessions < 2 || effects == 0 || effects > sessions || (effects > 1) != (stats&(1<<16) != 0) {
 			return quadProblem(14)
 		}
+	} else if sessions > 1 || effects > 1 {
+		return quadProblem(14)
 	}
 	return nil
 }
@@ -306,7 +318,7 @@ func quadProblem(code uint32) error {
 	case 11:
 		return routeFail("MW11", "Discord использует микрофон. Для отдельной проверки закрой голосовой чат", false)
 	case 12:
-		return routeFail("MW12", "Ждём смены сеанса. Проверить микрофон можно в разделе «Дополнительно → Звук»", false)
+		return routeFail("MW12", "Маршрут пока не подтверждён. Проверь микрофон в разделе «Дополнительно → Звук»", false)
 	case 13:
 		return routeFail("MW13", "Проверяем маршрут. Выбери фразу заново после проверки", false)
 	case 15:

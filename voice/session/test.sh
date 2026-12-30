@@ -8,3 +8,4 @@ for f in tests/{signal,live,mixer,roundtrip,labtest,cancel,route,diagnosis,game,
 done
 python3 tests/restart_flow.py
 python3 tests/targeted_flow.py
+python3 tests/writer.py

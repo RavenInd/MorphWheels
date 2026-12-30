@@ -101,7 +101,7 @@ void run(Bridge& br,const Device& d){
   restart.clear();pinned.reset();b.captureStats.store(0);tracker.reset(why);b.discordPhase.store(unsigned(why));
  };
  // Enumerate only sessions on the configured capture device. Do not open
- // a capture stream or read microphone samples to learn the join order.
+ // a capture stream or read microphone samples to identify the route.
  auto poll=[&]{
   if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
   bool absent=false;
@@ -120,7 +120,7 @@ void run(Bridge& br,const Device& d){
    if(!l){forget(Phase::Blocked);return;}
    // The section appeared during enumeration. Take a fresh paired snapshot.
   }
-  auto sample=watch.read(*l,&owners,tracker.previousChat());
+  auto sample=watch.read(*l,&owners);
   if(restart.pending())return; // an event arrived during the session enumeration
   // Anonymous counts only. No session identities or process names leave this helper.
   b.captureStats.store(sample.active|(std::min(255u,sample.instances)<<8));

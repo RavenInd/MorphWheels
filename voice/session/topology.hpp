@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "link.hpp"
+#include "writer.hpp"
 #include <array>
 namespace trial {
 // Index and incarnation must both match. Never select by enumeration order.
@@ -91,6 +92,7 @@ namespace trial {
 // On shutdown or graph churn the callback stops reading that queue. Reuse
 // of a slot never reuses the grant or the previous producer's data.
 struct Grant {
+ WriterLease writer;
  Stream* slot=nullptr;
  unsigned tag=0,gen=0;
  Grant()=default;
@@ -99,22 +101,27 @@ struct Grant {
   if(!target||target!=generation||link.instances.load()<2||link.locks.load()!=generation)return false;
   auto* s=link.find(target);
   if(!s||s->queue.signature.load()!=ma::magic||s->queue.rate.load()!=48000)return false;
+  if(!writer.acquire())return false;
   auto& q=s->queue;
-  unsigned prior=q.reserved.load();
-  if(prior==generation||!q.reserved.compare_exchange_strong(prior,0))return false;
-  q.epoch.store(0);q.written.store(0);q.acknowledged.store(0);q.consumed.store(0);
-  if(s->tag.load()!=target||link.locks.load()!=generation||link.instances.load()<2)return false;
-  unsigned none=0;
-  if(!q.reserved.compare_exchange_strong(none,generation))return false;
+  auto prior=q.reserved.load();
+  if(prior?(prior!=generation||!writer.canRecover()):q.epoch.load()!=0)return false;
+  if(s->tag.load()!=target||link.locks.load()!=generation||link.instances.load()<2||link.fail.load())return false;
+  // Never briefly drop an orphaned grant to zero: a second producer could
+  // claim it in that gap. An epoch of zero makes the callback go dry. The
+  // existing preflight requires ten fresh callbacks before publishing PCM.
+  if(!q.reserved.compare_exchange_strong(prior,generation))return false;
   slot=s;tag=target;gen=generation;
+  if(!active(link))return false;
+  q.epoch.store(0);q.written.store(0);q.acknowledged.store(0);q.consumed.store(0);
   return active(link);
  }
  bool active(const Link& link)const{
   return slot&&slot->tag.load()==tag&&slot->queue.reserved.load()==gen&&
-         link.locks.load()==gen&&link.instances.load()>1;
+         link.locks.load()==gen&&link.instances.load()>1&&!link.fail.load();
  }
  ~Grant(){
-  if(!slot||slot->tag.load()!=tag)return;
+  if(!slot||slot->tag.load()!=tag||slot->queue.reserved.load()!=gen)return;
+  slot->queue.epoch.store(0);
   auto expected=gen;
   slot->queue.reserved.compare_exchange_strong(expected,0);
  }

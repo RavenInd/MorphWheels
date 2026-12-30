@@ -49,7 +49,7 @@ struct SessionWatch{
   check(input->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,
           reinterpret_cast<void**>(volume.GetAddressOf())),L"Состояние Mute");
  }
- voice::State sessions(voice::Recorders* clients,const voice::Recorder* prior=nullptr){
+ voice::State sessions(voice::Recorders* clients){
   if(clients)*clients={};
   voice::State state{};
   owners[0]=owners[1]=0;
@@ -68,20 +68,7 @@ struct SessionWatch{
    ComPtr<IAudioSessionControl> s;ComPtr<IAudioSessionControl2> s2;
    check(all->GetSession(i,&s),L"Проверка сеанса");
    AudioSessionState current;check(s->GetState(&current),L"Состояние сеанса");
-   if(current!=AudioSessionStateActive){
-    // Missing from an enumeration does not establish that an old session
-    // ended. Require the exact inactive instance, including its owner.
-    if(prior&&clients&&current==AudioSessionStateInactive&&SUCCEEDED(s.As(&s2))){
-     DWORD pid=0;
-     if(s2->GetProcessId(&pid)==S_OK&&pid==prior->pid&&sessionIdentity(s2.Get())==prior->id){
-      AudioSessionState again;
-      if(s->GetState(&again)==S_OK&&again==AudioSessionStateInactive)
-       clients->previousChatInactive=true;
-      else clients->unknown=true;
-     }
-    }
-    continue;
-   }
+   if(current!=AudioSessionStateActive)continue;
    if(++state.active>voice::maxCaptures){if(clients)clients->unknown=true;break;}
    DWORD pid=0;
    state.singleProcess=SUCCEEDED(s.As(&s2))&&s2->GetProcessId(&pid)==S_OK&&pid!=0;
@@ -94,8 +81,8 @@ struct SessionWatch{
   }
   return state;
  }
- voice::State read(trial::Link& link,voice::Recorders* clients=nullptr,const voice::Recorder* prior=nullptr){
-  auto state=sessions(clients,prior);
+ voice::State read(trial::Link& link,voice::Recorders* clients=nullptr){
+  auto state=sessions(clients);
   state.locks=link.locks.load();state.instances=link.instances.load();state.fail=link.fail.load();
   state.signature=link.ring.signature.load();state.rate=link.ring.rate.load();state.blocks=link.blocks.load();
   if(clients&&state.instances>1&&state.instances<=state.active){

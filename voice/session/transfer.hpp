@@ -52,7 +52,7 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
   }
   if(b.discord.load()!=1)return S::Stale;
   voice::Recorders clients;
-  sample=watch.read(link,&clients,route->previousChat());
+  sample=watch.read(link,&clients);
   return route->check(GetTickCount64(),sample,clients,pid,focused(),lock,paired);
  };
  auto refused=[&](S why){

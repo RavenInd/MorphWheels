@@ -7,6 +7,7 @@
 
 namespace voice {
 // The UI sees only this phase. PIDs and opaque WASAPI IDs never leave the helper.
+// Retain the original numeric values for the client and diagnostic reports.
 enum class DiscordPhase:unsigned {
  Off,Waiting,Solo,Join,Pair,Ready,Ambiguous,Blocked,Rate,ChatSolo,ChatFirst,ReadyChatFirst,
  Recheck,Paused,Recovered,RestartWatch,RestartReturn,RestartVerify,RestartReady
@@ -21,7 +22,6 @@ struct Recorder {
 struct Recorders {
  Recorder game,chat;
  bool unknown=false;
- bool previousChatInactive=false;
  // Keep a canonical set of peers. A browser can expose several session
  // instance IDs in the same process. PID alone is never an identity.
  std::array<Recorder,maxCaptures-2> extra{};
@@ -57,7 +57,6 @@ struct Recorders {
  bool samePeers(const Recorders& r)const{
   return more==r.more&&chat==r.chat&&extra==r.extra;
  }
- void copyPeers(const Recorders& r){chat=r.chat;extra=r.extra;more=r.more;}
  bool valid(unsigned count)const{
   return game.known()&&validPeers()&&count==1+peers();
  }
@@ -71,26 +70,14 @@ class DiscordTracker {
  using Phase=DiscordPhase;
  using Tick=std::uint64_t;
  Recorders clients;
- Recorder retiring;
  Tick last=0,motion=0,start=0;
  unsigned generation=0,blocks=0,first=0,samples=0,streams=0,verifiedTag=0;
  Phase phase=Phase::Waiting;
- bool chatFirst=false,dense=true;
  void begin(Phase next,Tick now){
-  phase=next;first=blocks;start=now;samples=0;dense=true;
- }
- bool shortSolo()const{
-  // Use only the interval actually observed with one client. Time since
-  // the last sample and the first paired block cannot extend this interval.
-  return dense&&last>=start&&last-start>=600&&samples>=10&&
-         ((phase==Phase::Solo&&blocks-first>=65)||phase==Phase::ChatSolo);
+  phase=next;first=blocks;start=now;samples=0;
  }
  bool stable(Tick now)const{
   return samples>=10&&now-start>=1800&&blocks-first>=65;
- }
- void unresolved(Tick now,const State& s,const Recorders& seen){
-  reset();clients=seen;streams=s.instances;generation=s.locks;blocks=s.blocks;
-  last=motion=now;begin(Phase::Ambiguous,now);samples=1;
  }
 public:
  Phase status()const{return phase;}
@@ -100,12 +87,7 @@ public:
  bool pinned()const{return generation!=0;}
  unsigned target()const{return phase==Phase::RestartReady?verifiedTag:0;}
  bool ready(unsigned pid)const{
-  return (phase==Phase::Ready||phase==Phase::ReadyChatFirst||phase==Phase::Recovered||phase==Phase::RestartReady)
-         &&pid&&clients.game.pid==pid;
- }
- const Recorder* previousChat()const{
-  if(phase==Phase::Recheck&&retiring.known())return &retiring;
-  return phase==Phase::Ambiguous&&pinned()&&streams==1&&clients.peers()==1?&clients.chat:nullptr;
+  return phase==Phase::RestartReady&&pid&&clients.game.pid==pid;
  }
  unsigned pollMs()const{
   switch(phase){
@@ -127,19 +109,15 @@ public:
   if(s.muted||s.fail||s.instances||!seen.validPeers()||!seen.peers()){
    reset(Phase::Blocked);return;
   }
-  const bool continuous=(phase==Phase::ChatSolo||phase==Phase::ChatFirst)&&
-                        now-last<=650&&clients.samePeers(seen);
-  if(now-last>100)dense=false;
+  // A peer without SFX is useful UI information, never proof of which
+  // session owns a future SFX. Discard all observations on game arrival.
   if(seen.game.known()){
-   if(!continuous||(phase!=Phase::ChatFirst&&!shortSolo())||!seen.valid(s.active)||
-      (clients.game.known()&&!(clients.game==seen.game)))reset(Phase::Ambiguous);
-   else clients.game=seen.game;
-   return;
+   reset(seen.valid(s.active)?Phase::Ambiguous:Phase::Blocked);return;
   }
   if(s.active!=seen.peers()||seen.game.pid||!s.singleProcess||(s.active==1&&s.owner!=seen.chat.pid)){
    reset(Phase::Blocked);return;
   }
-  if(!continuous||clients.game.known()){
+  if((phase!=Phase::ChatSolo&&phase!=Phase::ChatFirst)||now-last>650||!clients.samePeers(seen)){
    reset();clients=seen;begin(Phase::ChatSolo,now);
   }
   last=now;
@@ -147,97 +125,27 @@ public:
  }
  void observe(Tick now,const State& s,const Recorders& seen,bool busy=false){
   if(!s.active){reset();return;}
-  // Never carry a short-restart grant to another stream or across a pause.
-  if(phase==Phase::RestartReady&&
-     (s.active<2||s.instances!=streams||s.muted||busy||now-last>175||s.locks!=generation||s.blocks<blocks||
-      !(clients.game==seen.game)||!(clients.samePeers(seen)))){
-   reset(Phase::Blocked);return;
-  }
-  if(!seen.valid(s.active)||s.fail||!s.usable()||!s.locks||s.signature!=ma::magic){
+  if(!seen.valid(s.active)||s.fail||s.muted||busy||!s.usable()||!s.locks||s.signature!=ma::magic){
    reset(Phase::Blocked);return;
   }
   if(s.rate!=48000){reset(Phase::Rate);return;}
-  if(pinned()&&(streams!=s.instances||now-last>650||s.locks!=generation||!(clients.game==seen.game)||s.blocks<blocks))
-   reset();
-  if(now-last>100)dense=false;
-  const bool samePair=pinned()&&s.active>1&&clients.samePeers(seen);
-  if(s.muted||busy){
-   // A mute or a draining queue revokes the grant immediately. Only a
-   // previously validated pair may retain a continuously checked baseline.
-   if(!samePair||(!ready(seen.game.pid)&&phase!=Phase::Paused)){
-    reset(Phase::Blocked);return;
-   }
-   if(blocks!=s.blocks)motion=now;
-   if(now-motion>460){reset(Phase::Blocked);return;}
-   blocks=s.blocks;last=now;begin(Phase::Paused,now);return;
+  const bool shared=s.active>1;
+  const bool same=pinned()&&streams==s.instances&&s.locks==generation&&s.blocks>=blocks&&
+                  clients.game==seen.game&&clients.samePeers(seen);
+  if(phase==Phase::RestartReady){
+   if(!shared||!same||now-last>175||now-motion>220){reset(Phase::Blocked);return;}
+  }else if(!same||now-last>650){
+   // WASAPI can group several streams under one session ID. Even a
+   // single SFX could belong to a peer. Only RestartProof::confirm may
+   // promote a shared route, irrespective of join order or time elapsed.
+   reset();clients=seen;streams=s.instances;generation=s.locks;blocks=s.blocks;
+   motion=now;begin(shared?Phase::Ambiguous:Phase::Solo,now);
   }
-  // With more than one effect ONLY the two-edge proof may identify
-  // the game. A stable count or a join in either order is insufficient.
-  if(s.instances>1&&phase!=Phase::RestartReady){
-   if(phase!=Phase::Ambiguous||!samePair||now-motion>460){
-    unresolved(now,s,seen);return;
-   }
-   if(blocks!=s.blocks)motion=now;
-   blocks=s.blocks;last=now;++samples;return;
-  }
-  if(!pinned()){
-   const bool fromChat=s.active>1;
-   const bool early=shortSolo();
-   if(fromChat&&((phase!=Phase::ChatFirst&&!early)||now-last>650||!(clients.samePeers(seen))||
-      (clients.game.known()&&!(clients.game==seen.game))||s.locks!=1||s.blocks>128)){
-    unresolved(now,s,seen);return;
-   }
-   reset();chatFirst=fromChat;clients=seen;streams=s.instances;generation=s.locks;
-   blocks=s.blocks;motion=now;begin(!fromChat?Phase::Solo:early?Phase::Recheck:Phase::Pair,now);
-  }
-  if(phase==Phase::RestartReady&&now-motion>220){reset(Phase::Blocked);return;}
-  if(blocks!=s.blocks)motion=now;
   if(now-motion>460){reset(Phase::Blocked);return;}
-  if(phase==Phase::Ambiguous){
-   if(s.active==1){
-    reset();observe(now,s,seen);return;
-   }
-   if(!(clients.samePeers(seen))){
-    // A new ID alone proves nothing. Require a positive inactive state
-    // for the exact previous peer session and the same live Dota graph.
-    if(clients.peers()!=1||seen.peers()!=1||!stable(last)||!seen.previousChatInactive||clients.chat.id==seen.chat.id){
-     unresolved(now,s,seen);return;
-    }
-    retiring=clients.chat;
-    clients.copyPeers(seen);begin(Phase::Recheck,now);
-   }
-  }else if(phase==Phase::Recheck&&retiring.known()){
-   // Confirm the old session in multiple independent enumerations. A
-   // disappearing entry, even with a new peer ID, is not confirmation.
-   if(!samePair||!seen.previousChatInactive){
-    if(s.active==1){reset();observe(now,s,seen);}
-    else unresolved(now,s,seen);
-    return;
-   }
-   if(samples>=2&&now-start>=200)retiring={};
-  }else if(phase==Phase::Paused){
-   if(!samePair){reset(Phase::Blocked);return;}
-   begin(Phase::Recheck,now);
-  }else if(s.active>1){
-   if(!(clients.samePeers(seen))){
-    if(chatFirst||phase==Phase::Recheck||phase==Phase::Recovered||
-       (phase==Phase::Solo&&!shortSolo())){
-     unresolved(now,s,seen);return;
-    }
-    clients.copyPeers(seen);begin(phase==Phase::Solo?Phase::Recheck:Phase::Pair,now);
-   }
-  }else if(clients.chat.pid){
-   clients.copyPeers(seen);
-   if(chatFirst||phase==Phase::Recheck||phase==Phase::Recovered){
-    chatFirst=false;begin(Phase::Solo,now);
-   }else phase=Phase::Join;
-  }
+  if(blocks!=s.blocks)motion=now;
   blocks=s.blocks;last=now;
-  if(phase==Phase::Solo||phase==Phase::Pair||phase==Phase::Ambiguous||phase==Phase::Recheck)++samples;
-  if((phase==Phase::Solo||phase==Phase::Pair)&&stable(now))
-   phase=phase==Phase::Solo?Phase::Join:(chatFirst?Phase::ReadyChatFirst:Phase::Ready);
-  if(phase==Phase::Recheck&&now-start>=3600&&samples>=30&&blocks-first>=180)
-   phase=Phase::Recovered;
+  if(phase==Phase::Solo||phase==Phase::Ambiguous)++samples;
+  if(phase==Phase::Solo&&stable(now))phase=Phase::Join;
  }
  // A transfer can never upgrade from a strict solo route to a shared route
  // halfway through a clip, nor switch to another peer session.

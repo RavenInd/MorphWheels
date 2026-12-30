@@ -38,8 +38,8 @@ void sessions(){
   }
   assert(!tr.ready(10));s.active=4;
   for(unsigned i=21;i<=41;++i){s.blocks+=10;tr.observe(i*100,s,i%2?reverse:r);}
-  assert(tr.ready(10)&&!tr.ready(300));
-  assert(tr.check(4110,s,r,10,10,1,true)==Status::Ready);
+  assert(tr.canWatchRestart()&&!tr.ready(10)&&!tr.ready(300));
+  assert(tr.check(4110,s,r,10,10,1,true)!=Status::Ready);
   auto swapped=r;swapped.extra[1].id=L"replacement";
   assert(tr.check(4120,s,swapped,10,10,1,true)!=Status::Ready&&!tr.ready(10));
  }

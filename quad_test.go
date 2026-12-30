@@ -191,7 +191,12 @@ func TestDiscordGuardBeforePTT(t *testing.T) {
 	s.quad.Store(q)
 	a.ptt = func(string) (func() error, error) { t.Fatal("unverified PTT"); return nil, nil }
 	a.play = func(context.Context, audio.Route, []byte) error { t.Fatal("unexpected playback"); return nil }
-	for _, phase := range []uint32{discordAmbiguous, discordPair, discordRecheck, discordPaused, discordRestartWatch, discordRestartReturn, discordRestartVerify} {
+	b.CaptureStats.Store(2 | 1<<8)
+	denied := []uint32{discordAmbiguous, discordPair, discordRecheck, discordPaused, discordRestartWatch, discordRestartReturn, discordRestartVerify, discordReady, discordReadyChatFirst, discordRecovered, discordWaiting, discordJoin, discordChatFirst, discordBlocked}
+	for _, phase := range denied {
+		if phase == discordBlocked {
+			b.CaptureStats.Store(0) // lost observer
+		}
 		b.DiscordPhase.Store(phase)
 		q.syncDiscord(b)
 		q.syncDiscord(b)
@@ -206,17 +211,18 @@ func TestDiscordGuardBeforePTT(t *testing.T) {
 	b.DiscordPhase.Store(discordRecovered)
 	q.syncDiscord(b)
 	q.syncDiscord(b)
-	if q.discordHold() != nil || b.Seq.Load() != 0 || s.playing.Load() {
+	if q.discordHold() == nil || b.Seq.Load() != 0 || s.playing.Load() {
 		t.Fatal("delayed replay")
 	}
 	b.DiscordPhase.Store(discordRestartReady)
+	b.CaptureStats.Store(2 | 1<<8)
 	q.syncDiscord(b)
 	q.syncDiscord(b)
 	if q.discordHold() != nil || b.Seq.Load() != 0 || s.playing.Load() {
 		t.Fatal("restart replay")
 	}
 	counters := s.routeCounters()
-	if counters["ambiguous"] != 1 || counters["skippedBeforePTT"] != 7 || counters["recovered"] != 2 {
+	if counters["ambiguous"] != 1 || counters["skippedBeforePTT"] != uint32(len(denied)) || counters["recovered"] != 1 {
 		t.Fatal(counters)
 	}
 }
@@ -234,6 +240,13 @@ func TestSharedCaptureRoute(t *testing.T) {
 		}
 	}
 	b.DiscordPhase.Store(discordRestartReady)
+	for _, stats := range []uint32{0, 1 | 1<<8, 2, 2 | 3<<8 | 1<<16, 3 | 2<<8, 2 | 1<<8 | 1<<16} {
+		b.CaptureStats.Store(stats)
+		q.syncDiscord(b)
+		if q.discordHold() == nil {
+			t.Fatal("inconsistent proof", stats)
+		}
+	}
 	b.CaptureStats.Store(3 | 2<<8 | 1<<16)
 	q.syncDiscord(b)
 	counts := s.routeCounters()

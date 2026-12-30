@@ -57,7 +57,7 @@ func TestPolicyFreshRoute(t *testing.T) {
 			t.Fatal("new route not rearmed", p)
 		}
 	}
-	for _, phase := range []uint32{discordWaiting, discordJoin, discordChatFirst, discordReady, discordReadyChatFirst, discordRestartReady, discordRecovered} {
+	for _, phase := range []uint32{discordWaiting, discordJoin, discordChatFirst, discordRestartReady} {
 		p := policySchedule{route: old, attempts: 2}
 		p.start(now, old, phase, false)
 		if phase == discordWaiting && p.attempts != 2 {

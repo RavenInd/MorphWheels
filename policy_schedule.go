@@ -65,7 +65,7 @@ func (p *policySchedule) start(now time.Time, route policyRoute, phase uint32, i
 		} else if now.Sub(p.emptySince) >= 1800*time.Millisecond {
 			p.rearm()
 		}
-	case discordJoin, discordChatFirst, discordReady, discordReadyChatFirst, discordRecovered, discordRestartReady:
+	case discordJoin, discordChatFirst, discordRestartReady:
 		// The helper has validated a solo or paired route since the last cycle.
 		p.rearm()
 	}

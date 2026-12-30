@@ -26,18 +26,18 @@ struct Fixture {
  }
  void join(){s.active=2;clients.chat={32,L"discord"};}
  void solo(){sample(20);assert(route.status()==P::Join);}
- void pair(){solo();join();sample(20);assert(route.ready(12));}
+ void pair(){solo();join();sample(20);assert(route.canWatchRestart()&&!route.ready(12));}
  Status check(){return route.check(t+10,s,clients,12,12,7,true);}
 };
 int main(){
  Fixture a;a.join();a.sample(40);assert(a.route.status()==P::Ambiguous&&a.route.pinned()&&!a.route.ready(12));
  Fixture b;b.sample(18);b.join();b.sample(25);assert(!b.route.ready(12));
  Fixture c;c.solo();c.join();c.sample(18);assert(!c.route.ready(12));
- c.sample(2);assert(c.route.ready(12)&&!c.route.ready(11)&&c.check()==Status::Ready);
+ c.sample(2);assert(c.route.canWatchRestart()&&!c.route.ready(12)&&!c.route.ready(11)&&c.check()!=Status::Ready);
  assert(c.route.check(c.t+20,c.s,c.clients,12,12,7,false)==Status::Shared);
  assert(c.route.check(c.t+25,c.s,c.clients,12,44,7,true)==Status::NoFocus);
- c.s.active=1;c.clients.chat={};c.sample();assert(c.route.status()==P::Join);
- c.join();c.sample();assert(!c.route.ready(12));c.sample(19);assert(c.route.ready(12));
+ c.s.active=1;c.clients.chat={};c.sample();assert(c.route.status()==P::Solo);
+ c.join();c.sample();assert(!c.route.ready(12));c.sample(19);assert(!c.route.ready(12));
  for(unsigned fault=0;fault<19;fault++){
   Fixture x;x.pair();
   switch(fault){
@@ -67,16 +67,16 @@ int main(){
  for(int i=0;i<5;i++){stalled.t+=100;stalled.route.observe(stalled.t,stalled.s,stalled.clients);}
  assert(!stalled.route.pinned()&&stalled.route.status()==P::Blocked);stalled.sample(50);assert(!stalled.route.ready(12));
  Fixture reverse;reverse.fromChat();reverse.sample(18);
- assert(reverse.route.status()==P::Pair&&!reverse.route.ready(12));
- reverse.sample(2);assert(reverse.route.status()==P::ReadyChatFirst);
- assert(reverse.route.check(reverse.t+10,reverse.s,reverse.clients,12,12,1,true)==Status::Ready);
+ assert(reverse.route.status()==P::Ambiguous&&!reverse.route.ready(12));
+ reverse.sample(2);assert(reverse.route.canWatchRestart()&&!reverse.route.ready(12));
+ assert(reverse.route.check(reverse.t+10,reverse.s,reverse.clients,12,12,1,true)!=Status::Ready);
  reverse.clients.chat.id=L"replacement";reverse.sample(24);assert(!reverse.route.ready(12));
  Fixture startup;startup.fromChat();
  startup.route.withoutEffect(startup.t+120,State{2},startup.clients);
- startup.t+=120;startup.sample(20);assert(startup.route.ready(12));
+ startup.t+=120;startup.sample(20);assert(!startup.route.ready(12)&&startup.route.canWatchRestart());
  startup.s.active=1;startup.clients.chat={};startup.sample();
  assert(startup.route.status()==P::Solo);
- startup.sample(20);startup.join();startup.sample(20);assert(startup.route.status()==P::Ready);
+ startup.sample(20);startup.join();startup.sample(20);assert(startup.route.status()==P::Ambiguous);
  for(unsigned fault=0;fault<18;++fault){
   Fixture y;y.fromChat();
   switch(fault){
@@ -103,17 +103,12 @@ int main(){
  }
  // Late attach is never sufficient by itself, no matter how long we wait.
  Fixture late;late.join();late.sample(200);assert(!late.route.ready(12));
- assert(late.route.previousChat()&&late.route.previousChat()->id==L"discord");
- late.clients.chat.id=L"new";late.sample(100);assert(!late.route.ready(12));
- late.clients.previousChatInactive=true;late.clients.chat.id=L"third";late.sample();
- assert(late.route.previousChat()&&late.route.previousChat()->id==L"new");
- Fixture lost=late;lost.clients.previousChatInactive=false;lost.sample(50);assert(!lost.route.ready(12));
- late.sample(2);assert(!late.route.previousChat());late.clients.previousChatInactive=false;
- assert(late.route.status()==P::Recheck);late.sample(33);assert(!late.route.ready(12));
- late.sample(2);assert(late.route.status()==P::Recovered&&late.check()==Status::Ready);
+ late.clients.chat.id=L"new";late.sample();
+ assert(!late.route.canWatchRestart());late.sample(50);
+ assert(late.route.canWatchRestart()&&!late.route.ready(12));
  for(int fault=0;fault<9;++fault){
   Fixture x;x.join();x.sample(fault==0?10:22);
-  x.clients.chat.id=L"new";x.clients.previousChatInactive=true;
+  x.clients.chat.id=L"new";
   switch(fault){
    case 1:x.s.locks++;break;
    case 2:x.clients.game.pid++;break;
@@ -124,12 +119,12 @@ int main(){
    case 7:x.clients.chat.id=L"discord";x.clients.chat.pid++;break;
    case 8:x.clients.unknown=true;break;
   }
-  x.sample();x.clients.previousChatInactive=false;x.sample(60);assert(!x.route.ready(12));
+  x.sample();x.sample(60);assert(!x.route.ready(12));
  }
  for(bool busy:{false,true}){
   Fixture x;x.pair();x.s.muted=!busy;
-  x.route.observe(x.t+=100,x.s,x.clients,busy);assert(x.route.status()==P::Paused&&!x.route.ready(12));
-  x.s.muted=false;x.sample(35);assert(!x.route.ready(12));x.sample(4);assert(x.route.ready(12));
+  x.route.observe(x.t+=100,x.s,x.clients,busy);assert(x.route.status()==P::Blocked&&!x.route.ready(12));
+  x.s.muted=false;x.sample(35);assert(!x.route.ready(12));x.sample(4);assert(!x.route.ready(12)&&x.route.canWatchRestart());
   x.s.muted=true;x.sample();x.s.muted=false;x.s.locks++;x.sample(55);assert(!x.route.ready(12));
  }
  for(bool reverse:{false,true}){
@@ -142,11 +137,11 @@ int main(){
   }
   if(reverse){shortWindow.s.locks=1;shortWindow.s.blocks=0;}
   shortWindow.join();shortWindow.sample(1,50);
-  assert(shortWindow.route.status()==P::Recheck);shortWindow.sample(35);assert(!shortWindow.route.ready(12));
-  shortWindow.sample(3);assert(shortWindow.route.ready(12));
+  assert(shortWindow.route.status()==P::Ambiguous);shortWindow.sample(35);assert(!shortWindow.route.ready(12));
+  shortWindow.sample(3);assert(!shortWindow.route.ready(12)&&shortWindow.route.canWatchRestart());
  }
  Fixture tooBrief;tooBrief.sample(10,50);tooBrief.join();tooBrief.sample(60);
  assert(!tooBrief.route.ready(12));
- puts("PASS recovery: inactive handoff, no timeout grant, both fast joins, pause and nine interrupted handoffs");
- puts("PASS Discord: both orders, late attach denied, 19 live invalidations and 18 Discord-first refusals");
+ puts("PASS D17: no implicit grant after peer replacement, waiting, fast joins, mute or a busy queue");
+ puts("PASS Discord: both orders, late attach denied, 19 invalidations and 18 Discord-first refusals");
 }

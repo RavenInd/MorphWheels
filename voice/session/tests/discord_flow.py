@@ -54,13 +54,12 @@ struct SessionWatch {
   if(game)r->game={11,L"game"};
   return {unsigned(game)+unsigned(chat),game?11u:25u,true};
  }
- voice::State read(trial::Link& l,voice::Recorders* r=nullptr,const voice::Recorder* prior=nullptr){
+ voice::State read(trial::Link& l,voice::Recorders* r=nullptr){
   const bool changed=swapped.load();
   bool two=chat;
   if(r){
    *r={{11,L"game"},{},false};
    if(two)r->chat={25,changed?L"second":L"chat"};
-   r->previousChatInactive=changed&&prior&&prior->id==L"chat"&&prior->pid==25;
   }
   return {two?2u:1u,11,true,muted.load(),1,1,0,ma::magic,48000,l.blocks.load()};
  }
@@ -107,8 +106,8 @@ int main(){
  // Cold start with both apps: no inferred recipient. Dota then Discord.
  b.discord=1;phase(P::Ambiguous);clip(1,12);
  chat=false;phase(P::Solo);phase(P::Join);clip(2,0);
- chat=true;phase(P::Pair);clip(3,13);phase(P::Ready);
- clip(4,0);clip(5,0);
+ chat=true;phase(P::Ambiguous);clip(3,12);Sleep(2000);
+ clip(4,12);clip(5,12);
  // Reacquiring a section with the same identifiers must not restore trust.
  offline=true;l.instances=0;phase(P::Ambiguous);
  l.instances=1;offline=false;clip(6,12);
@@ -117,14 +116,15 @@ int main(){
  phase(P::Blocked);Sleep(2000);assert(b.discordPhase==unsigned(P::Blocked));
  denied=false;phase(P::ChatSolo);phase(P::ChatFirst);
  l.blocks=0;game=true;l.instances=1;offline=false;
- phase(P::Pair);phase(P::ReadyChatFirst);clip(7,0);clip(8,0);
+ phase(P::Ambiguous);Sleep(2000);clip(7,12);clip(8,12);
  // Losing a route blocks PTT in the client. Force direct sends here to
  // check that the helper still refuses requests while waiting for proof.
  b.discord=0;phase(P::Off);clip(9,11);
  b.discord=1;phase(P::Ambiguous);Sleep(2100);clip(10,12);
- swapped=true;phase(P::Recheck);clip(11,13);phase(P::Recovered);clip(12,0);
- muted=true;phase(P::Paused);muted=false;phase(P::Recheck);
- phase(P::Recovered);clip(13,0);
+ swapped=true;Sleep(400);clip(11,12);Sleep(3700);clip(12,12);
+ muted=true;phase(P::Blocked);muted=false;phase(P::Ambiguous);
+ Sleep(3700);clip(13,12);
+ chat=false;phase(P::Solo);clip(14,0);clip(15,0);
  done=true;helper.join();mixer.join();
  puts("PASS helper loop: both orders, late start, access denied, graph reset, consecutive clips, USB guard, inactive session replacement and unmute");
 }
