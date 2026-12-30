@@ -108,9 +108,6 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	if v, e := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); e != nil || v == "" {
-		return errors.New("Для окна нужен Microsoft Edge WebView2 Runtime. Повтори установку MorphWheels или восстанови WebView2 Evergreen.")
-	}
 	exe, e := os.Executable()
 	if e != nil {
 		return e
@@ -129,6 +126,9 @@ func run() error {
 		if err := exec.Command(exe, arg).Run(); err == nil {
 			return nil
 		} else {
+			if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 16 {
+				return errors.New("Для окна нужен Microsoft Edge WebView2 Runtime. Повтори установку MorphWheels или восстанови WebView2 Evergreen.")
+			}
 			trace("client " + err.Error())
 		}
 	}
@@ -148,7 +148,7 @@ func trace(message string) {
 		return
 	}
 	defer f.Close()
-	fmt.Fprintln(f, time.Now().Format("15:04:05"), message)
+	fmt.Fprintln(f, time.Now().Format("15:04:05.000"), message)
 }
 
 func blackBrush() uintptr {
@@ -184,7 +184,13 @@ func view(url string, fresh bool) error {
 	}
 	app.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny)
 	var loaded atomic.Bool
+	var splash loader
+	var h uintptr
+	var closing atomic.Bool
 	watchdog := time.AfterFunc(24*time.Second, func() {
+		if closing.Load() {
+			os.Exit(0) // User closed the window while Embed was blocked.
+		}
 		if !loaded.Load() {
 			trace("timeout waiting for visible UI")
 			os.Exit(13)
@@ -194,7 +200,18 @@ func view(url string, fresh bool) error {
 	app.MessageCallback = func(m string, _ *edge.ICoreWebView2, _ *edge.ICoreWebView2WebMessageReceivedEventArgs) {
 		switch m {
 		case "mw-ui-ready":
-			if !loaded.Swap(true) {
+			if !closing.Load() && !loaded.Swap(true) {
+				if win("IsIconic", h) == 0 {
+					app.Resize()
+					if err := app.Show(); err != nil {
+						trace("show failed")
+						os.Exit(14)
+					}
+					if win("GetForegroundWindow") == h {
+						app.Focus()
+					}
+				}
+				splash.end(h)
 				watchdog.Stop()
 				trace("UI ready")
 			}
@@ -220,6 +237,20 @@ func view(url string, fresh bool) error {
 	copySize := windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlMoveMemory")
 	proc := windows.NewCallback(func(h, m, w, l uintptr) uintptr {
 		switch m {
+		case 0x113: // WM_TIMER
+			if w == loadingTimer {
+				splash.tick(h)
+				return 0
+			}
+		case 0x0f: // WM_PAINT
+			if splash.dpi != 0 {
+				splash.paint(h)
+				return 0
+			}
+		case 0x14: // WM_ERASEBKGND
+			if splash.dpi != 0 {
+				return 1
+			}
 		case 0x24:
 			if l != 0 && minWidth > 0 {
 				// WM_GETMINMAXINFO, ptMinTrackSize follows three POINTs.
@@ -228,11 +259,15 @@ func view(url string, fresh bool) error {
 				return 0
 			}
 		case 2:
+			splash.end(h)
 			ready = false
 			win("PostQuitMessage", 0)
 			return 0
 		case 5:
-			if ready {
+			if splash.dpi != 0 {
+				win("InvalidateRect", h, 0, 0)
+			}
+			if ready && loaded.Load() {
 				if w == 1 {
 					_ = app.Hide()
 				} else {
@@ -245,13 +280,18 @@ func view(url string, fresh bool) error {
 				_ = app.NotifyParentWindowPositionChanged()
 			}
 		case 7:
-			if ready {
+			if ready && loaded.Load() {
 				app.Focus()
 			}
 		case 0x10:
-			if ready {
-				app.ShuttingDown()
+			closing.Store(true)
+			// Let the nested Embed loop finish before destroying its HWND.
+			if !ready {
+				win("ShowWindow", h, 0)
+				splash.end(h)
+				return 0
 			}
+			app.ShuttingDown()
 			win("DestroyWindow", h)
 			return 0
 		}
@@ -277,7 +317,7 @@ func view(url string, fresh bool) error {
 	minWidth = int32(min(dx, 700*dpi/96))
 	minHeight = int32(min(dy, 568*dpi/96))
 	width, height := min(dx, 1200*dpi/96), min(dy, 840*dpi/96)
-	h := win("CreateWindowExW", 0, uintptr(unsafe.Pointer(c.Name)), uintptr(unsafe.Pointer(str("MorphWheels"))), 0x00cf0000,
+	h = win("CreateWindowExW", 0, uintptr(unsafe.Pointer(c.Name)), uintptr(unsafe.Pointer(str("MorphWheels"))), 0x00cf0000,
 		uintptr(int(work.L)+(dx-width)/2), uintptr(int(work.T)+(dy-height)/2), uintptr(width), uintptr(height), 0, 0, inst, 0)
 	if h == 0 {
 		return errors.New("Ошибка создания окна MorphWheels")
@@ -292,9 +332,22 @@ func view(url string, fresh bool) error {
 		flag := uint32(1)
 		dark.Call(h, 20, uintptr(unsafe.Pointer(&flag)), 4)
 	}
+	splash.begin(h, inst, dpi)
+	defer splash.end(h)
+	win("ShowWindow", h, 5)
+	win("UpdateWindow", h)
+	trace("loading window visible")
+	if v, e := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); e != nil || v == "" {
+		trace("WebView2 runtime missing")
+		os.Exit(16)
+	}
 	app.SetErrorCallback(func(err error) { trace("WebView2: " + err.Error()) })
 	trace("creating WebView2")
-	if !app.Embed(h) {
+	ok := app.Embed(h)
+	if closing.Load() {
+		return nil
+	}
+	if !ok {
 		return errors.New("Ошибка запуска WebView2")
 	}
 	settings, e := app.GetSettings()
@@ -308,17 +361,15 @@ func view(url string, fresh bool) error {
 	app.SetBackgroundColour(40, 39, 43, 255)
 	app.Init(`for(const key of ['dragover','drop'])addEventListener(key,e=>e.preventDefault());`)
 	ready = true
-	win("ShowWindow", h, 5)
-	win("UpdateWindow", h)
-	app.Resize()
-	if err := app.Show(); err != nil {
+	if err := app.Hide(); err != nil {
 		return err
 	}
+	app.Resize()
 	bounds, e := app.GetController().GetBounds()
-	if e != nil || bounds == nil || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top {
+	if e != nil || bounds == nil || (win("IsIconic", h) == 0 && (bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top)) {
 		return errors.New("invalid WebView2 bounds")
 	}
-	trace(fmt.Sprintf("visible %dx%d", bounds.Right-bounds.Left, bounds.Bottom-bounds.Top))
+	trace(fmt.Sprintf("controller %dx%d", bounds.Right-bounds.Left, bounds.Bottom-bounds.Top))
 	app.Navigate(url)
 	go func() {
 		for {

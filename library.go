@@ -3,14 +3,12 @@ package main
 import (
 	"embed"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"example.com/gachiduo/internal/audio"
 	"example.com/gachiduo/internal/board"
 	"example.com/gachiduo/internal/render"
 	"example.com/gachiduo/internal/wheel"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +28,7 @@ type Entry struct {
 	Label, Text string
 	Sound       []byte `json:",omitempty"`
 	Gain        int
+	Clip        *clipRef `json:",omitempty"`
 }
 type Ring struct {
 	Name, Kind, Key, Random string
@@ -273,7 +272,7 @@ func validateWheels(p Profile, limit int) (map[string]mapping, error) {
 			keys[k] = mapping{i, j == 1}
 		}
 		for j, it := range r.Items {
-			bad := it.Gain < 0 || it.Gain > 100 || !clean(it.Label, 64) || !clean(it.Text, 512)
+			bad := it.Clip != nil || it.Gain < 0 || it.Gain > 100 || !clean(it.Label, 64) || !clean(it.Text, 512)
 			if r.Kind == "sound" {
 				if len(it.Sound) > 960044 || len(it.Sound) <= 44 || strings.TrimSpace(it.Label) == "" || it.Text != "" {
 					bad = true
@@ -391,13 +390,9 @@ func loadLibrary(file string) (*session, error) {
 		return nil, e
 	}
 	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, maxLibrary+1))
-	if e != nil || len(b) > maxLibrary {
-		return nil, errors.New("Ошибка чтения библиотеки")
-	}
-	var l Library
-	if err := json.Unmarshal(b, &l); err != nil {
-		return nil, err
+	l, e := readLibraryJSON(f, false)
+	if e != nil {
+		return nil, e
 	}
 	migrateRolePackNames(&l)
 	if !l.Options.GameSetup && !l.Options.InputConfirmed && !l.Options.InputPreset && l.Options.TextMode == "local" && !l.Options.AutoPTT && !l.Options.LocalPTT {
@@ -424,6 +419,9 @@ func loadLibrary(file string) (*session, error) {
 	return compileExisting(l, l.Packs)
 }
 func writeAtomic(file string, b []byte) error {
+	return atomicWrite(file, func(f *os.File) error { _, e := f.Write(b); return e })
+}
+func atomicWrite(file string, write func(*os.File) error) error {
 	dir := filepath.Dir(file)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
@@ -433,7 +431,7 @@ func writeAtomic(file string, b []byte) error {
 		return e
 	}
 	defer os.Remove(f.Name())
-	_, e = f.Write(b)
+	e = write(f)
 	if e == nil {
 		e = f.Sync()
 	}
@@ -447,19 +445,12 @@ func writeAtomic(file string, b []byte) error {
 	return os.Rename(f.Name(), file)
 }
 func saveLibrary(file string, l Library) error {
-	data, e := json.Marshal(l)
-	if e != nil {
-		return e
-	}
-	if len(data) > maxLibrary {
-		return errors.New("Библиотека превышает 96 МиБ. Экспортируй и убери лишний пак")
-	}
-	if prev, err := os.ReadFile(file); err == nil && len(prev) <= maxLibrary && json.Valid(prev) {
-		if e := writeAtomic(file+".bak", prev); e != nil {
+	return atomicWrite(file, func(f *os.File) error {
+		if e := writeLibraryJSON(f, l); e != nil {
 			return e
 		}
-	}
-	return writeAtomic(file, data)
+		return backupLibrary(file)
+	})
 }
 func gain(raw []byte, percent int) []byte {
 	if percent == 100 {

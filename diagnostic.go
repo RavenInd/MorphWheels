@@ -95,7 +95,7 @@ func (s *Studio) diagnostic() map[string]any {
 			}
 		}
 	}
-	return map[string]any{"version": version, "os": runtime.GOOS, "arch": runtime.GOARCH, "overlay": s.ready.Load(), "game": s.game.Load(), "gsi": gsi, "paused": s.paused.Load(), "playing": s.playing.Load(), "cableWarning": s.cableWarning.Load(), "quadSession": s.quadStatus(), "discordRoute": s.routeCounters(), "autoReconnectD19": s.policy.Load(), "audioPackagePinned": audioPackagePin != "", "direct": a.lib.Options.Direct, "packs": len(a.lib.Packs), "wheels": len(a.wheels()), "lastClip": s.lastClip.Load(), "setupProcessToPageMs": installerReadyMS(), "engineSamples": series, "overlayDraw": s.drawStats.snapshot(), "overlayPlacement": s.lastPlacement.Load()}
+	return map[string]any{"version": version, "os": runtime.GOOS, "arch": runtime.GOARCH, "overlay": s.ready.Load(), "game": s.game.Load(), "gsi": gsi, "paused": s.paused.Load(), "playing": s.playing.Load(), "cableWarning": s.cableWarning.Load(), "quadSession": s.quadStatus(), "discordRoute": s.routeCounters(), "autoReconnectD20": s.policy.Load(), "audioPackagePinned": audioPackagePin != "", "direct": a.lib.Options.Direct, "packs": len(a.lib.Packs), "wheels": len(a.wheels()), "lastClip": s.lastClip.Load(), "setupProcessToPageMs": installerReadyMS(), "engineSamples": series, "overlayDraw": s.drawStats.snapshot(), "overlayPlacement": s.lastPlacement.Load()}
 }
 func localExport(dir, pattern string, data any) (string, error) {
 	if e := os.MkdirAll(dir, 0700); e != nil {
@@ -105,9 +105,13 @@ func localExport(dir, pattern string, data any) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	enc := json.NewEncoder(f)
-	enc.SetIndent("", "  ")
-	e = enc.Encode(data)
+	if p, ok := data.(Profile); ok {
+		e = writePack(f, p)
+	} else {
+		enc := json.NewEncoder(f)
+		enc.SetIndent("", "  ")
+		e = enc.Encode(data)
+	}
 	if e == nil {
 		e = f.Sync()
 	}
@@ -136,8 +140,5 @@ func (s *Studio) export(report bool, rev int) (string, error) {
 	if a.lib.Revision != rev {
 		return "", errors.New("Пак уже изменился. Обнови окно")
 	}
-	return localExport(folder, "pack-*.gdpack", struct {
-		Version int
-		Pack    Profile
-	}{1, a.lib.Packs[a.lib.Active]})
+	return localExport(folder, "pack-*.gdpack", a.lib.Packs[a.lib.Active])
 }

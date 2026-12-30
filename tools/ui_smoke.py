@@ -39,6 +39,11 @@ def check(page,url):
     output='{0.0.0.00000000}.{20000000-1111-2222-3333-444444444444}'
     page.route('**/devices',lambda r:r.fulfill(json=[dict(ID=mic,Name='Microphone USB',Input=True),dict(ID=output,Name='INZONE Buds - Game',Input=False)]))
     page.route('**/direct-status',lambda r:r.fulfill(json={'Name':'USB Mic','ProfileMatch':True, 'Authorized':False, 'Ready':False}))
+    page.add_init_script("""{
+      window.mwSignals=[]
+      window.chrome=window.chrome||{}
+      window.chrome.webview={postMessage:m=>window.mwSignals.push(m)}
+    }""")
     page.goto(url)
     def click(id):
         page.locator('#'+id).click()
@@ -140,16 +145,16 @@ def check(page,url):
             }''',phase)
             assert (ru if lang=='ru' else en) in value, value
             assert button==(phase==15)
-        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD19=t}})}''')
+        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD20=t}})}''')
         q['report']={'step':'one_restart','attempt':2,'restored':True,'writes':1,'first':True,'second':False,'ready':False}
-        click('copyD19')
-        expect(page.locator('#toast')).to_contain_text('D19')
+        click('copyD20')
+        expect(page.locator('#toast')).to_contain_text('D20')
         del q['report']
-        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD19')
-        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD19')
-        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD19')
-        assert 'MorphWheels D19' in page.evaluate('window.copiedD19')
-        assert 'Microphone USB' not in page.evaluate('window.copiedD19')
+        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD20')
+        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD20')
+        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD20')
+        assert 'MorphWheels D20' in page.evaluate('window.copiedD20')
+        assert 'Microphone USB' not in page.evaluate('window.copiedD20')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
             const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})
@@ -254,8 +259,54 @@ def check(page,url):
     assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
     expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
     assert page.evaluate('document.documentElement.lang')=='ru'
+    assert page.evaluate("""async ()=>{
+      const data=await api('state')
+      const item=data.Packs[data.Active].Wheels[1].Items[0]
+      if(!item.Clip || item.Sound || clipSeconds(item)<=0)return false
+      const pending=listen(item)
+      stopLocal()
+      await pending
+      return !player
+    }""")
+    click('r1')
+    click('edit')
+    page.evaluate('''()=>{
+      const play=HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play=function(){
+        HTMLMediaElement.prototype.play=play
+        const result=play.call(this)
+        window.clipReady=result.then(()=>this.src.startsWith('blob:') && this.readyState>=2)
+        return result
+      }
+    }''')
+    with page.expect_response(lambda r:r.url.endswith('/clip')) as wav:
+        click('listen0')
+    assert wav.value.ok and wav.value.body()[:4]==b'RIFF'
+    for _ in range(50):
+        if page.evaluate('!!window.clipReady'):break
+        page.wait_for_timeout(50)
+    assert page.evaluate('window.clipReady')
+    page.evaluate("stopLocal()")
+    click('down0')
+    with page.expect_response(lambda r:r.url.endswith('/save-editor')) as saved:
+        click('save')
+    assert saved.value.ok
+    page.wait_for_selector('#modal',state='hidden')
+    assert page.evaluate("""async ()=>{
+      const blob=await api('pack-file',{Revision:lib.Revision})
+      const packFile=JSON.parse(await blob.text())
+      const it=packFile.Pack.Wheels[1].Items[1]
+      await api('validate',packFile.Pack)
+      return packFile.Version===1 && !it.Clip && it.Sound.startsWith('UklGR') &&
+        pack().Wheels[1].Items[1].Clip.Item===1 && !pack().Wheels[1].Items[1].Sound
+    }""")
+    # Reproduce startup while the native window still covers the browser.
+    page.add_init_script("""{Object.defineProperty(document,'hidden',{get:()=>true})}""")
+    page.reload()
+    page.wait_for_selector('#wheel')
+    assert page.evaluate('window.mwSignals')==['mw-ui-ready']
     assert not errors,errors
-    print('PASS: RU/EN roundtrip, 96 layouts, language menu, five wheels, seam/release, native prompt guard, modal focus/Escape, routing, auto defaults, pack integrity')
+    print('PASS: RU/EN roundtrip, 96 layouts, language menu, five wheels, seam/release, native prompt guard, modal focus/Escape, routing, auto defaults, pack integrity, clip playback, reorder, export')
 
 with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
     env={**os.environ,'GD_TEST_DIR':home,'HOME':home,'XDG_CONFIG_HOME':home,'XDG_STATE_HOME':home,'XDG_DATA_HOME':home}

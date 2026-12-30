@@ -35,13 +35,14 @@ const sections={rings:'Колёса',audio:'Звук',settings:'Настройк
 let lib,statusInfo={},idx=0,tab='rings',player,displayTimer,busy=false,rec=null,draw=null,training=null,changed=false,ended=false,editing=false
 const pack=()=>lib.Packs[lib.Active], ring=()=>pack().Wheels?.[idx]
 let renderID=0, polling=null, offline=false, steamAt=0
-async function api(path,body){
+async function api(path,body,signal){
  const ctrl=new AbortController()
  const ms=['status','diagnostic','devices','direct-status','steam-mode','state','rescan'].includes(path)?11000:0
  const timer=ms&&setTimeout(()=>ctrl.abort(),ms)
  try{
-  const res=await fetch('/'+path,{method:'POST',headers:{'X-GachiDuo':tok||''},signal:ctrl.signal,body:body instanceof Blob?body:JSON.stringify(body??{})})
+  const res=await fetch('/'+path,{method:'POST',headers:{'X-GachiDuo':tok||''},signal:signal||ctrl.signal,body:body instanceof Blob?body:JSON.stringify(body??{})})
   if(!res.ok){let msg=await res.text();try{msg=JSON.parse(msg).error}catch{}throw Error(msg||'Ошибка приложения')}
+  if(path==='clip'||path==='pack-file')return await res.blob()
   return await res.json()
  }catch(e){
   if(e.name==='AbortError')throw Error('Приложение не ответило вовремя. Повтори попытку.')
@@ -57,11 +58,18 @@ function stopLocal(){
  const old=player;player=null
  $('#stop').hidden=!statusInfo.Playing
  if(!old)return
+ old.abort?.abort()
+ if(old.objectURL)URL.revokeObjectURL(old.objectURL)
  old.onended=old.onerror=null
  old.pause();old.removeAttribute('src');old.load()
 }
-function listen(it,vol=lib.Options.Volume){
- if(!it?.Sound)return
+function clipSeconds(it){
+ if(it.Clip)return (it.Clip.Bytes-44)/96000
+ const wav=it.Sound
+ return (Math.floor(wav.length*3/4)-(wav.endsWith('==')?2:wav.endsWith('=')?1:0)-44)/96000
+}
+async function listen(it,vol=lib.Options.Volume){
+ if(!it?.Sound&&!it?.Clip)return
  stopLocal()
  const audio=new Audio()
  player=audio
@@ -71,8 +79,16 @@ function listen(it,vol=lib.Options.Volume){
  const fail=()=>{if(player===audio){finish();error(Error('Не удалось воспроизвести клип. Проверь аудиовыход.'))}}
  audio.onended=finish;audio.onerror=fail
  audio.volume=Math.min(1,it.Gain*vol/10000)
- audio.src='data:audio/wav;base64,'+it.Sound
- audio.play().catch(e=>e.name==='AbortError'?finish():fail())
+ try{
+  if(it.Clip){
+   audio.abort=new AbortController()
+   const wav=await api('clip',{Revision:lib.Revision,Clip:it.Clip},audio.abort.signal)
+   if(player!==audio)return
+   audio.objectURL=URL.createObjectURL(wav)
+   audio.src=audio.objectURL
+  }else audio.src='data:audio/wav;base64,'+it.Sound
+  await audio.play()
+ }catch(e){if(player!==audio)return;if(e.name==='AbortError')finish();else if(!audio.src){finish();error(e)}else fail()}
 }
 function show(title,html,foot='',wide=false){
  rec=null;stopLocal();editing=true
@@ -97,9 +113,11 @@ async function save(next,msg='Сохранено'){
  if(busy)throw Error('Дождись завершения сохранения')
  busy=true
  try{
- next.Revision=next.Packs===lib.Packs&&next.Revision===lib.Revision?
- await adjust(next.Active!==lib.Active?{Active:next.Active}:{Options:next.Options}):await api('save',next)
- lib=next;changed=false;closeModal();await render();toast(msg)
+ if(next.Packs===lib.Packs&&next.Revision===lib.Revision){
+  next.Revision=await adjust(next.Active!==lib.Active?{Active:next.Active}:{Options:next.Options})
+  lib=next
+ }else lib=await api('save-editor',next)
+ changed=false;closeModal();await render();toast(msg)
  }finally{busy=false}
 }
 function confirmAction(message){
@@ -149,7 +167,7 @@ function packDialog(create=false){
  const file=await api('export-pack',{Revision:lib.Revision})
  toast('Сохранено · '+file);return
  }
- const url=URL.createObjectURL(new Blob([JSON.stringify({Version:1,Pack:p})],{type:'application/json'}))
+ const url=URL.createObjectURL(await api('pack-file',{Revision:lib.Revision}))
  const link=document.createElement('a');link.href=url;link.download=p.Name.replace(/[^\p{L}\d -]/gu,'_')+'.gdpack';link.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
  })
  $('#removePack').disabled=lib.Packs.length<=1
@@ -357,7 +375,7 @@ function dashboard(){
  if(i<0){draw();rest();stopLocal();return}
  draw(i);last=i;const it=r.Items[i]
  explain(i)
- if(it.Sound)listen(it)
+ if(it.Sound||it.Clip)listen(it)
  }
  canvas.onpointermove=e=>{const i=locate(canvas,r.Items.length,e,canvas.painted);if(i!==hover){draw(i);explain(i)}}
  canvas.onpointerleave=()=>{if(hover>=0){draw();rest()}}
@@ -657,7 +675,7 @@ function edit(index,enable=false){
  $('#items').innerHTML=r.Items.map((it,i)=>`<div class="item" style="--accent:${colors[r.Kind]}"><span class="mono">${String(i+1).padStart(2,'0')}</span>
  <div class="stack">${sound?'':`<input class="phrase" maxlength="512" aria-label="Фраза ${i+1}" placeholder="Текст сообщения" value="${esc(it.Text)}">`}
  <input ${sound?'':'hidden'} class="${sound?'':'short'} label" maxlength="64" placeholder="${sound?'Название звука':'Короткая подпись · необязательно'}" value="${esc(it.Label)}">
- ${sound?`<div class="inline">${btn('listen'+i,'play','Прослушать','icon')}<small>${((Math.floor(it.Sound.length*3/4)-(it.Sound.endsWith('==')?2:it.Sound.endsWith('=')?1:0)-44)/96000).toFixed(1)} с</small><input type="range" style="--pct:${it.Gain}%" value="${it.Gain}" aria-label="Громкость"><small class="pc">${it.Gain}%</small></div>`:''}</div>
+ ${sound?`<div class="inline">${btn('listen'+i,'play','Прослушать','icon')}<small>${clipSeconds(it).toFixed(1)} с</small><input type="range" style="--pct:${it.Gain}%" value="${it.Gain}" aria-label="Громкость"><small class="pc">${it.Gain}%</small></div>`:''}</div>
  <div class="actions">${btn('up'+i,'up','Выше','icon')}${btn('down'+i,'down','Ниже','icon')}${btn('drop'+i,'close','Убрать','icon')}</div></div>`).join('')
  all('#items .item').forEach((el,i)=>{
  const it=r.Items[i]
@@ -784,7 +802,7 @@ function paintQuad(s){
   recovered:'Прежнее назначение в микшере Windows отменено.',
   cancelled:'Автопереподключение отменено.'
  }
- $('#copyD19').disabled=cycling
+ $('#copyD20').disabled=cycling
  note.hidden=!auto.step||auto.step==='clean'||(!active&&auto.step!=='restore_pending'&&!(cycling&&auto.recovery))
  note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
  if(!note.hidden&&s.DiscordPhase===15&&auto.attempt===1&&auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))note.textContent+=' '+'Возможен один повтор не раньше чем через 30 секунд.'
@@ -886,12 +904,12 @@ function wireQuad(o){
  for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
- hit('copyD19',async()=>{
+ hit('copyD20',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels D19 · Windows x64 · 0.22.0',
+  const report=['MorphWheels D20 · Windows x64 · 0.22.0',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
-   'D19 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
+   'D20 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
   if(result)report.push('Attempt '+(result.attempt||0)+' · Recovery '+Number(!!result.recovery),
    'Set '+result.writes+' · Restore '+Number(result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'),
    'D10 '+Number(result.first)+' / '+Number(result.second)+' · Ready '+Number(result.ready))
@@ -899,7 +917,7 @@ function wireQuad(o){
   if(last)report.push('Last clip '+last.result+' · '+last.route+' · '+(last.code||'—')+' · '+last.clipMs+' ms · PTT '+last.pttHeldMs+' ms')
   try{await navigator.clipboard.writeText(report.join('\n'))}
   catch{throw Error('Скопировать не удалось. Открой «Помощь → Диагностика».')}
-  toast('Отчёт D19 скопирован')
+  toast('Отчёт D20 скопирован')
  })
  hit('copyRestart',async()=>{
   const command=await api('restart-command')
@@ -945,7 +963,7 @@ function audioPage(list,msg){
  <small id="quadNote"></small>
  <small id="discordPhase" role="status"></small>
  <small id="autoCycle" role="status" hidden></small>
- <div class="actions">${btn('copyD19','','Скопировать отчёт D19')}</div>
+ <div class="actions">${btn('copyD20','','Скопировать отчёт D20')}</div>
  <div id="restartGuide" hidden>
  <p id="explicitGuide" class="soft" hidden>Если вход по умолчанию совпадает с этим микрофоном, выбери его в Dota на 5 секунд и верни исходный микрофон.</p>
  <p id="defaultGuide" class="soft">Если в Dota выбран вход «По умолчанию», выполни команду в консоли игры. Через 5 секунд верни «По умолчанию» в настройках звука Dota, даже если статус не изменился.</p>
@@ -1104,7 +1122,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D19 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D20 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>
@@ -1205,9 +1223,19 @@ document.addEventListener('input',e=>{if(e.target.type==='range'&&e.target.id!==
 window.onbeforeunload=e=>{if(changed||editing){e.preventDefault();e.returnValue=''}}
 function nativeState(name){try{window.chrome?.webview?.postMessage(name)}catch{}}
 start().then(()=>{
- const done=()=>nativeState('mw-ui-ready')
+ // A hidden WebView may stop scheduling frames between the two callbacks.
+ let ready=false
+ const done=()=>{
+  if(ready)return
+  ready=true
+  document.removeEventListener('visibilitychange',done)
+  nativeState('mw-ui-ready')
+ }
  if(document.hidden)done()
- else requestAnimationFrame(()=>requestAnimationFrame(done))
+ else{
+  document.addEventListener('visibilitychange',done)
+  requestAnimationFrame(()=>requestAnimationFrame(done))
+ }
 }).catch(e=>{
  page.textContent='Не удалось открыть библиотеку. '+e.message
  nativeState('mw-ui-failed')

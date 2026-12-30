@@ -132,7 +132,7 @@ func (s *Studio) store(l Library) error {
 		return errors.New("Сначала отключи микрофон в разделе «Звук»")
 	}
 	if l.Revision != old.Revision {
-		return errors.New("Настройки уже изменились. Перезагрузи страницу")
+		return errRevision
 	}
 	if !l.Options.InputConfirmed && !(activePreset(old.Options) && activePreset(l.Options)) && (l.Options.AutoPTT || l.Options.LocalPTT || l.Options.TextMode == "send") {
 		return errors.New("Подтверди автоматический ввод в разделе «Чат и PTT»")
@@ -289,7 +289,12 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		out(true, openSoundSettings())
 		return
 	case "/state":
-		out(s.current.Load().lib, nil)
+		out(editorState(s.current.Load().lib), nil)
+		return
+	case "/clip", "/pack-file":
+		if err := s.editorMedia(w, r); err != nil {
+			out(nil, err)
+		}
 		return
 	case "/status":
 		out(s.status(), nil)
@@ -357,12 +362,21 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		out(a.Revision+1, err)
 		return
-	case "/save":
+	case "/save", "/save-editor":
 		var l Library
-		if err = parseJSON(r, &l); err == nil {
+		err = parseJSON(r, &l)
+		if err == nil && path == "/save-editor" {
+			err = resolveEditor(&l, s.current.Load().lib)
+		}
+		if err == nil {
 			err = s.store(l)
 		}
-		out(l.Revision+1, err)
+		if err == nil && path == "/save-editor" {
+			l.Revision++
+			out(editorState(l), nil)
+		} else {
+			out(l.Revision+1, err)
+		}
 		return
 	case "/validate":
 		var p Profile
@@ -497,6 +511,24 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 	ctx, quit := context.WithCancel(parent)
 	defer quit()
 	s := &Studio{background: background, webOnly: webOnly, ctx: ctx, exit: quit, file: filepath.Join(dir, "library.json"), host: ln.Addr().String(), keyPath: keyPath}
+	key := make([]byte, 24)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	s.token = hex.EncodeToString(key)
+	s.url = "http://" + s.host + "/#" + s.token
+	if err := writeAtomic(filepath.Join(dir, "active"), []byte(s.url)); err != nil {
+		return err
+	}
+	defer os.Remove(filepath.Join(dir, "active"))
+	// Windows paints the native loading state while we read the library.
+	// The bound listener queues navigation until the studio is initialized.
+	earlyPanel := runtime.GOOS == "windows" && !webOnly && !background && !play && !join
+	if earlyPanel {
+		if err := openPanel(s.url); err != nil {
+			return err
+		}
+	}
 	session, e := loadLibrary(s.file)
 	if e != nil {
 		if _, err := os.Stat(s.file + ".bak"); err != nil {
@@ -565,16 +597,6 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 			defer cleanup()
 		}
 	}
-	key := make([]byte, 24)
-	if _, err := rand.Read(key); err != nil {
-		return err
-	}
-	s.token = hex.EncodeToString(key)
-	s.url = "http://" + s.host + "/#" + s.token
-	if err := writeAtomic(filepath.Join(dir, "active"), []byte(s.url)); err != nil {
-		return err
-	}
-	defer os.Remove(filepath.Join(dir, "active"))
 	s.logbook.start = time.Now()
 	go s.logbook.run(ctx)
 	server := http.Server{Handler: s, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 90 * time.Second, IdleTimeout: 25 * time.Second}
@@ -601,7 +623,7 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 	if e := s.startGameSession(play, join); e != nil {
 		return e
 	}
-	if !background && !play {
+	if !background && !play && !earlyPanel {
 		go func() {
 			if er := openPanel(s.url); er != nil {
 				fatalNotice("Не удалось открыть окно MorphWheels · " + er.Error())
