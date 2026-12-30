@@ -158,6 +158,16 @@ func parseChoices(flags string) (setupChoices, error) {
 	return setupChoices{flags[0] == '1', flags[1] == '1'}, nil
 }
 
+func wizardOptions(flags string) (desktop, mic, force bool, choices setupChoices, err error) {
+	flags, desktop = strings.CutPrefix(flags, "desk")
+	flags, mic = strings.CutPrefix(flags, "mic")
+	if mic {
+		flags, force = strings.CutPrefix(flags, "force")
+	}
+	choices, err = parseChoices(flags)
+	return
+}
+
 // Reopening the same setup is safe only if all released files match.
 // Unknown files and previous versions are left in place.
 func ensureBundle(src, local string) (string, error) {

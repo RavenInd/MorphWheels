@@ -1,0 +1,94 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// Preview builds shared the same 0.22.0 destination. Only accept complete
+// bundles we actually shipped. The NSIS uninstaller and user files are not
+// payload and are never replaced by this operation.
+func previewDigest(dir string) (string, error) {
+	st, e := os.Lstat(dir)
+	if e != nil {
+		return "", e
+	}
+	if !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("invalid preview directory")
+	}
+	if e = verifyAudioBundle(dir); e != nil {
+		return "", e
+	}
+	h := sha256.New()
+	for _, name := range assets {
+		digest, e := bundleHash(filepath.Join(dir, name))
+		if e != nil {
+			return "", e
+		}
+		h.Write(digest[:])
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func previousPreview(dir string) string {
+	if audioPackagePin != "" || version != "0.22.0" {
+		return ""
+	}
+	digest, err := previewDigest(dir)
+	if err != nil {
+		return ""
+	}
+	switch digest {
+	case "3a42ef14c6e0bc4e677b098abe5afa18ba753e7195e5ebe5bd020a98768b2380", // D12
+		"fc0af15c1cca897a53f250e9f0c5caba20c4cf8c19725c562f75913d3f312fde": // D11
+		return digest
+	}
+	return ""
+}
+
+// Stage and verify all new assets before moving any old ones. On failure
+// unwind in reverse order and retain the backup if a restore fails.
+func replacePreview(src, dest, expected string, rename func(string, string) error) error {
+	stage, err := os.MkdirTemp(filepath.Dir(dest), ".preview-")
+	if err != nil {
+		return err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			os.RemoveAll(stage)
+		}
+	}()
+	ready, err := installBundle(src, stage)
+	if err != nil {
+		return err
+	}
+	if _, err = ensureBundle(src, stage); err != nil {
+		return err
+	}
+	if digest, e := previewDigest(dest); e != nil || expected == "" || digest != expected {
+		return fmt.Errorf("Состав предыдущей версии изменился. Установка остановлена")
+	}
+	type move struct{ from, to string }
+	var moved []move
+	for _, name := range assets {
+		old := filepath.Join(dest, name)
+		for _, m := range []move{{old, filepath.Join(stage, name)}, {filepath.Join(ready, name), old}} {
+			if err = rename(m.from, m.to); err != nil {
+				for i := len(moved) - 1; i >= 0; i-- {
+					r := moved[i]
+					if e := rename(r.to, r.from); e != nil {
+						keep = true
+						return fmt.Errorf("Не удалось вернуть файлы. Сохранена копия в %s. %w", stage, e)
+					}
+				}
+				return fmt.Errorf("Обновление отменено. Предыдущие файлы возвращены. %w", err)
+			}
+			moved = append(moved, m)
+		}
+	}
+	return nil
+}

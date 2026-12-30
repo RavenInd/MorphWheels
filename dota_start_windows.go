@@ -61,6 +61,12 @@ func watchDota() error {
 		}
 	}()
 	for watcherEnabled(exe) {
+		// Stay available if the user cancels removal. A successful uninstall
+		// deletes the Run entry and the normal loop condition ends the watcher.
+		if removalPending() {
+			time.Sleep(140 * time.Millisecond)
+			continue
+		}
 		pid, known := dotaProcess()
 		if known && pid == 0 {
 			id := dotakeys.ActiveSteamUser()
@@ -152,7 +158,11 @@ func (s *Studio) startGameSession(play, join bool) error {
 	} else if join {
 		timeout = 20 * time.Second
 	}
-	go s.followDota(dotaProcess, 800*time.Millisecond, timeout)
+	probe := dotaProcess
+	if s.keyPath == "" && installedClient() {
+		probe = s.removalProbe
+	}
+	go s.followDota(probe, 800*time.Millisecond, timeout)
 	s.startPolicyWatch()
 	return nil
 }

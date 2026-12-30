@@ -101,16 +101,16 @@ def check(page,url):
             }''',phase)
             assert (ru if lang=='ru' else en) in value, value
             assert button==(phase==15)
-        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD12=t}})}''')
+        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD13=t}})}''')
         q['report']={'step':'one_restart','attempt':2,'restored':True,'writes':1,'first':True,'second':False,'ready':False}
-        click('copyD12')
-        expect(page.locator('#toast')).to_contain_text('D12')
+        click('copyD13')
+        expect(page.locator('#toast')).to_contain_text('D13')
         del q['report']
-        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD12')
-        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD12')
-        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD12')
-        assert 'MorphWheels D12' in page.evaluate('window.copiedD12')
-        assert 'Microphone USB' not in page.evaluate('window.copiedD12')
+        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD13')
+        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD13')
+        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD13')
+        assert 'MorphWheels D13' in page.evaluate('window.copiedD13')
+        assert 'Microphone USB' not in page.evaluate('window.copiedD13')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
             const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})

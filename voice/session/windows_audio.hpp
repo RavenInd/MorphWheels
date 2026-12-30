@@ -14,7 +14,7 @@
 #include "audio.hpp"
 namespace route {
 using Microsoft::WRL::ComPtr;
-struct Problem {wstring message;};
+struct Problem {wstring message; HRESULT status=S_OK;};
 inline wstring code(HRESULT h){wchar_t buf[18]; swprintf(buf,18,L"0x%08lX",(unsigned long)h);return buf;}
 inline void check(HRESULT h,const wchar_t* what){
     if(SUCCEEDED(h))return;
@@ -23,7 +23,7 @@ inline void check(HRESULT h,const wchar_t* what){
     if(h==AUDCLNT_E_DEVICE_INVALIDATED)tip=L" Обнови список устройств.";
     if(h==AUDCLNT_E_DEVICE_IN_USE)tip=L" Устройство занято другой программой.";
     if(h==AUDCLNT_E_SERVICE_NOT_RUNNING)tip=L" Служба звука Windows не запущена.";
-    throw Problem{wstring(what)+L" · "+code(h)+tip};
+    throw Problem{wstring(what)+L" · "+code(h)+tip,h};
 }
 struct Apartment {
     Apartment(){check(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED),L"COM");}

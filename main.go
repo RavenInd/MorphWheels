@@ -363,6 +363,9 @@ func run() error {
 		}
 	}
 	if !*legacy && *wizard == "" && !*remove && !*checkKeys && !*devices && !*test && *snapshot == "" && *mix == "" && !mode.trainer {
+		if !*webOnly && *keyFile == "" && removingInstalledClient() {
+			return nil
+		}
 		ctx, done := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer done()
 		return runStudio(ctx, *background || *join, *webOnly, *keyFile, *play, *join)

@@ -5,6 +5,7 @@
 #include "box.hpp"
 using namespace setup;
 #include "watch.hpp"
+#include "input_wait_windows.hpp"
 #include "restart_windows.hpp"
 #include "transfer.hpp"
 #include "replacement.hpp"
@@ -244,7 +245,7 @@ Device selectMic(const wstring& previous,const wstring& account){
  cfg.cbSize=sizeof(cfg);cfg.pszWindowTitle=title;
  cfg.dwFlags=TDF_ALLOW_DIALOG_CANCELLATION|TDF_POSITION_RELATIVE_TO_WINDOW;
  cfg.dwCommonButtons=TDCBF_CANCEL_BUTTON;cfg.pszMainInstruction=L"Выбери микрофон для Dota 2";
- cfg.pszContent=L"Эффект останется на выбранном входе Windows до удаления. При обычном запуске MorphWheels права администратора больше не нужны.\n\nЗакрой другие приложения записи. В Dota 2 выбери этот же микрофон.";
+ cfg.pszContent=L"Эффект останется на выбранном входе Windows до удаления. При обычном запуске MorphWheels права администратора больше не нужны.\n\nЕсли вход занят, мастер дождётся освобождения. В Dota 2 выбери этот же микрофон.";
  wstring footer=L"Учётная запись для передачи фраз · "+account;
  PSID user=nullptr;
  if(ConvertStringSidToSidW(account.c_str(),&user)){
@@ -369,7 +370,7 @@ int configure(Bridge& br,bool remove){
  if(!ask(message))return 2;
  expect(WaitForSingleObject(br.parent.h,0)==WAIT_TIMEOUT,L"Приложение установки закрыто.");
  if(!remove){
-  before(d,log);
+  if(!waitForInput(br.parent.h,d,log))return 2;
   if(previous.empty()||_wcsicmp(previous.c_str(),endpoint(d).c_str())){
    Key fx;
    if(fx.open(cap+endpoint(d)+L"\\FxProperties"))checkEmpty(fx);

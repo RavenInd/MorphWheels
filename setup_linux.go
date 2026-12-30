@@ -58,3 +58,5 @@ func steamLinkStatus() string                                      { return "Ð”Ð
 func (s *Studio) toggleSteam(mode steamLaunchMode) (string, error) { return "", launchDota() }
 
 func retainStage(id, record string, r voiceBackup) bool { return false }
+
+func removingInstalledClient() bool { return false }

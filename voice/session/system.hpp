@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include "windows_audio.hpp"
+#include "input_wait.hpp"
 #include <cwctype>
 #include <cfgmgr32.h>
 #include <audiopolicy.h>
@@ -45,19 +46,21 @@ Device chosenInput(const wstring& guid){
  expect(!found.id.empty(),L"Сохранённый микрофон недоступен. Выбери вход в разделе «Звук».");
  return found;
 }
-void guard(IMMDevice* device,bool started){
+void guard(IMMDevice* device,bool started,CaptureUsers* result=nullptr){
  ComPtr<IAudioSessionManager2> mgr;ComPtr<IAudioSessionEnumerator> all;
  check(device->Activate(__uuidof(IAudioSessionManager2),CLSCTX_ALL,nullptr,(void**)mgr.GetAddressOf()),L"Сеансы записи");
  check(mgr->GetSessionEnumerator(&all),L"Список сеансов");
- int n=0,own=0;check(all->GetCount(&n),L"Число сеансов");
+ CaptureUsers users;int n=0;check(all->GetCount(&n),L"Число сеансов");
  for(int i=0;i<n;++i){
   ComPtr<IAudioSessionControl> ctl;ComPtr<IAudioSessionControl2> ctl2;AudioSessionState s;DWORD pid=0;
   check(all->GetSession(i,&ctl),L"Сеанс записи");check(ctl->GetState(&s),L"Проверка активности");
   if(s!=AudioSessionStateActive)continue;
-  if(FAILED(ctl.As(&ctl2))||ctl2->GetProcessId(&pid)!=S_OK||pid!=GetCurrentProcessId()||++own>1)
-   throw Problem{L"Микрофон занят. Закрой Dota, Discord, браузер и другие приложения записи."};
+  if(FAILED(ctl.As(&ctl2))||ctl2->GetProcessId(&pid)!=S_OK)pid=0;
+  users.add(pid,GetCurrentProcessId(),started);
  }
- if(started&&!own)throw Problem{L"Windows не подтвердила сеанс теста. Подмешивание остановлено."};
+ if(result)*result=users;
+ if(!users.ids.empty())throw Problem{L"Микрофон занят другим приложением.",AUDCLNT_E_DEVICE_IN_USE};
+ if(started&&!users.probe)throw Problem{L"Windows не подтвердила сеанс теста. Подмешивание остановлено."};
 }
 bool returns(const Device& d){
  auto until=GetTickCount64()+6500;

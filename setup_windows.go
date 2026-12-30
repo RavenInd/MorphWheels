@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 func askDialog(text string) bool {
@@ -29,14 +28,27 @@ func installation(remove bool, flags string) error {
 	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
 	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
 	micShortcut := filepath.Join(filepath.Dir(shortcut), "Настройка микрофона MorphWheels.lnk")
-	if isStudioOnline() {
+	if !remove && isStudioOnline() {
 		return fmt.Errorf("Заверши MorphWheels через значок в трее и повтори попытку")
 	}
 	if remove {
 		if !strings.EqualFold(filepath.Dir(src), dest) {
 			return fmt.Errorf("Запусти удаление из установленной папки")
 		}
+		lock, lockErr := windows.CreateMutex(nil, false, wide(removalName))
+		if lock != 0 {
+			defer windows.CloseHandle(lock)
+		}
+		if lock == 0 || (lockErr != nil && lockErr != windows.ERROR_ALREADY_EXISTS) {
+			return errors.New("Не удалось запросить завершение MorphWheels")
+		}
 		path := filepath.Join(base, "GachiDuo", policyFile)
+		if !dotaClosed() && (!policyPending(path) || isStudioOnline()) {
+			return errors.New("Сначала закрой Dota 2, затем повтори удаление")
+		}
+		if err := awaitRemovalIdle(dest, false); err != nil {
+			return err
+		}
 		if err := restoreBeforeRemoval(path, dotaProcess, recoverInputPolicy); err != nil {
 			return err
 		}
@@ -100,7 +112,9 @@ func installation(remove bool, flags string) error {
 		if _, err := setupGSI(dotakeys.SteamRoots(), true); err != nil {
 			fatalNotice("Проверь файл " + gsiFile + " · " + err.Error())
 		}
-		time.Sleep(1500 * time.Millisecond)
+		if err := awaitRemovalIdle(dest, true); err != nil {
+			return err
+		}
 		if dotaClosed() {
 			clearStages(filepath.Join(config, "library.json"), "")
 		}
@@ -113,9 +127,7 @@ func installation(remove bool, flags string) error {
 	if prepare {
 		flags = "00"
 	}
-	flags, withDesktop := strings.CutPrefix(flags, "desk")
-	flags, withMic := strings.CutPrefix(flags, "mic")
-	choices, err := parseChoices(flags)
+	withDesktop, withMic, forceMic, choices, err := wizardOptions(flags)
 	if err != nil {
 		return err
 	}
@@ -140,6 +152,13 @@ func installation(remove bool, flags string) error {
 	}
 	if !dotaClosed() || isStudioOnline() {
 		return fmt.Errorf("Закрой Dota 2 и MorphWheels и повтори попытку")
+	}
+	if prepare {
+		if priorHash := previousPreview(dest); priorHash != "" {
+			if err := upgradePreview(filepath.Dir(src), dest, priorHash); err != nil {
+				return err
+			}
+		}
 	}
 	path, e := ensureBundle(filepath.Dir(src), local)
 	if e != nil {
@@ -176,7 +195,7 @@ func installation(remove bool, flags string) error {
 	if withMic && errors.Is(profileErr, errOtherMicOwner) {
 		micFailed = true
 		fatalNotice(profileErr.Error())
-	} else if withMic && !reusableMic() {
+	} else if withMic && (forceMic || !reusableMic()) {
 		if e := setupMicEffect("install"); e != nil {
 			micFailed = true
 			fatalNotice(e.Error() + ". Клиент установлен. Повторить можно через «Пуск → Настройка микрофона MorphWheels».")
@@ -202,4 +221,31 @@ func installation(remove bool, flags string) error {
 }
 func steamSetupNotice(msg string) {
 	windows.MessageBox(0, wide(msg), wide("MorphWheels · Steam"), 0x40)
+}
+
+// The old watcher has no removal signal. Suspend only our exact Run entry.
+// Its loop will exit on its own. Restore the entry even if preparation fails.
+func upgradePreview(src, dest, priorHash string) (result error) {
+	exe := filepath.Join(dest, "MorphWheels.exe")
+	if watcherEnabled(exe) {
+		if err := startupTarget(""); err != nil {
+			return err
+		}
+		defer func() {
+			if err := startupTarget(exe); err != nil {
+				result = errors.Join(result, err)
+				return
+			}
+			if result != nil && previousPreview(dest) == priorHash {
+				_ = launchWorker(exe, "-watch-dota")
+			}
+		}()
+	}
+	if err := awaitRemovalIdle(dest, true); err != nil {
+		return err
+	}
+	if !dotaClosed() {
+		return errors.New("Закрой Dota 2 перед обновлением")
+	}
+	return replacePreview(src, dest, priorHash, os.Rename)
 }

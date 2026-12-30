@@ -2,6 +2,7 @@ Target amd64-unicode
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "Sections.nsh"
 !define VER "0.22.0"
 !define DEST "$LOCALAPPDATA\MorphWheels\${VER}"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\MorphWheels"
@@ -18,8 +19,8 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   D12   •   Windows x64"
-VIProductVersion "${VER}.12"
+BrandingText "MorphWheels  ${VER}   •   D13   •   Windows x64"
+VIProductVersion "${VER}.13"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
@@ -33,6 +34,7 @@ Var ReadyMs
 Var Link
 Var ResultText
 Var Lock
+Var RemovalLock
 !define MUI_ICON "..\brand\MorphWheels.ico"
 !define MUI_UNICON "..\brand\MorphWheels.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "panel.bmp"
@@ -50,7 +52,7 @@ Var Lock
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MorphWheels.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить MorphWheels"
 !insertmacro MUI_PAGE_FINISH
-!define MUI_UNCONFIRMPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Мастер уберёт эту версию, её ярлыки и автозапуск. Паки и настройки сохранятся. Для снятия эффекта микрофона потребуется подтверждение Windows."
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "Сохрани изменения и закрой Dota 2. Мастер сам закроет MorphWheels и уберёт эту версию, её ярлыки и автозапуск. Паки и настройки сохранятся. Для снятия эффекта микрофона потребуется подтверждение Windows."
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "MorphWheels удалён"
@@ -157,6 +159,19 @@ SectionEnd
 Section "Эффект микрофона (нужны права администратора)" MICROPHONE
   StrCpy $Mic "mic"
 SectionEnd
+Section /o "Настроить микрофон заново" RECHECK
+  StrCmp $Mic "mic" 0 +2
+    StrCpy $Mic "micforce"
+SectionEnd
+Function .onSelChange
+  ${IfNot} ${SectionIsSelected} ${MICROPHONE}
+    SectionSetFlags ${RECHECK} ${SF_RO}
+  ${Else}
+    SectionGetFlags ${RECHECK} $0
+    IntOp $0 $0 & ${SF_SELECTED}
+    SectionSetFlags ${RECHECK} $0
+  ${EndIf}
+FunctionEnd
 Section "Автозапуск с Dota 2" AUTO
   StrCpy $Startup 1
 SectionEnd
@@ -209,7 +224,7 @@ Section "-Setup"
   ${ElseIf} $0 != 0
     SetErrorLevel 1
     Abort "Пакет зарегистрирован. Повтори установку для завершения настройки или удали приложение через параметры Windows."
-  ${ElseIf} $Mic == "mic"
+  ${ElseIf} $Mic != ""
     StrCpy $ResultText "Клиент и эффект установлены. В Dota 2 выбери тот же микрофон. Авто-PTT управляется в разделе «Дополнительно → Чат и PTT»."
   ${EndIf}
   WriteRegDWORD HKCU "${ARP}" "SetupPending" $0
@@ -225,6 +240,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${CORE} "Приложение, два пака и локальный файл GSI для определения матча. При необходимости установится WebView2."
   !insertmacro MUI_DESCRIPTION_TEXT ${MICROPHONE} "Микрофон подключается при запуске. При обновлении эффекта подтверди запрос Windows и проверь выбранный вход. Звук ненадолго прервётся."
+  !insertmacro MUI_DESCRIPTION_TEXT ${RECHECK} "Повторно выбрать вход при обновлении. Если микрофон занят, мастер покажет приложения и дождётся освобождения. Нужны права администратора."
   !insertmacro MUI_DESCRIPTION_TEXT ${AUTO} "Запускает фоновый процесс при входе в Windows. Колёса активируются в матче."
   !insertmacro MUI_DESCRIPTION_TEXT ${GAME} "Добавляет -gamestateintegration для определения матча. Перезапуск Steam требует подтверждения."
   !insertmacro MUI_DESCRIPTION_TEXT ${DESK} "Добавляет ярлык для запуска MorphWheels."
@@ -246,12 +262,19 @@ Function un.onInit
 FunctionEnd
 Section "Uninstall"
   SetOutPath "$TEMP"
-  DetailPrint "Отключаем автозапуск и проверяем настройки игры…"
+  DetailPrint "Закрываем MorphWheels и проверяем настройки игры…"
+  ; Only signal the installed client after the user confirms removal.
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\MorphWheels.Removing.${VER}") p .r0'
+  StrCpy $RemovalLock $0
+  StrCmp $RemovalLock 0 blocked
   ClearErrors
   ExecWait '"$INSTDIR\MorphWheels.exe" -uninstall' $0
   IfErrors blocked
   StrCmp $0 0 remove
   blocked:
+    ${If} $RemovalLock != 0
+      System::Call 'kernel32::CloseHandle(p $RemovalLock)'
+    ${EndIf}
     SetErrorLevel 1
     Abort "Удаление не завершено. Проверь сообщение MorphWheels и повтори попытку."
   remove:
@@ -278,8 +301,10 @@ Section "Uninstall"
   RMDir "$LOCALAPPDATA\MorphWheels"
   Goto finished
   busyApp:
+    System::Call 'kernel32::CloseHandle(p $RemovalLock)'
     MessageBox MB_ICONSTOP "Не все файлы удалены. Закрой MorphWheels, повтори удаление или восстанови приложение через установщик."
     SetErrorLevel 1
     Abort
   finished:
+    System::Call 'kernel32::CloseHandle(p $RemovalLock)'
 SectionEnd
