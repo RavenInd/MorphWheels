@@ -1,4 +1,6 @@
 {
+  "Возвращаем вход Dota в микшере Windows.": "Restoring Dota’s input in the Windows volume mixer.",
+  "Возможен один повтор не раньше чем через 30 секунд.": "One retry is possible after at least 30 seconds.",
   "Скопировать отчёт D11": "Copy D11 report",
   "Скопировать не удалось. Открой «Помощь → Диагностика».": "Copy failed. Open Help → Diagnostics.",
   "Отчёт D11 скопирован": "D11 report copied",
@@ -11,7 +13,7 @@
   "Входы по умолчанию не подтверждены. Автопереподключение пропущено.": "Default inputs unconfirmed. Skipped automatic reconnection.",
   "В настройках Dota сохранён другой вход. Автопереподключение пропущено.": "Dota has a different input saved. Skipped automatic reconnection.",
   "Выбор в микшере изменился. Новый вход сохранён.": "The mixer selection changed. The new input was kept.",
-  "Возврат входа не подтверждён. Проверь микшер Windows для Dota и запусти D11 с игрой повторно.": "Input restoration unconfirmed. Check the Dota input in Windows volume mixer and restart D11 with the game.",
+  "Возврат входа не подтверждён. Фразы заблокированы. Оставь Dota и MorphWheels открытыми. Если предупреждение осталось, проверь микшер Windows и перезапусти MorphWheels с запущенной игрой.": "Mixer input restoration unconfirmed. Clips are blocked. Keep Dota and MorphWheels open. If this warning persists, check the Windows volume mixer and restart MorphWheels with Dota running.",
   "Прежнее назначение в микшере Windows отменено.": "Previous Windows mixer assignment reverted.",
   "Автопереподключение отменено.": "Automatic reconnection cancelled.",
   "Автопереподключение не выполнено. Подробности в диагностике.": "Automatic reconnection failed. See diagnostics for details.",

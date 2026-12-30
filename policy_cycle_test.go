@@ -172,3 +172,95 @@ func TestPolicyReports(t *testing.T) {
 		}
 	}
 }
+
+type partialRestorePolicy struct{ *mockAppPolicy }
+
+func (m partialRestorePolicy) set(role int, v string) uint32 {
+	if role == 1 && v == "" {
+		return 0x80070005
+	}
+	return m.mockAppPolicy.set(role, v)
+}
+
+func TestPolicyRestoreIndependentRoles(t *testing.T) {
+	m := &mockAppPolicy{}
+	p := newTestCycle(t, m)
+	p.api = partialRestorePolicy{m}
+	p.apply(testCapture)
+	if p.report.Step != "restore_pending" || m.current != [2]string{"", testInterface} || !policyPending(p.record) {
+		t.Fatalf("partial rollback lost: %v %v", p.report, m.current)
+	}
+	m.current[0] = "user change"
+	q := policyCycle{record: p.record, api: m}
+	q.recover()
+	if q.report.Step != "user_changed" || m.current != [2]string{"user change", ""} || policyPending(p.record) {
+		t.Fatalf("unsafe second rollback: %v %v", q.report, m.current)
+	}
+}
+
+func TestPolicyUninstall(t *testing.T) {
+	unexpected := func(uint32) policyReport { t.Fatal("unexpected worker"); return policyReport{} }
+	game := func() (uint32, bool) { return 45, true }
+	m := &mockAppPolicy{current: [2]string{testInterface, "new selection"}}
+	p := newTestCycle(t, m)
+	if err := restoreBeforeRemoval(p.record, game, unexpected); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p.record, []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreBeforeRemoval(p.record, game, unexpected); err == nil || !policyPending(p.record) {
+		t.Fatal("bad record discarded")
+	}
+	if err := os.WriteFile(p.record, policyRecord(testCapture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, probe := range []func() (uint32, bool){func() (uint32, bool) { return 0, true }, func() (uint32, bool) { return 45, false }} {
+		if err := restoreBeforeRemoval(p.record, probe, unexpected); err == nil || !policyPending(p.record) {
+			t.Fatal("removed without a live game")
+		}
+	}
+	for _, r := range []policyReport{{Step: "restore_pending"}, {Step: "recovered", Restored: true}, {Step: "worker_failed"}} {
+		if err := restoreBeforeRemoval(p.record, game, func(uint32) policyReport { return r }); err == nil || !policyPending(p.record) {
+			t.Fatal("removed with outstanding record", r)
+		}
+	}
+	err := restoreBeforeRemoval(p.record, game, func(pid uint32) policyReport {
+		if pid != 45 {
+			t.Fatal("wrong PID")
+		}
+		p.recover()
+		return p.report
+	})
+	if err != nil || policyPending(p.record) || m.current != [2]string{"", "new selection"} {
+		t.Fatal("uninstall rollback", err, m.current)
+	}
+}
+
+func TestPolicyUninstallRequiresWorkerConfirmation(t *testing.T) {
+	for _, report := range []policyReport{{Step: "unsupported"}, {Step: "recovered"}, {Step: "worker_failed"}, {Step: "restore_pending"}} {
+		p := newTestCycle(t, &mockAppPolicy{})
+		if err := os.WriteFile(p.record, policyRecord(testCapture), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := restoreBeforeRemoval(p.record, func() (uint32, bool) { return 1, true }, func(uint32) policyReport {
+			if err := os.Remove(p.record); err != nil {
+				t.Fatal(err)
+			}
+			return report
+		})
+		if err == nil {
+			t.Fatal("trusted missing file alone", report)
+		}
+	}
+}
+
+func TestPolicyRevokedReadiness(t *testing.T) {
+	r := policyReport{Step: "applied", Restored: true}
+	r.observe(discordRestartReady)
+	r.observe(discordAmbiguous)
+	r.finish()
+	if r.Ready || !r.Second || r.Step != "not_ready" {
+		t.Fatal("used stale D10 proof", r)
+	}
+}

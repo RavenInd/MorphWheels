@@ -15,7 +15,18 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const policyFile = "d11-input-pending.txt"
+// A timed-out worker can outlive its parent while unwinding a Windows call.
+// Hold the named handle for the entire operation, including rollback.
+func lockInputPolicy() (func(), error) {
+	h, err := windows.CreateMutex(nil, false, wide(`Local\MorphWheels-Dota-InputPolicy`))
+	if err != nil {
+		if h != 0 {
+			windows.CloseHandle(h)
+		}
+		return nil, err
+	}
+	return func() { windows.CloseHandle(h) }, nil
+}
 
 type policyRequest struct {
 	PID     uint32
@@ -39,6 +50,11 @@ func init() {
 }
 
 func (req policyRequest) work(cancel <-chan struct{}) policyReport {
+	unlock, err := lockInputPolicy()
+	if err != nil {
+		return policyReport{Step: "restore_pending"}
+	}
+	defer unlock()
 	failure := policyReport{Step: "game_unavailable"}
 	dir, e := os.UserConfigDir()
 	if e != nil || !filepath.IsAbs(dir) || req.PID == 0 {
@@ -141,7 +157,7 @@ func (s *Studio) cycleIdle(q *quadRun) bool {
 
 // The control process is separate from the audio callback, heartbeat and UI.
 // Only the independently validated D10 phase can grant a route.
-func (s *Studio) runCycle(q *quadRun, req policyRequest) policyReport {
+func runPolicyWorker(req policyRequest, idle func() bool, status func() uint32) policyReport {
 	failed := policyReport{Step: "worker_failed"}
 	exe, e := os.Executable()
 	if e != nil {
@@ -160,10 +176,14 @@ func (s *Studio) runCycle(q *quadRun, req policyRequest) policyReport {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	if (!req.Recover && (!s.cycleIdle(q) || s.discordStatus() != discordRestartWatch)) || json.NewEncoder(pipe).Encode(req) != nil {
+	if (!req.Recover && (!idle() || status() != discordRestartWatch)) || json.NewEncoder(pipe).Encode(req) != nil {
 		pipe.Close()
-		<-done
-		return policyReport{Step: "cancelled"}
+		select {
+		case <-done:
+			return policyReport{Step: "cancelled"}
+		case <-time.After(14 * time.Second):
+			return policyReport{Step: "restore_pending"}
+		}
 	}
 	var seen policyReport
 	tick := time.NewTicker(70 * time.Millisecond)
@@ -180,11 +200,13 @@ func (s *Studio) runCycle(q *quadRun, req policyRequest) policyReport {
 			r.First, r.Second, r.Ready = seen.First, seen.Second, seen.Ready
 			return r
 		case <-tick.C:
-			phase := s.discordStatus()
-			seen.observe(phase)
-			if !closed && !req.Recover && (!s.cycleIdle(q) || (phase != discordRestartWatch && phase != discordRestartReturn) || time.Since(start) > 9*time.Second) {
-				pipe.Close()
-				closed = true
+			if !req.Recover {
+				phase := status()
+				seen.observe(phase)
+				if !closed && (!idle() || (phase != discordRestartWatch && phase != discordRestartReturn) || time.Since(start) > 9*time.Second) {
+					pipe.Close()
+					closed = true
+				}
 			}
 			if time.Since(start) > 14*time.Second {
 				// Leave the worker free to complete any outstanding restore call.
@@ -194,57 +216,68 @@ func (s *Studio) runCycle(q *quadRun, req policyRequest) policyReport {
 	}
 }
 
-func (s *Studio) watchPolicy() {
-	if s.webOnly || s.keyPath != "" || s.gate == nil || s.gate.problem != "" {
+func recoverInputPolicy(pid uint32) policyReport {
+	return runPolicyWorker(policyRequest{PID: pid, Recover: true}, nil, nil)
+}
+
+func (s *Studio) startPolicyWatch() {
+	if s.webOnly || s.keyPath != "" || s.gate == nil {
 		return
 	}
+	path := filepath.Join(filepath.Dir(s.file), policyFile)
+	p := policySchedule{pending: policyPending(path)}
+	if p.pending {
+		s.policyBusy.Store(true)
+		s.policy.Store(&policyReport{Step: "restore_pending", Recovery: true})
+	}
+	go s.watchPolicy(path, p)
+}
+
+func (s *Studio) watchPolicy(path string, p policySchedule) {
 	tick := time.NewTicker(150 * time.Millisecond)
 	defer tick.Stop()
-	pending := filepath.Join(filepath.Dir(s.file), policyFile)
-	_, err := os.Lstat(pending)
-	recoverOnly := !os.IsNotExist(err)
-	var since time.Time
-	var last *quadRun
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
 		case <-tick.C:
 		}
-		if !s.game.Load() {
-			since = time.Time{}
-			continue
-		}
 		q := s.quad.Load()
-		if !recoverOnly {
-			if s.discordStatus() != discordRestartWatch || !s.cycleIdle(q) || q.input.Load() == nil {
-				since = time.Time{}
-				continue
-			}
-			if since.IsZero() || last != q {
-				since = time.Now()
-				last = q
-				continue
-			}
-			if time.Since(since) < 450*time.Millisecond {
-				continue
-			}
+		route := policyRoute{pid: s.gamePID.Load(), run: q}
+		if q != nil {
+			route.usb = q.recovery.Load()
 		}
-		pid, known := dotaProcess()
-		if !known || pid == 0 {
+		phase := s.discordStatus()
+		idle := func() bool {
+			return s.gate.problem == "" && s.gamePID.Load() == route.pid &&
+				s.cycleIdle(q) && q.recovery.Load() == route.usb && q.input.Load() != nil
+		}
+		if !p.start(time.Now(), route, phase, !p.pending && phase == discordRestartWatch && idle()) {
 			continue
 		}
-		req := policyRequest{PID: pid, Recover: recoverOnly}
-		if !recoverOnly {
-			req.Input = q.input.Load().ID
-		}
+
 		s.policyBusy.Store(true)
-		s.policy.Store(&policyReport{Step: "running"})
-		r := s.runCycle(q, req)
+		// A previous client may have left a record since startup.
+		recoverOnly := p.pending || policyPending(path)
+		running := policyReport{Step: "running", Attempt: p.attempts, Recovery: recoverOnly}
+		s.policy.Store(&running)
+		var r policyReport
+		if recoverOnly {
+			r = recoverInputPolicy(route.pid)
+		} else if idle() {
+			req := policyRequest{PID: route.pid, Input: q.input.Load().ID}
+			r = runPolicyWorker(req, idle, s.discordStatus)
+		} else {
+			r.Step = "cancelled"
+		}
+		r.Attempt, r.Recovery = running.Attempt, recoverOnly
 		if r.Step == "applied" && r.Restored {
-			// Allow both the second event and the entire D10 stability check.
+			// Check readiness again after rollback. The worker may have
+			// observed a ready route that disappeared before it returned.
+			r.Ready = false
 			deadline := time.Now().Add(6200 * time.Millisecond)
-			for s.ctx.Err() == nil && time.Now().Before(deadline) && s.quad.Load() == q {
+			for s.ctx.Err() == nil && time.Now().Before(deadline) && s.gamePID.Load() == route.pid &&
+				s.quad.Load() == q && q.recovery.Load() == route.usb {
 				r.observe(s.discordStatus())
 				if r.Ready {
 					break
@@ -253,15 +286,15 @@ func (s *Studio) watchPolicy() {
 			}
 			r.finish()
 		}
-		if _, err := os.Lstat(pending); !os.IsNotExist(err) {
+		if policyPending(path) || (recoverOnly && !r.recoveryComplete()) {
 			r.Step = "restore_pending"
 		}
-		if q != nil && s.quad.Load() == q && s.discordStatus() == discordRestartReturn && !r.Ready && r.Writes > 0 {
+		if q != nil && s.quad.Load() == q && s.discordStatus() == discordRestartReturn && !r.Ready && (r.Writes > 0 || recoverOnly) {
 			// Do not combine one automatic edge with a later manual attempt.
 			q.resetWatch.Store(true)
 		}
+		p.done(time.Now(), r)
 		s.policy.Store(&r)
-		s.policyBusy.Store(false)
-		return // one attempt per client, no reconnect loop
+		s.policyBusy.Store(p.pending)
 	}
 }

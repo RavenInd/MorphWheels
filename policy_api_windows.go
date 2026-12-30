@@ -12,13 +12,14 @@ import (
 // 21H2+ IID is supported. Do not try adjacent slots on unfamiliar builds.
 // https://github.com/File-New-Project/EarTrumpet/blob/master/EarTrumpet/Interop/MMDeviceAPI/IAudioPolicyConfigFactoryVariantFor21H2.cs
 var (
-	combasePolicy = windows.NewLazySystemDLL("combase.dll")
-	initRo        = combasePolicy.NewProc("RoInitialize")
-	endRo         = combasePolicy.NewProc("RoUninitialize")
-	factoryRo     = combasePolicy.NewProc("RoGetActivationFactory")
-	makeHString   = combasePolicy.NewProc("WindowsCreateString")
-	getHString    = combasePolicy.NewProc("WindowsGetStringRawBuffer")
-	dropHString   = combasePolicy.NewProc("WindowsDeleteString")
+	combasePolicy    = windows.NewLazySystemDLL("combase.dll")
+	initRo           = combasePolicy.NewProc("RoInitialize")
+	endRo            = combasePolicy.NewProc("RoUninitialize")
+	factoryRo        = combasePolicy.NewProc("RoGetActivationFactory")
+	makeHString      = combasePolicy.NewProc("WindowsCreateString")
+	getHString       = combasePolicy.NewProc("WindowsGetStringRawBuffer")
+	dropHString      = combasePolicy.NewProc("WindowsDeleteString")
+	copyPolicyString = windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlMoveMemory")
 )
 
 type policyABI struct {
@@ -72,6 +73,12 @@ func (p winPolicy) read(role int) (string, uint32) {
 	if uint32(hr) != 0 || h == 0 {
 		return "", uint32(hr)
 	}
+	return policyStringValue(h)
+}
+
+// The caller owns h for the entire copy. Keep the borrowed native address
+// out of Go's pointer graph and validate the explicit UTF-16 length.
+func policyStringValue(h uintptr) (string, uint32) {
 	var n uint32
 	ptr, _, _ := getHString.Call(h, uintptr(unsafe.Pointer(&n)))
 	if n == 0 {
@@ -80,7 +87,9 @@ func (p winPolicy) read(role int) (string, uint32) {
 	if ptr == 0 || n > 1024 {
 		return "", policyUnsupported
 	}
-	raw := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), n)
+	raw := make([]uint16, n)
+	copyPolicyString.Call(uintptr(unsafe.Pointer(&raw[0])), ptr, uintptr(n)*unsafe.Sizeof(raw[0]))
+	runtime.KeepAlive(raw)
 	for _, v := range raw {
 		if v == 0 {
 			return "", policyUnsupported
@@ -104,7 +113,7 @@ func (p winPolicy) set(role int, target string) uint32 {
 }
 
 func (p winPolicy) run(f func(appPolicy)) uint32 {
-	for _, proc := range []*windows.LazyProc{initRo, endRo, factoryRo, makeHString, getHString, dropHString} {
+	for _, proc := range []*windows.LazyProc{initRo, endRo, factoryRo, makeHString, getHString, dropHString, copyPolicyString} {
 		if proc.Find() != nil {
 			return policyUnsupported
 		}

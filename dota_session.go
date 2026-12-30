@@ -35,6 +35,7 @@ func (s *Studio) followDota(probe func() (uint32, bool), interval, timeout time.
 			s.gate.latest.Store(nil)
 		}
 		if known {
+			s.gamePID.Store(pid)
 			s.game.Store(pid != 0)
 		}
 		if started {

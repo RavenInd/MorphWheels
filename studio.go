@@ -32,6 +32,7 @@ var ui embed.FS
 type Studio struct {
 	policy        atomic.Pointer[policyReport]
 	policyBusy    atomic.Bool
+	gamePID       atomic.Uint32
 	lastPlacement atomic.Pointer[placementReport]
 	quad          atomic.Pointer[quadRun]
 	usb           atomic.Pointer[usbJob]

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 // A separate process owns the temporary Windows setting. The route helper
 // remains the only authority on whether a clip may be sent.
 const policyArg = "-d11-input-cycle"
+const policyFile = "d11-input-pending.txt"
 
 var policyWorker func()
 
@@ -29,6 +31,8 @@ func savedDotaInput(v voiceConfig, err error, id, name string) string {
 }
 
 type policyReport struct {
+	Attempt  int    `json:"attempt,omitempty"`
+	Recovery bool   `json:"recovery,omitempty"`
 	Saved    string `json:"savedDotaInput,omitempty"`
 	Step     string `json:"step"`
 	HRESULT  uint32 `json:"hresult,omitempty"`
@@ -98,12 +102,14 @@ func (p *policyCycle) restore(id string) {
 		p.report.Step = "restore_pending"
 		return
 	}
-	edited := false
+	// The roles may be independent. A failure on one must not leave the
+	// other assigned. Always verify both before releasing the record.
+	edited, failed := false, false
 	for role := 1; role >= 0; role-- {
 		v, ok := p.read(role)
 		if !ok {
-			p.report.Step = "restore_pending"
-			return
+			failed = true
+			continue
 		}
 		if v == "" {
 			continue
@@ -113,9 +119,12 @@ func (p *policyCycle) restore(id string) {
 			continue
 		}
 		if !p.set(role, "") {
-			p.report.Step = "restore_pending"
-			return
+			failed = true
 		}
+	}
+	if failed {
+		p.report.Step = "restore_pending"
+		return
 	}
 	for role := 0; role <= 1; role++ {
 		v, ok := p.read(role)
@@ -199,7 +208,7 @@ func (p *policyCycle) apply(id string) {
 }
 
 func (p *policyCycle) recover() {
-	if _, err := os.Lstat(p.record); os.IsNotExist(err) {
+	if !policyPending(p.record) {
 		p.report.Step = "clean"
 		return
 	}
@@ -213,16 +222,14 @@ func (p *policyCycle) recover() {
 }
 
 func (r *policyReport) observe(phase uint32) {
+	// The edges are historical, readiness is a current observation.
+	r.Ready = phase == discordRestartReady
 	switch phase {
 	case discordRestartReturn:
 		r.First = true
-	case discordRestartVerify:
+	case discordRestartVerify, discordRestartReady:
 		r.First = true
 		r.Second = true
-	case discordRestartReady:
-		r.First = true
-		r.Second = true
-		r.Ready = true
 	}
 }
 func (r *policyReport) finish() {
@@ -239,4 +246,34 @@ func (r *policyReport) finish() {
 	default:
 		r.Step = "no_restart"
 	}
+}
+
+// Access errors are not evidence that a previous assignment is gone.
+func policyPending(path string) bool {
+	_, err := os.Lstat(path)
+	return !os.IsNotExist(err)
+}
+
+func (r policyReport) recoveryComplete() bool {
+	return r.Step == "clean" || r.Step == "user_changed" || (r.Step == "recovered" && r.Restored)
+}
+
+// Windows resolves the per-app mixer setting through a live process. Never
+// discard the journal or guess a substitute PID when removing the app.
+func restoreBeforeRemoval(path string, game func() (uint32, bool), recoverInput func(uint32) policyReport) error {
+	if !policyPending(path) {
+		return nil
+	}
+	check := policyCycle{record: path}
+	if _, ok := check.pending(); !ok {
+		return errors.New("Не удалось прочитать журнал возврата входа Dota. Удаление остановлено. Проверь файл " + path)
+	}
+	pid, known := game()
+	if !known || pid == 0 {
+		return errors.New("Осталось временное назначение микрофона. Запусти Dota 2 и MorphWheels вместе для возврата входа в микшере Windows. После возврата закрой обе программы и повтори удаление")
+	}
+	if !recoverInput(pid).recoveryComplete() || policyPending(path) {
+		return errors.New("Возврат входа Dota не подтверждён. Удаление остановлено. Проверь микшер Windows и запусти MorphWheels вместе с Dota 2 для повторного возврата")
+	}
+	return nil
 }

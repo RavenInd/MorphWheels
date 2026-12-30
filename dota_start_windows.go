@@ -153,6 +153,6 @@ func (s *Studio) startGameSession(play, join bool) error {
 		timeout = 20 * time.Second
 	}
 	go s.followDota(dotaProcess, 800*time.Millisecond, timeout)
-	go s.watchPolicy()
+	s.startPolicyWatch()
 	return nil
 }

@@ -253,7 +253,7 @@ Section "Uninstall"
   StrCmp $0 0 remove
   blocked:
     SetErrorLevel 1
-    Abort "Удаление не завершено. Закрой игру и приложение и повтори попытку."
+    Abort "Удаление не завершено. Проверь сообщение MorphWheels и повтори попытку."
   remove:
   ClearErrors
   Delete "$INSTDIR\MorphSession.exe"

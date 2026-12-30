@@ -81,15 +81,20 @@ func (q *quadRun) syncDiscord(b *quadBox) {
 // Subset of voice::DiscordPhase. These hints only veto a selection.
 // The helper independently validates every real transfer.
 const (
-	discordPair          uint32 = 4
-	discordAmbiguous     uint32 = 6
-	discordRecheck       uint32 = 12
-	discordPaused        uint32 = 13
-	discordRecovered     uint32 = 14
-	discordRestartWatch  uint32 = 15
-	discordRestartReturn uint32 = 16
-	discordRestartVerify uint32 = 17
-	discordRestartReady  uint32 = 18
+	discordWaiting        uint32 = 1
+	discordJoin           uint32 = 3
+	discordPair           uint32 = 4
+	discordReady          uint32 = 5
+	discordChatFirst      uint32 = 10
+	discordReadyChatFirst uint32 = 11
+	discordAmbiguous      uint32 = 6
+	discordRecheck        uint32 = 12
+	discordPaused         uint32 = 13
+	discordRecovered      uint32 = 14
+	discordRestartWatch   uint32 = 15
+	discordRestartReturn  uint32 = 16
+	discordRestartVerify  uint32 = 17
+	discordRestartReady   uint32 = 18
 )
 
 func (q *quadRun) discordHold() error {

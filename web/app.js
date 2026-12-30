@@ -773,7 +773,7 @@ function paintQuad(s){
  const auto=s.AutoCycle||{}, cycling=auto.step==='running', explicit=auto.savedDotaInput==='explicit'
  const note=$('#autoCycle')
  const outcomes={
-  running:'Автоматически переподключаем микрофон Dota. Подожди до 15 секунд.',
+  running:auto.recovery?'Возвращаем вход Dota в микшере Windows.':'Автоматически переподключаем микрофон Dota. Подожди до 15 секунд.',
   ready:'Два перезапуска подтверждены. Вход в микшере возвращён.',
   no_restart:'Вход в микшере возвращён. Перезапуск Dota не подтверждён.',
   one_restart:'Вход в микшере возвращён. Подтверждён только один перезапуск.',
@@ -782,18 +782,19 @@ function paintQuad(s){
   defaults_differ:'Входы по умолчанию не подтверждены. Автопереподключение пропущено.',
   different_input:'В настройках Dota сохранён другой вход. Автопереподключение пропущено.',
   user_changed:'Выбор в микшере изменился. Новый вход сохранён.',
-  restore_pending:'Возврат входа не подтверждён. Проверь микшер Windows для Dota и запусти D11 с игрой повторно.',
+  restore_pending:'Возврат входа не подтверждён. Фразы заблокированы. Оставь Dota и MorphWheels открытыми. Если предупреждение осталось, проверь микшер Windows и перезапусти MorphWheels с запущенной игрой.',
   recovered:'Прежнее назначение в микшере Windows отменено.',
   cancelled:'Автопереподключение отменено.'
  }
  $('#copyD11').disabled=cycling
- note.hidden=!auto.step||auto.step==='clean'||(!active&&auto.step!=='restore_pending')
+ note.hidden=!auto.step||auto.step==='clean'||(!active&&auto.step!=='restore_pending'&&!(cycling&&auto.recovery))
  note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
+ if(!note.hidden&&s.DiscordPhase===15&&auto.attempt===1&&auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))note.textContent+=' '+'Возможен один повтор не раньше чем через 30 секунд.'
  $('#restartGuide').hidden=!(active&&s.DiscordPhase===15&&!cycling&&auto.step!=='restore_pending')
  $('#copyRestart').hidden=explicit||['defaults_differ','different_input','custom_input'].includes(auto.step)
  $('#defaultGuide').hidden=$('#copyRestart').hidden
  $('#explicitGuide').hidden=!$('#copyRestart').hidden
- discord.hidden=!active||cycling
+ discord.hidden=!active||cycling||auto.step==='restore_pending'
  discord.textContent=active?(phases[s.DiscordPhase]||phases[1]):''
  $('#micMessage').textContent=!s.QuadRunning&&s.QuadMessage?s.QuadMessage:''
  $('#quadNote').textContent='Чтобы выбрать другой вход, закрой игру и MorphWheels. В меню «Пуск» открой «Настройка микрофона MorphWheels».'
@@ -892,7 +893,8 @@ function wireQuad(o){
   const report=['MorphWheels D11 · Windows x64 · 0.22.0',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'D11 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
-  if(result)report.push('Set '+result.writes+' · Restore '+Number(result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'),
+  if(result)report.push('Attempt '+(result.attempt||0)+' · Recovery '+Number(!!result.recovery),
+   'Set '+result.writes+' · Restore '+Number(result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'),
    'D10 '+Number(result.first)+' / '+Number(result.second)+' · Ready '+Number(result.ready))
   try{await navigator.clipboard.writeText(report.join('\n'))}
   catch{throw Error('Скопировать не удалось. Открой «Помощь → Диагностика».')}

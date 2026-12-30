@@ -29,11 +29,30 @@ func installation(remove bool, flags string) error {
 	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
 	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
 	micShortcut := filepath.Join(filepath.Dir(shortcut), "Настройка микрофона MorphWheels.lnk")
-	if !dotaClosed() {
-		return fmt.Errorf("Сначала закрой Dota 2, затем повтори попытку")
-	}
 	if isStudioOnline() {
 		return fmt.Errorf("Заверши MorphWheels через значок в трее и повтори попытку")
+	}
+	if remove {
+		if !strings.EqualFold(filepath.Dir(src), dest) {
+			return fmt.Errorf("Запусти удаление из установленной папки")
+		}
+		path := filepath.Join(base, "GachiDuo", policyFile)
+		if err := restoreBeforeRemoval(path, dotaProcess, recoverInputPolicy); err != nil {
+			return err
+		}
+		// Serialize the final check and cleanup with any worker still alive
+		// after its client exited. The recovery child uses this lock too.
+		unlock, err := lockInputPolicy()
+		if err != nil {
+			return errors.New("Идёт возврат входа Dota. Дождись завершения и повтори удаление")
+		}
+		defer unlock()
+		if policyPending(path) || isStudioOnline() {
+			return errors.New("Настройка входа Dota ещё не завершена. Дождись возврата и закрой MorphWheels")
+		}
+	}
+	if !dotaClosed() {
+		return fmt.Errorf("Сначала закрой Dota 2, затем повтори попытку")
 	}
 	if !remove && flags == "microphone" {
 		if !strings.EqualFold(filepath.Dir(src), dest) {
@@ -47,9 +66,6 @@ func installation(remove bool, flags string) error {
 	}
 	links := []struct{ file, arg string }{{shortcut, ""}, {playShortcut, "-play-dota"}, {micShortcut, "-wizard=microphone"}}
 	if remove {
-		if !strings.EqualFold(filepath.Dir(src), dest) {
-			return fmt.Errorf("Запусти удаление из установленной папки")
-		}
 		config := filepath.Join(base, "GachiDuo")
 		if _, id, err := dotakeys.LocalConfig(); err == nil {
 			if _, err := loadVoiceBackup(backupFile(config, id)); err == nil {

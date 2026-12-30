@@ -33,7 +33,7 @@ def check(page,url):
     page.route('**/usb-test',usb_test)
     def status(route):
         reply=route.fetch().json()
-        route.fulfill(json={**reply, 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
+        route.fulfill(json={**reply, 'AutoCycle':q.get('report'), 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
     page.route('**/status',status)
     mic='{0.0.1.00000000}.{10000000-1111-2222-3333-444444444444}'
     output='{0.0.0.00000000}.{20000000-1111-2222-3333-444444444444}'
@@ -102,8 +102,11 @@ def check(page,url):
             assert (ru if lang=='ru' else en) in value, value
             assert button==(phase==15)
         page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD11=t}})}''')
+        q['report']={'step':'one_restart','attempt':2,'restored':True,'writes':1,'first':True,'second':False,'ready':False}
         click('copyD11')
         expect(page.locator('#toast')).to_contain_text('D11')
+        del q['report']
+        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD11')
         assert 'MorphWheels D11' in page.evaluate('window.copiedD11')
         assert 'Microphone USB' not in page.evaluate('window.copiedD11')
         page.evaluate("delete navigator.clipboard")
@@ -114,10 +117,16 @@ def check(page,url):
             paint('no_restart',15)
             const failed=$('#autoCycle').textContent, visible=$('#copyRestart').hidden&&!!$('#explicitGuide').offsetWidth
             paint('restore_pending',15)
-            const blocked=$('#restartGuide').hidden
+            const blocked=$('#restartGuide').hidden&&$('#discordPhase').hidden
+            paintQuad({...statusInfo,Quad:2,DiscordPhase:15,AutoCycle:{step:'no_restart',attempt:1,restored:true}})
+            const retry=$('#autoCycle').textContent
+            paintQuad({...statusInfo,Quad:0,AutoCycle:{step:'running',recovery:true}})
+            const restore=!$('#autoCycle').hidden&&$('#autoCycle').textContent
             paintQuad(statusInfo)
-            return {running,failed,hidden,visible,blocked}
+            return {running,failed,hidden,visible,blocked,retry,restore}
         }''')
+        assert ('30 секунд' if lang=='ru' else '30 seconds') in states['retry'],states
+        assert ('Возвращаем' if lang=='ru' else 'Restoring') in states['restore'],states
         assert states['hidden'] and states['visible'] and states['blocked'],states
         assert ('Автоматически' if lang=='ru' else 'automatically') in states['running'],states
         assert ('конкретный микрофон' if lang=='ru' else 'specific microphone') in states['failed'],states
