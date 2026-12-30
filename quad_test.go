@@ -259,3 +259,44 @@ func TestSharedCaptureRoute(t *testing.T) {
 		t.Fatal("stale target after USB removal")
 	}
 }
+
+// USB readiness can return before the helper has retired a cancelled slot.
+// No such attempt should open the real mic, replace the report or cost a retry.
+func TestQuadRejectsBeforePTT(t *testing.T) {
+	for _, tc := range []string{"late-ack", "busy", "stopping", "closed", "unmapped", "wrong-magic"} {
+		t.Run(tc, func(t *testing.T) {
+			s, a := enabledFixture(t)
+			q, b := testQuad()
+			s.quad.Store(q)
+			b.Seq.Store(7)
+			b.Ack.Store(7)
+			switch tc {
+			case "late-ack":
+				b.Cancel.Store(7)
+				b.Ack.Store(6)
+			case "busy":
+				q.mu.Lock()
+				defer q.mu.Unlock()
+			case "stopping":
+				b.Stop.Store(1)
+			case "closed":
+				b.State.Store(quadClosed)
+			case "unmapped":
+				q.box = nil
+			case "wrong-magic":
+				b.Magic.Store(0)
+			}
+			presses := 0
+			a.ptt = func(string) (func() error, error) { presses++; return func() error { return nil }, nil }
+			if !a.begin("F11", wheel.Point{}) {
+				t.Fatal("wheel")
+			}
+			a.finish("F11", wheel.Point{Y: -210}, true)
+			a.abort()
+			a.wg.Wait()
+			if presses != 0 || !a.lastCommit[1].IsZero() || s.lastClip.Load() != nil || b.Seq.Load() != 7 {
+				t.Fatalf("PTT down=%d, cooldown charged=%t, seq=%d", presses, !a.lastCommit[1].IsZero(), b.Seq.Load())
+			}
+		})
+	}
+}

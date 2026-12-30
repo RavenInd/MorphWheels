@@ -72,22 +72,24 @@ int main(){
   APOInitSystemEffects2 ctx{};ctx.APOInit.clsid=cls;ctx.APOInit.cbSize=sizeof(ctx);
   assert(apo->Initialize(sizeof(ctx),reinterpret_cast<BYTE*>(&ctx))==S_OK);
   Format format;APO_CONNECTION_DESCRIPTOR desc{};desc.pFormat=&format;desc.u32MaxFrameCount=480;
-  auto dp=&desc;ma::Shared block{};fixture=&block;
-  assert(cfg->LockForProcess(1,&dp,1,&dp)==S_OK);fixture=nullptr;
-  assert(block.rate.load()==48000);
-  assert(ma::exercise(block,[&](float* mic,float* result,ma::u32 frames){
-    APO_CONNECTION_PROPERTY in{},out{};
-    in.u32BufferFlags=BUFFER_VALID;in.u32ValidFrameCount=frames;
-    in.pBuffer=reinterpret_cast<UINT_PTR>(mic);out.pBuffer=reinterpret_cast<UINT_PTR>(result);
-    auto ip=&in,op=&out;rt->APOProcess(1,&ip,1,&op);
-    return out.u32BufferFlags==BUFFER_VALID&&out.u32ValidFrameCount==frames;
-  })==0);
-  assert(cfg->UnlockForProcess()==S_OK);
+  for(int cycle=0;cycle<100;++cycle){
+   auto dp=&desc;ma::Shared block{};fixture=&block;
+   assert(cfg->LockForProcess(1,&dp,1,&dp)==S_OK);fixture=nullptr;
+   assert(block.rate.load()==48000);
+   assert(ma::exercise(block,[&](float* mic,float* result,ma::u32 frames){
+     APO_CONNECTION_PROPERTY in{},out{};
+     in.u32BufferFlags=BUFFER_VALID;in.u32ValidFrameCount=frames;
+     in.pBuffer=reinterpret_cast<UINT_PTR>(mic);out.pBuffer=reinterpret_cast<UINT_PTR>(result);
+     auto ip=&in,op=&out;rt->APOProcess(1,&ip,1,&op);
+     return out.u32BufferFlags==BUFFER_VALID&&out.u32ValidFrameCount==frames;
+   })==0);
+   assert(cfg->UnlockForProcess()==S_OK);
+  }
   apo.Reset();cfg.Reset();rt.Reset();
   assert(host.references==1&&DllCanUnloadNow()==S_FALSE);
   host.inner.Reset();
   assert(DllCanUnloadNow()==S_OK);
  }
  assert(LabPipelineTest()==0&&DllCanUnloadNow()==S_OK);
- puts("PASS aggregate: outer identity across five interfaces, inner lifetime, invalid calls, stereo 48 kHz, 96000 frames, dry tail. Standalone pipeline also passed.");
+ puts("PASS aggregate: outer identity across five interfaces, inner lifetime, invalid calls, stereo 48 kHz, 100 lock/unlock cycles x 96000 frames, dry tail. Standalone pipeline also passed.");
 }

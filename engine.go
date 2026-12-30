@@ -200,6 +200,22 @@ func (a *app) perform(k wheel.Key, n int) {
 			report("Ошибка звука · " + err.Error())
 			return
 		}
+		if !o.AutoPTT {
+			report("Авто-PTT выключен. Фраза не отправлена")
+			return
+		}
+		if !q.active() {
+			report("Дождись подключения микрофона в разделе «Звук»")
+			return
+		}
+		if a.release != nil {
+			report("Дождись окончания фразы")
+			return
+		}
+		if err := q.canSubmit(); err != nil {
+			report("Ошибка звука · " + err.Error())
+			return
+		}
 	}
 	it := r.Items[n-1]
 	a.lastCommit[channel] = time.Now()
@@ -259,18 +275,6 @@ func (a *app) perform(k wheel.Key, n int) {
 		o.AutoPTT, o.LocalPTT = false, false
 	}
 	if q != nil {
-		if !o.AutoPTT {
-			report("Авто-PTT выключен. Фраза не отправлена")
-			return
-		}
-		if !q.active() {
-			report("Дождись подключения микрофона в разделе «Звук»")
-			return
-		}
-		if a.release != nil {
-			report("Дождись окончания фразы")
-			return
-		}
 		// This mode applies to committed sound slots only, never to editor previews.
 		// Keep the saved route intact for the next launch.
 		o.Direct, o.Virtual, o.LocalPTT = true, false, false

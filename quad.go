@@ -247,26 +247,44 @@ type probeReceipt struct {
 	Started, Ack      bool
 }
 
+// Check before charging the cooldown or pressing PTT. Never wait for a
+// previous transfer on the input loop. This is not a reservation, so the
+// sender must repeat the check under the write lock after the pre-roll.
+func (q *quadRun) canSubmit() error {
+	if !q.mu.TryRLock() {
+		return errors.New("Микрофон занят")
+	}
+	defer q.mu.RUnlock()
+	return q.checkSlotLocked()
+}
+
+func (q *quadRun) checkSlotLocked() error {
+	b := q.box
+	if !q.active() || b == nil || b.Magic.Load() != quadMagic || b.State.Load() != quadReady || b.Stop.Load() != 0 {
+		return errors.New("Сеанс микрофона завершён")
+	}
+	if b.Seq.Load() != b.Ack.Load() {
+		return errors.New("Микрофон ещё завершает предыдущую фразу")
+	}
+	return nil
+}
+
 func (q *quadRun) transfer(ctx context.Context, pcm []byte, cue func(), probe *probeReceipt) error {
 	if !q.mu.TryLock() {
 		return errors.New("Микрофон занят")
 	}
 	defer q.mu.Unlock()
-	b := q.box
-	if !q.active() || b == nil || b.State.Load() != quadReady || b.Magic.Load() != quadMagic {
-		return errors.New("Сеанс микрофона завершён")
+	if err := q.checkSlotLocked(); err != nil {
+		return err
 	}
+	b := q.box
 	if len(pcm) == 0 || len(pcm) > len(b.PCM) || len(pcm)%2 != 0 {
 		return errors.New("Неверный размер клипа")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	prev := b.Seq.Load()
-	if prev != b.Ack.Load() {
-		return errors.New("Микрофон ещё завершает предыдущую фразу")
-	}
-	seq := prev + 1
+	seq := b.Seq.Load() + 1
 	if seq == 0 {
 		seq = 1
 	}
