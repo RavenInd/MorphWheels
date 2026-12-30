@@ -26,4 +26,5 @@ go build -mod=vendor -trimpath -buildvcs=false -ldflags '-s -w -H windowsgui' -o
 go build -mod=vendor -trimpath -buildvcs=false -ldflags '-s -w -H windowsgui' -o dist/MorphWheels-D21-Perf.exe ./cmd/perf
 makensis -INPUTCHARSET UTF8 installer/setup.nsi
 python3 tools/check_setup.py dist/MorphWheels-0.22.0-Setup.exe
-sha256sum dist/MorphWheels-D21-Perf.exe dist/MorphWheels{,Client}.exe dist/MorphSession.exe dist/MorphAudio{Send.exe,Capture.dll} voice/session/MorphWheelsCheck.dll dist/MorphWheels-0.22.0-Setup.exe > dist/SHA256SUMS
+bash tools/build_setup_check.sh
+sha256sum dist/MorphWheels-D23-SetupCheck.exe dist/MorphWheels-D21-Perf.exe dist/MorphWheels{,Client}.exe dist/MorphSession.exe dist/MorphAudio{Send.exe,Capture.dll} voice/session/MorphWheelsCheck.dll dist/MorphWheels-0.22.0-Setup.exe > dist/SHA256SUMS

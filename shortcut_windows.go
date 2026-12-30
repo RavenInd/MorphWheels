@@ -59,7 +59,11 @@ func manageShortcut(file, target, args string, remove bool) error {
 			return nil
 		}
 		hr, _, _ = syscall.SyscallN(link.vt[10], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(&argBuf[0])), uintptr(len(argBuf)))
-		if hr != 0 || !ownShortcut(target, args, windows.UTF16ToString(pathBuf[:]), windows.UTF16ToString(argBuf[:])) {
+		matches := ownShortcut
+		if remove {
+			matches = removableShortcut
+		}
+		if hr != 0 || !matches(target, args, windows.UTF16ToString(pathBuf[:]), windows.UTF16ToString(argBuf[:])) {
 			return nil
 		}
 		if remove {

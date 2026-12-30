@@ -171,38 +171,99 @@ func wizardOptions(flags string) (desktop, mic, force bool, choices setupChoices
 	return
 }
 
-// Reopening the same setup is safe only if all released files match.
-// Unknown files and previous versions are left in place.
+// Only restore absent files from the same build. An interrupted uninstaller
+// can leave a subset of assets, or just an unrelated pack in the directory.
+// Inspect the entire set before publishing anything or asking a client to exit.
+func inspectBundle(src, dest string) (missing []string, launcher bool, err error) {
+	mismatch := fmt.Errorf("Папка %s содержит другие файлы этой версии. Повтори установку той же сборкой или заверши удаление через параметры Windows.", dest)
+	if info, e := os.Lstat(dest); e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, false, mismatch
+	}
+	for _, dir := range []string{src, dest} {
+		if e := verifyAudioBundle(dir); e != nil {
+			return nil, false, e
+		}
+	}
+	for _, name := range bundleAssets() {
+		x, e := bundleHash(filepath.Join(src, name))
+		if e != nil {
+			return nil, false, e
+		}
+		y, e := bundleHash(filepath.Join(dest, name))
+		if os.IsNotExist(e) && audioPackagePin == "" {
+			missing = append(missing, name)
+			continue
+		}
+		if e != nil || x != y {
+			return nil, false, mismatch
+		}
+		if name == "MorphWheels.exe" {
+			launcher = true
+		}
+	}
+	if info, e := os.Lstat(filepath.Join(dest, "Uninstall.exe")); e == nil {
+		if !launcher || !info.Mode().IsRegular() {
+			return nil, false, mismatch
+		}
+	} else if !os.IsNotExist(e) {
+		return nil, false, e
+	}
+	return missing, launcher, nil
+}
+
+// Stage all missing assets first. Link is atomic and refuses to replace
+// a path created after inspection. Publish the launcher last. On any
+// interruption the next run can validate the subset and continue.
+func restoreMissing(src, dest string, missing []string) error {
+	stage, err := os.MkdirTemp(filepath.Dir(dest), ".repair-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	for _, name := range missing {
+		from, to := filepath.Join(src, name), filepath.Join(stage, name)
+		if err = copyAsset(from, to); err != nil {
+			return err
+		}
+		x, e := bundleHash(from)
+		if e != nil {
+			return e
+		}
+		if y, e := bundleHash(to); e != nil || x != y {
+			return fmt.Errorf("Не удалось проверить файл %s", name)
+		}
+	}
+	for i := len(missing) - 1; i >= 0; i-- {
+		name := missing[i]
+		if err = os.Link(filepath.Join(stage, name), filepath.Join(dest, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func ensureBundle(src, local string) (string, error) {
 	if !filepath.IsAbs(local) {
 		return "", fmt.Errorf("LOCALAPPDATA unavailable")
 	}
 	dest := filepath.Join(local, "MorphWheels", version)
-	info, err := os.Lstat(dest)
-	if os.IsNotExist(err) {
+	if _, err := os.Lstat(dest); os.IsNotExist(err) {
 		return installBundle(src, local)
+	} else if err != nil {
+		return "", err
 	}
+	missing, _, err := inspectBundle(src, dest)
 	if err != nil {
 		return "", err
 	}
-	mismatch := fmt.Errorf("Папка %s содержит другие файлы этой версии. Проверь её или удали эту версию через параметры Windows.", dest)
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", mismatch
-	}
-	if e := verifyAudioBundle(src); e != nil {
-		return "", e
-	}
-	if e := verifyAudioBundle(dest); e != nil {
-		return "", e
-	}
-	for _, name := range bundleAssets() {
-		x, err := bundleHash(filepath.Join(src, name))
-		if err != nil {
+	if len(missing) > 0 {
+		if err = restoreMissing(src, dest, missing); err != nil {
 			return "", err
 		}
-		y, err := bundleHash(filepath.Join(dest, name))
-		if err != nil || x != y {
-			return "", mismatch
+		if left, _, err := inspectBundle(src, dest); err != nil {
+			return "", err
+		} else if len(left) > 0 {
+			return "", fmt.Errorf("Не удалось восстановить файлы MorphWheels")
 		}
 	}
 	return dest, nil
@@ -219,4 +280,10 @@ func ownShortcut(target, args, existing, existingArgs string) bool {
 	return strings.EqualFold(filepath.Base(existing), "MorphWheels.exe") &&
 		installVersion.MatchString(filepath.Base(versionDir)) &&
 		strings.EqualFold(filepath.Dir(versionDir), filepath.Dir(filepath.Dir(target)))
+}
+
+// An upgrade can redirect a shortcut from an older release. An uninstall
+// must not delete a link pointing at a different installed version.
+func removableShortcut(target, args, existing, existingArgs string) bool {
+	return strings.EqualFold(target, existing) && ownShortcut(target, args, existing, existingArgs)
 }

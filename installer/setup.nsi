@@ -23,8 +23,8 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   D22   •   Windows x64"
-VIProductVersion "${VER}.22"
+BrandingText "MorphWheels  ${VER}   •   D23   •   Windows x64"
+VIProductVersion "${VER}.23"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
@@ -268,6 +268,8 @@ Section "-Setup"
   ClearErrors
   WriteRegDWORD HKCU "${ARP}" "SetupPending" 1
   IfErrors regerror
+  WriteRegDWORD HKCU "${ARP}" "RemovalReady" 0
+  IfErrors regerror
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfErrors regerror
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -348,6 +350,17 @@ Section "Uninstall"
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\MorphWheels.Removing.${VER}") p .r0'
   StrCpy $RemovalLock $0
   StrCmp $RemovalLock 0 blocked
+  ; A previous run may have removed the launcher before the wizard
+  ; could delete itself. Only finish that last step for our exact entry.
+  IfFileExists "$INSTDIR\MorphWheels.exe" cleanup
+  ClearErrors
+  ReadRegStr $1 HKCU "${ARP}" "InstallLocation"
+  IfErrors blocked
+  StrCmp $1 $INSTDIR 0 blocked
+  ReadRegDWORD $1 HKCU "${ARP}" "RemovalReady"
+  IfErrors blocked
+  StrCmp $1 1 removeWizard blocked
+  cleanup:
   ClearErrors
   ExecWait '"$INSTDIR\MorphWheels.exe" -uninstall' $0
   IfErrors blocked
@@ -373,14 +386,24 @@ Section "Uninstall"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
   Delete "$INSTDIR\MorphWheelsClient.exe"
   IfErrors busyApp
+  ; Mark the final step only after app cleanup and all other deletes.
+  WriteRegDWORD HKCU "${ARP}" "RemovalReady" 1
+  IfErrors busyApp
   Delete "$INSTDIR\MorphWheels.exe"
   IfErrors busyApp
+  removeWizard:
+  ClearErrors
   Delete "$INSTDIR\Uninstall.exe"
   IfErrors busyApp
   DeleteRegKey HKCU "${ARP}"
+  IfErrors registrationError
   RMDir "$INSTDIR"
   RMDir "$LOCALAPPDATA\MorphWheels"
   Goto finished
+  registrationError:
+    System::Call 'kernel32::CloseHandle(p $RemovalLock)'
+    SetErrorLevel 1
+    Abort "Файлы удалены, но Windows не удалось убрать запись приложения. Повтори установку и удаление."
   busyApp:
     System::Call 'kernel32::CloseHandle(p $RemovalLock)'
     MessageBox MB_ICONSTOP "Не все файлы удалены. Закрой MorphWheels, повтори удаление или восстанови приложение через установщик."

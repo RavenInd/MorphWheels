@@ -45,6 +45,7 @@ const (
 	d19Digest = "9efea00dd9782d1d1b4f63ede04561ca8e6fa2bfe75caa714f5c9ec0ce3c532f"
 	d20Digest = "552e93e7562862cb33cd840e0c7dc28138ab366ac43e18b030332e201ce1b093"
 	d21Digest = "89962e26c0cc27d759a16b8cd9e9ac88e065f9e934bdb11e2747b9a1b731512f"
+	d22Digest = "14fa78490bdb4fa59ac2fc804bacc87bcab7de76115a88e298cd2525171fe917"
 )
 
 func previousPreview(dir string) string {
@@ -63,7 +64,7 @@ func previousPreview(dir string) string {
 
 func knownPreview(digest string) bool {
 	switch digest {
-	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest, d19Digest, d20Digest, d21Digest:
+	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest, d19Digest, d20Digest, d21Digest, d22Digest:
 		return true
 	}
 	return false
@@ -93,7 +94,19 @@ func planUpdate(src, dest string) (updatePlan, error) {
 	} else if err != nil {
 		return updatePlan{}, err
 	}
+	// A leftover user file is not proof of a running installation.
+	// Never replace an unrelated uninstaller or follow its symlink.
+	if st, e := os.Lstat(filepath.Join(dest, "Uninstall.exe")); e == nil && !st.Mode().IsRegular() || e != nil && !os.IsNotExist(e) {
+		return updatePlan{}, errPreviewState
+	}
 	current, err := previewDigest(dest)
+	if os.IsNotExist(err) && audioPackagePin == "" {
+		_, installed, e := inspectBundle(src, dest)
+		if e != nil {
+			return updatePlan{}, e
+		}
+		return updatePlan{installed: installed}, nil
+	}
 	if err != nil {
 		return updatePlan{}, fmt.Errorf("Не удалось проверить установленную версию. %w", err)
 	}
