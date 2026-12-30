@@ -23,13 +23,13 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   Build 27   •   Windows x64"
-VIProductVersion "${VER}.27"
+BrandingText "MorphWheels  ${VER}   •   Build 28   •   Windows x64"
+VIProductVersion "${VER}.28"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
 VIAddVersionKey "LegalCopyright" "MorphWheels"
-VIAddVersionKey "FileVersion" "${VER}.27"
+VIAddVersionKey "FileVersion" "${VER}.28"
 VIAddVersionKey "ProductVersion" "${VER}"
 Var Mic
 Var Startup
@@ -65,7 +65,7 @@ Var Restarted
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "MorphWheels удалён"
-!define MUI_FINISHPAGE_TEXT "Твои паки и настройки сохранены для следующей установки."
+!define MUI_FINISHPAGE_TEXT "Стандартные паки удалены. Личные паки и настройки сохранены."
 !insertmacro MUI_UNPAGE_FINISH
 !insertmacro MUI_LANGUAGE "Russian"
 
@@ -321,7 +321,7 @@ Section "-Setup"
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${CORE} "Приложение, два пака и локальный файл GSI для определения матча. При необходимости установится WebView2."
+  !insertmacro MUI_DESCRIPTION_TEXT ${CORE} "Приложение, четыре стандартных пака, два дополнительных и локальный файл GSI для определения матча. При необходимости установится WebView2."
   !insertmacro MUI_DESCRIPTION_TEXT ${MICROPHONE} "Микрофон подключается при запуске. При обновлении эффекта подтверди запрос Windows и проверь выбранный вход. Звук ненадолго прервётся."
   !insertmacro MUI_DESCRIPTION_TEXT ${RECHECK} "Повторно выбрать вход при обновлении. Если микрофон занят, мастер покажет приложения и дождётся освобождения. Нужны права администратора."
   !insertmacro MUI_DESCRIPTION_TEXT ${AUTO} "Запускает фоновый процесс при входе в Windows. Колёса активируются в матче."

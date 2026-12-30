@@ -110,7 +110,7 @@ func TestBackupRejectsUnusableLibrary(t *testing.T) {
 			item := &bad.Packs[1].Wheels[0].Items[0]
 			switch name {
 			case "version":
-				bad.Version++
+				bad.Version = diskVersion + 1
 			case "duplicate":
 				bad.Packs[0].Name = bad.Packs[1].Name
 			case "bad WAV":

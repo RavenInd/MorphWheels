@@ -95,7 +95,7 @@ func (s *Studio) diagnostic() map[string]any {
 			}
 		}
 	}
-	return map[string]any{"version": version, "build": 27, "os": runtime.GOOS, "arch": runtime.GOARCH, "overlay": s.ready.Load(), "game": s.game.Load(), "gsi": gsi, "paused": s.paused.Load(), "playing": s.playing.Load(), "cableWarning": s.cableWarning.Load(), "quadSession": s.quadStatus(), "discordRoute": s.routeCounters(), "autoReconnect": s.policy.Load(), "audioPackagePinned": audioPackagePin != "", "direct": a.lib.Options.Direct, "packs": len(a.lib.Packs), "wheels": len(a.wheels()), "lastClip": s.lastClip.Load(), "setupProcessToPageMs": installerReadyMS(), "engineSamples": series, "overlayDraw": s.drawStats.snapshot(), "overlayPlacement": s.lastPlacement.Load()}
+	return map[string]any{"version": version, "build": 28, "os": runtime.GOOS, "arch": runtime.GOARCH, "overlay": s.ready.Load(), "game": s.game.Load(), "gsi": gsi, "paused": s.paused.Load(), "playing": s.playing.Load(), "cableWarning": s.cableWarning.Load(), "quadSession": s.quadStatus(), "discordRoute": s.routeCounters(), "autoReconnect": s.policy.Load(), "audioPackagePinned": audioPackagePin != "", "direct": a.lib.Options.Direct, "packs": len(a.lib.Packs), "wheels": len(a.wheels()), "lastClip": s.lastClip.Load(), "setupProcessToPageMs": installerReadyMS(), "engineSamples": series, "overlayDraw": s.drawStats.snapshot(), "overlayPlacement": s.lastPlacement.Load()}
 }
 func localExport(dir, pattern string, data any) (string, error) {
 	if e := os.MkdirAll(dir, 0700); e != nil {

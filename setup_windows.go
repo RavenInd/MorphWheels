@@ -32,7 +32,11 @@ func installation(remove bool, flags string) error {
 		if !mutexPresent(updateName) {
 			return errors.New("Открой мастер установки MorphWheels")
 		}
-		return commitPreview(filepath.Dir(src), dest)
+		if err := commitPreview(filepath.Dir(src), dest); err != nil {
+			return err
+		}
+		// Never convert the personal library while the binary swap can still roll back.
+		return installedLibrary(false)
 	}
 	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
 	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
@@ -137,6 +141,9 @@ func installation(remove bool, flags string) error {
 		}
 		if dotaClosed() {
 			clearStages(filepath.Join(config, "library.json"), "")
+		}
+		if err := installedLibrary(true); err != nil {
+			return err
 		}
 		// Keep user packs and recovery records for a later reinstall.
 		os.Remove(filepath.Join(config, "active"))

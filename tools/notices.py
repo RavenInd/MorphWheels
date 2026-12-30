@@ -30,6 +30,8 @@ def render():
         "Go modules in the vendored source tree (platforms use different subsets):\n" + "\n".join(deps),
         "The four Russian starter packs contain original text and synthetic speech generated "
         "with Sound for MorphWheels. The application includes the edited WAV recordings only. "
+        "The two optional English Master packs reuse original text and synthetic speech "
+        "from the GachiDuo project archives. "
         "No speaker profiles, voice models or generation state are distributed.",
         "Windows: NSIS installer, MinGW-w64 and GCC runtime notices. MorphAudio diagnostics "
         "and MorphSession share the MIT text below. Linux: morphvoice uses PipeWire headers "

@@ -65,6 +65,10 @@ func TestStockConflictsAndRestore(t *testing.T) {
 	l.Packs[0].Wheels[1].Items[0].Gain = 62
 	l.Packs[3].Wheels[2].Items[2].Text = "Мой текст"
 	l.StockVersion = 0
+	for i := range l.Packs {
+		l.Packs[i].StockID = ""
+	}
+	l.Packs[0].StockID = "support"
 	old, e := compile(l)
 	if e != nil {
 		t.Fatal(e)
@@ -79,12 +83,9 @@ func TestStockConflictsAndRestore(t *testing.T) {
 	if again, e := upgradeStock(next); e != nil || again != next {
 		t.Fatal("second migration")
 	}
-	stock, e := defaults()
-	if e != nil {
-		t.Fatal(e)
-	}
+
 	for _, i := range []int{0, 1} {
-		restored, e := mergeStock(next.lib, stock.Packs)
+		restored, e := refreshStock(next.lib, true)
 		if e != nil || !reflect.DeepEqual(restored, next.lib) {
 			t.Fatal(i, "duplicate on restore", e)
 		}
@@ -111,13 +112,13 @@ func TestStockConflictsAndRestore(t *testing.T) {
 	}
 }
 
-func TestStockNoSpace(t *testing.T) {
+func TestStockSlotsDoNotDisplacePersonalPacks(t *testing.T) {
 	l, err := defaults()
 	if err != nil {
 		t.Fatal(err)
 	}
 	l.Packs = nil
-	for i := 0; i < 31; i++ {
+	for i := 0; i < 32; i++ {
 		l.Packs = append(l.Packs, Profile{Name: fmt.Sprint(i)})
 	}
 	l.StockVersion = 0
@@ -125,7 +126,7 @@ func TestStockNoSpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = upgradeStock(old); err == nil || len(old.lib.Packs) != 31 || old.lib.StockVersion != 0 {
+	if updated, err := upgradeStock(old); err != nil || len(updated.lib.Packs) != 36 || !reflect.DeepEqual(updated.lib.Packs[:32], old.lib.Packs) || len(old.lib.Packs) != 32 || old.lib.StockVersion != 0 {
 		t.Fatal("partial migration")
 	}
 }

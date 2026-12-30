@@ -290,7 +290,9 @@ func installedStartup(dir, target string, enabled bool) error {
 		return nil
 	}
 	s.lib.Options.Autostart = enabled
-	if e := saveLibrary(file, s.lib); e != nil {
+	// Setup migrates .bak independently. Do not replace it when only the
+	// startup option changed, especially if it holds the last copy of a user pack.
+	if e := persistLibrary(file, s.lib, false); e != nil {
 		if undo != nil {
 			e = errors.Join(e, undo())
 		}

@@ -21,7 +21,7 @@ const version = "0.22.0"
 const maxLibrary = 96 << 20
 const maxWheels = 5
 
-//go:embed examples/*.md packs/*/audio/*.wav packs/*/pack.json packs/*/reactions/*.wav
+//go:embed examples/*.md packs/*/audio/*.wav packs/*/pack.json packs/*/reactions/*.wav masters/*.md masters/*/*.wav
 var builtins embed.FS
 
 type Entry struct {
@@ -36,10 +36,12 @@ type Ring struct {
 	Items                   []Entry
 }
 type Profile struct {
-	Name   string
-	Wheels []Ring
+	Name    string
+	Wheels  []Ring
+	StockID string `json:",omitempty"`
 }
 type Preferences struct {
+	Pepper bool
 	// Negative flags keep defaults on in existing libraries.
 	ManualSession, MuteHeadphones                             bool
 	SessionMic, Headphones                                    string
@@ -59,6 +61,9 @@ type Library struct {
 	RolePackNames             bool
 	StockVersion              int
 	Options                   Preferences
+	Stock                     []stockSlot `json:",omitempty"`
+	hidden                    []stockSlot
+	fromSlots                 bool
 }
 type mapping struct {
 	index  int
@@ -96,11 +101,11 @@ func (r Ring) labels() []string {
 // libraries. Keep the original message and every user-defined label.
 var stockLabels = func() map[string]string {
 	m := map[string]string{}
-	for _, id := range []string{"black", "white"} {
-		data, _ := builtins.ReadFile("examples/" + id + ".md")
+	for _, id := range []string{"examples/black", "examples/white", "masters/black", "masters/white"} {
+		data, _ := builtins.ReadFile(id + ".md")
 		lines, _ := board.Text(data)
 		names := []string{"Линия", "Отвод", "Стаки", "Варды", "Смок", "Под вышку", "Спасение", "Выкуп", "Рошан", "GG"}
-		if id == "white" {
+		if strings.HasSuffix(id, "/white") {
 			names[0] = "Крип"
 			names[6] = "Спасибо"
 		}
@@ -136,83 +141,79 @@ const (
 	corePack    = "Кор"
 )
 
-// Restore appended " +" to a second copy of each original pack. Prefer that
-// copy, leave the other one intact and never displace a user-chosen name.
-func migrateRolePackNames(l *Library) {
-	if l.RolePackNames {
-		return
-	}
-	l.RolePackNames = true
-	byName := make(map[string]int, len(l.Packs))
-	for i, p := range l.Packs {
-		key := strings.ToLower(strings.TrimSpace(p.Name))
-		if _, exists := byName[key]; exists {
-			return // Let compile reject an already invalid library.
-		}
-		byName[key] = i
-	}
-	rename := func(name string, legacy ...string) {
-		if _, taken := byName[strings.ToLower(name)]; taken {
-			return
-		}
-		for _, suffix := range []string{" +", ""} {
-			for _, old := range legacy {
-				if i, ok := byName[old+suffix]; ok {
-					l.Packs[i].Name = name
-					return
-				}
-			}
-		}
-	}
-	rename(supportPack, "чёрный мастер", "черный мастер")
-	rename(corePack, "белый мастер")
-}
-
 func defaults() (Library, error) {
 	l := Library{Version: 1, Revision: 1, RolePackNames: true, StockVersion: stockVersion, Options: Preferences{WheelSize: render.DefaultDiameter, Volume: 80, Before: 250, After: 300, Interval: 1200}}
 	inputDefaults(&l.Options)
 	for _, id := range []string{"black", "white"} {
-		md, e := builtins.ReadFile("examples/" + id + ".md")
-		if e != nil {
-			return l, e
+		p, err := rolePack(id, false)
+		if err != nil {
+			return l, err
 		}
-		lines, e := board.Text(md)
-		if e != nil {
-			return l, e
-		}
-		p := Profile{Name: map[string]string{"black": supportPack, "white": corePack}[id]}
-		team := Ring{Name: "Чат союзников", Kind: "team", Key: "F10", Random: "F9", Enabled: true}
-		for _, v := range lines {
-			team.Items = append(team.Items, Entry{Text: v, Label: stockLabels[v], Gain: 100})
-		}
-		all := team
-		all.Items = append([]Entry(nil), team.Items...)
-		all.Name = "Общий чат"
-		all.Kind = "all"
-		all.Key = "F8"
-		all.Random = ""
-		voice := Ring{Name: "Голосовые фразы", Kind: "sound", Key: "F11", Random: "F12", Enabled: true}
-		for _, label := range team.Items {
-			title := label.Label
-			if title == "Варды" {
-				title = "Обзор"
-			}
-			voice.Items = append(voice.Items, Entry{Label: title, Gain: 100})
-		}
-		if e := fillStockAudio(id, "audio", &voice); e != nil {
-			return l, e
-		}
-		p.Wheels = []Ring{team, voice, all}
 		l.Packs = append(l.Packs, p)
 	}
 	for _, id := range []string{"helpdesk", "matchday"} {
 		p, e := readStockPack(id)
+		p.StockID = id
 		if e != nil {
 			return l, e
 		}
 		l.Packs = append(l.Packs, p)
 	}
 	return l, nil
+}
+
+func rolePack(id string, master bool) (Profile, error) {
+	base := "examples"
+	if master {
+		base = "masters"
+	}
+	md, e := builtins.ReadFile(base + "/" + id + ".md")
+	if e != nil {
+		return Profile{}, e
+	}
+	lines, e := board.Text(md)
+	if e != nil {
+		return Profile{}, e
+	}
+	p := Profile{Name: map[string]string{"black": supportPack, "white": corePack}[id]}
+	path := "packs/" + id + "/audio"
+	p.StockID = map[string]string{"black": "support", "white": "core"}[id]
+	if master {
+		p.StockID = "master-" + id
+		p.Name = map[string]string{"black": "Чёрный Мастер", "white": "Белый Мастер"}[id]
+		path = "masters/" + id
+	}
+	team := Ring{Name: "Чат союзников", Kind: "team", Key: "F10", Random: "F9", Enabled: true}
+	for _, v := range lines {
+		team.Items = append(team.Items, Entry{Text: v, Label: stockLabels[v], Gain: 100})
+	}
+	all := team
+	all.Items = append([]Entry(nil), team.Items...)
+	all.Name = "Общий чат"
+	all.Kind = "all"
+	all.Key = "F8"
+	all.Random = ""
+	voice := Ring{Name: "Голосовые фразы", Kind: "sound", Key: "F11", Random: "F12", Enabled: true}
+	for _, label := range team.Items {
+		title := label.Label
+		if title == "Варды" {
+			title = "Обзор"
+		}
+		if master && id == "white" {
+			switch len(voice.Items) {
+			case 0:
+				title = "Линия"
+			case 6:
+				title = "Спасение"
+			}
+		}
+		voice.Items = append(voice.Items, Entry{Label: title, Gain: 100})
+	}
+	if e := fillStockAudio(path, &voice); e != nil {
+		return Profile{}, e
+	}
+	p.Wheels = []Ring{team, voice, all}
+	return p, nil
 }
 
 var shortcutRE = regexp.MustCompile(`^(CTRL\+)?(ALT\+)?(SHIFT\+)?(F([1-9]|1[0-9]|2[0-4])|[A-Z0-9]|MOUSE[45]|SPACE|TAB|ENTER|UP|DOWN|LEFT|RIGHT|HOME|END|INSERT|DEL|PGUP|PGDN|BACKSPACE|NUM[0-9])$`)
@@ -296,7 +297,7 @@ func compile(l Library) (*session, error) {
 // Old libraries allowed 32 wheels. Keep their bindings working without
 // allowing new oversized packs or growth of a grandfathered pack.
 func compileExisting(l Library, previous []Profile) (*session, error) {
-	if l.Version != 1 || len(l.Packs) > 32 || l.Active < 0 || l.Active >= len(l.Packs) {
+	if l.Version != 1 || len(l.Packs) > maxProfiles || personalCount(l.Packs) > 32 || l.Active < 0 || l.Active >= len(l.Packs) {
 		return nil, errors.New("Версия или список паков не поддерживается")
 	}
 	if l.Options.WheelSize == 0 {
@@ -387,11 +388,31 @@ func loadLibrary(file string) (*session, error) {
 	if e != nil {
 		return nil, e
 	}
+	return prepareDisk(l)
+}
+
+// Use the same format validation for startup, setup and backup rotation.
+func prepareDisk(l Library) (*session, error) {
+	var e error
+	if l.Version == diskVersion {
+		l, e = expandLibrary(l)
+		if e != nil {
+			return nil, e
+		}
+	} else if l.Version == 1 {
+		if l.StockVersion > 1 || l.StockVersion < 0 || len(l.Stock) > 0 {
+			return nil, errSlots
+		}
+		// Only disk slots can confer ownership. Ignore IDs in untrusted old files.
+		for i := range l.Packs {
+			l.Packs[i].StockID = ""
+		}
+	}
 	return prepareLibrary(l)
 }
 
 func prepareLibrary(l Library) (*session, error) {
-	migrateRolePackNames(&l)
+	// A title alone is never proof of origin. Only upgradeStock may rename a verified original.
 	if !l.Options.GameSetup && !l.Options.InputConfirmed && !l.Options.InputPreset && l.Options.TextMode == "local" && !l.Options.AutoPTT && !l.Options.LocalPTT {
 		inputDefaults(&l.Options)
 	}
@@ -404,7 +425,7 @@ func prepareLibrary(l Library) (*session, error) {
 	}
 	for _, p := range l.Packs {
 		for _, r := range p.Wheels {
-			if r.Kind != "sound" {
+			if r.Kind != "sound" && l.StockVersion == 0 && !l.fromSlots {
 				for j, v := range r.Items {
 					if v.Label == "" {
 						r.Items[j].Label = stockLabels[v.Text]
@@ -442,11 +463,30 @@ func atomicWrite(file string, write func(*os.File) error) error {
 	return os.Rename(f.Name(), file)
 }
 func saveLibrary(file string, l Library) error {
+	return persistLibrary(file, l, true)
+}
+func persistLibrary(file string, l Library, rotate bool) error {
+	if l.fromSlots && l.StockVersion == 0 {
+		var err error
+		l, err = personalOnly(l)
+		if err != nil {
+			return err
+		}
+	} else if l.StockVersion == stockVersion {
+		var err error
+		l, err = compactLibrary(l)
+		if err != nil {
+			return err
+		}
+	}
 	return atomicWrite(file, func(f *os.File) error {
 		if e := writeLibraryJSON(f, l); e != nil {
 			return e
 		}
-		return backupLibrary(file)
+		if rotate {
+			return backupLibrary(file)
+		}
+		return nil
 	})
 }
 func gain(raw []byte, percent int) []byte {

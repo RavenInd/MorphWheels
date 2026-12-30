@@ -30,6 +30,9 @@ func TestHistory(t *testing.T) {
 	if Previous(26) != "53ae75f11b978cf0b2d16a3756899f72c9393808f416755a3f59789c19004ccb" {
 		t.Fatal("shipped RC1")
 	}
+	if Previous(27) != "dc2ccfee5f6989898d741b523d4919ea516b47eb0b81ef6b1e2a16c3643667a2" {
+		t.Fatal("shipped Build 27")
+	}
 }
 func TestDigest(t *testing.T) {
 	root := t.TempDir()

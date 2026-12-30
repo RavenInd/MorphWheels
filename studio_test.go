@@ -213,7 +213,7 @@ func TestEditorRequestLimits(t *testing.T) {
 	request("/validate", `{"Name":"OK","Wheels":[],"unknown":1}`, "", "", 400)
 	request("/validate", `{"Name":"OK","Wheels":[]}[]`, "", "", 400)
 	for _, input := range []string{
-		`{"Packs":[` + strings.Repeat("{},", 32),
+		`{"Packs":[` + strings.Repeat("{},", maxProfiles),
 		`{"Packs":[{"Wheels":[` + strings.Repeat("{},", 32),
 		`{"Packs":[{"Wheels":[{"Items":[` + strings.Repeat("{},", 10),
 	} {

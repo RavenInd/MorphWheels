@@ -23,10 +23,10 @@ func editorState(l Library) Library {
 		p.Wheels = slices.Clone(p.Wheels)
 		for j := range p.Wheels {
 			r := &p.Wheels[j]
+			r.Items = slices.Clone(r.Items)
 			if r.Kind != "sound" {
 				continue
 			}
-			r.Items = slices.Clone(r.Items)
 			for k := range r.Items {
 				it := &r.Items[k]
 				it.Clip = &clipRef{i, j, k, len(it.Sound)}
@@ -58,11 +58,14 @@ func resolveEditor(l *Library, old Library) error {
 	if l.Revision != old.Revision {
 		return errRevision
 	}
-	for _, p := range l.Packs {
+	for i, p := range l.Packs {
 		for _, r := range p.Wheels {
 			for k := range r.Items {
 				it := &r.Items[k]
 				if it.Clip == nil {
+					if r.Kind == "sound" {
+						l.Packs[i].StockID = ""
+					}
 					continue
 				}
 				if r.Kind != "sound" || it.Sound != nil {
@@ -72,12 +75,15 @@ func resolveEditor(l *Library, old Library) error {
 				if err != nil {
 					return err
 				}
+				if old.Packs[it.Clip.Pack].StockID != p.StockID {
+					l.Packs[i].StockID = ""
+				}
 				it.Sound = b
 				it.Clip = nil
 			}
 		}
 	}
-	return nil
+	return reconcileEditor(l, old)
 }
 
 func (s *Studio) editorMedia(w http.ResponseWriter, r *http.Request) error {

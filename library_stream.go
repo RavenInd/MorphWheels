@@ -13,13 +13,14 @@ import (
 	"example.com/gachiduo/internal/audio"
 )
 
-// Library v1 embeds base64 WAVs. Decode at most one entry at a time: passing
+// Both disk versions can contain personal base64 WAVs. Decode at most one entry at a time: passing
 // the whole library to Decoder.Decode would also buffer the entire input.
 var errLibrarySize = errors.New("Библиотека превышает 96 МиБ. Экспортируй и убери лишний пак")
 
 type libraryReader struct {
 	*json.Decoder
-	strict bool
+	strict    bool
+	editorIDs bool
 	// Only backup verification may discard validated payloads. This tiny
 	// canonical sample keeps the sound-vs-text checks in prepareLibrary.
 	verifiedSample []byte
@@ -113,15 +114,27 @@ func (r libraryReader) wheel(w *Ring) error {
 	})
 }
 func (r libraryReader) profile(p *Profile) error {
-	return r.object(map[string]any{"name": &p.Name, "wheels": readList(r, &p.Wheels, 32, r.wheel)})
+	fields := map[string]any{"name": &p.Name, "wheels": readList(r, &p.Wheels, 32, r.wheel)}
+	if !r.strict || r.editorIDs {
+		fields["stockid"] = &p.StockID
+	}
+	return r.object(fields)
 }
 
 func (r libraryReader) library(l *Library) error {
-	return r.object(map[string]any{
+	limit := 32
+	if r.editorIDs {
+		limit = maxProfiles
+	}
+	fields := map[string]any{
 		"version": &l.Version, "revision": &l.Revision, "active": &l.Active,
 		"rolepacknames": &l.RolePackNames, "stockversion": &l.StockVersion, "options": &l.Options,
-		"packs": readList(r, &l.Packs, 32, r.profile),
-	})
+		"packs": readList(r, &l.Packs, limit, r.profile),
+	}
+	if !r.strict {
+		fields["stock"] = readList(r, &l.Stock, 6, func(v *stockSlot) error { return r.Decode(v) })
+	}
+	return r.object(fields)
 }
 
 func endJSON(dec *json.Decoder, err error) error {
@@ -157,7 +170,7 @@ func readLibraryJSON(src io.Reader, verifyOnly bool) (Library, error) {
 	return l, nil
 }
 
-// Write v1 JSON incrementally. A reusable encoder buffer bounds scratch space
+// Write JSON incrementally. A reusable encoder buffer bounds scratch space
 // by the largest clip and preserves the exact compact v1 byte limit.
 type libraryWriter struct {
 	out  *bufio.Writer
@@ -247,6 +260,10 @@ func (w *libraryWriter) profile(p Profile) {
 		})
 		w.raw("}")
 	})
+	if p.StockID != "" {
+		w.raw(`,"StockID":`)
+		w.value(p.StockID)
+	}
 	w.raw("}")
 }
 func writeLibraryJSON(dst io.Writer, l Library) error {
@@ -259,12 +276,17 @@ func writeLibraryJSON(dst io.Writer, l Library) error {
 	w.value(l.StockVersion)
 	w.raw(`,"Options":`)
 	w.value(l.Options)
+	if len(l.Stock) > 0 {
+		w.raw(`,"Stock":`)
+		w.value(l.Stock)
+	}
 	w.raw("}")
 	return w.finish()
 }
 func writePack(dst io.Writer, p Profile) error {
 	w := newLibraryWriter(dst)
 	w.raw(`{"Version":1,"Pack":`)
+	p.StockID = ""
 	w.profile(p)
 	w.raw("}")
 	return w.finish()
@@ -286,7 +308,7 @@ func backupLibrary(file string) error {
 		copyTo := bufio.NewWriterSize(dst, 64<<10)
 		previous, readErr := readLibraryJSON(io.TeeReader(prev, copyTo), true)
 		if readErr == nil {
-			_, readErr = prepareLibrary(previous)
+			_, readErr = prepareDisk(previous)
 		}
 		if e := copyTo.Flush(); e != nil {
 			return e

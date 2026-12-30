@@ -10,6 +10,8 @@ func TestDisplayMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only legacy libraries lacked display labels.
+	l.StockVersion = 0
 	items := l.Packs[0].Wheels[0].Items
 	orig := items[0].Text
 	items[0].Label = ""

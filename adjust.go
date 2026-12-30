@@ -27,6 +27,9 @@ func (s *Studio) adjust(a adjustment) error {
 	}
 	switch {
 	case a.Options != nil:
+		if l.Options.Pepper != a.Options.Pepper {
+			return errSlots
+		}
 		l.Options = *a.Options
 	case a.Active != nil:
 		l.Active = *a.Active

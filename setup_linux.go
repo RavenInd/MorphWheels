@@ -9,6 +9,8 @@ import (
 func installation(remove bool, flags string) error {
 	if !remove {
 		switch {
+		case flags == "nix-packs":
+			return installedLibrary(false)
 		case flags == "nix-auto":
 			return nixConfigure(true, "")
 		case flags == "nix-status":
@@ -19,15 +21,20 @@ func installation(remove bool, flags string) error {
 				return nixConfigure(true, id)
 			}
 		case flags == "nix-remove":
-			return nixRemove()
+			if err := nixRemove(); err != nil {
+				return err
+			}
+			return installedLibrary(true)
 		}
 	}
 	if remove && flags == "" {
 		if gameRunning() || isStudioOnline() {
 			return fmt.Errorf("Сначала закрой игру и MorphWheels")
 		}
-		_, err := setupGSI(dotakeys.SteamRoots(), true)
-		return err
+		if _, err := setupGSI(dotakeys.SteamRoots(), true); err != nil {
+			return err
+		}
+		return installedLibrary(true)
 	}
 	return fmt.Errorf("Для NixOS используй пакет Nix")
 }

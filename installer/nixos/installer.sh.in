@@ -116,7 +116,7 @@ case "$action" in
     "$app" -wizard=nix-remove || fail "Закрой Steam, игру и клиент. Повтори удаление."
    else
    pkg=$(readlink -f -- "$current")
-   "$app" -uninstall || warn "Файл GSI не удалён. Проверь его вручную при закрытой игре."
+   "$app" -uninstall || fail "Не удалось завершить удаление. Проверь библиотеку и интеграцию Dota 2."
    auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/io.gachiduo.WheelLab.desktop"
    if [[ -f $auto && ! -L $auto ]] && grep -Fqx "Exec=\"$pkg/bin/morphwheels\" -background" "$auto";then rm -- "$auto";fi
    fi
@@ -126,7 +126,7 @@ case "$action" in
    for path in "$state"/pkg-*;do
     if [[ ${path##*/} =~ ^pkg-[0-9a-f]{64}$ ]] && owned_root "$path";then rm -- "$path";fi
    done
-   check "Приложение удалено. Паки и настройки сохранены."
+   check "Приложение удалено. Личные паки и настройки сохранены."
    echo "Временные клавиши сбросятся при перезагрузке конфигурации Hyprland."
    exit 0;;
 esac
@@ -158,6 +158,7 @@ if vacant "$bin";then ln -s -- "$app" "$bin";fi
 if vacant "$desktop";then ln -s -- "$entry" "$desktop";fi
 ln -s -- "pkg-$pin" "$state/.next-$$"
 mv -Tf -- "$state/.next-$$" "$current"
+"$current/bin/morphwheels-setup" -wizard=nix-packs 9>&- || fail "Не удалось обновить библиотеку. Закрой клиент и повтори установку."
 check "Установлено. Ищи MorphWheels в меню приложений."
 info
 printf 'Настраиваю Steam и запуск при входе в Hyprland.\n'

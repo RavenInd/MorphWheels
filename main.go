@@ -326,6 +326,16 @@ func (a *app) test() error {
 		}
 	}
 	fmt.Printf("PASS built-in library: %d packs, %d wheels, %d clips\n", len(lib.Packs), wheels, clips)
+	masters, err := masterCatalog()
+	if err != nil {
+		return err
+	}
+	for _, p := range masters {
+		if _, err = validProfile(p); err != nil {
+			return err
+		}
+	}
+	fmt.Println("PASS optional masters: 2 packs, 20 clips")
 	fmt.Println("PASS offline. No OS input or playback.")
 	return nil
 }

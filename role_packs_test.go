@@ -7,64 +7,61 @@ import (
 )
 
 func TestRolePackMigration(t *testing.T) {
-	l, err := defaults()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !l.RolePackNames || l.Packs[0].Name != "Саппорт" || l.Packs[1].Name != "Кор" {
-		t.Fatal("unexpected default packs")
+	l, e := defaults()
+	if e != nil {
+		t.Fatal(e)
 	}
 	l.RolePackNames = false
+	l.StockVersion = 0
 	l.Packs[0].Name = "Черный Мастер +"
 	l.Packs[1].Name = "Белый мастер +"
 	l.Packs[1].Wheels[0].Key = "F6"
 	l.Packs[1].Wheels[0].Items[0].Text = "Моя фраза"
 	l.Packs[1].Wheels[1].Items[0].Gain = 38
 	l.Packs = append(l.Packs, Profile{Name: "Чёрный мастер"}, Profile{Name: "Белый мастер"})
+	for i := range l.Packs {
+		l.Packs[i].StockID = ""
+	}
 	l.Active = 1
 	l.Revision = 52
 	file := filepath.Join(t.TempDir(), "library.json")
-	if err := saveLibrary(file, l); err != nil {
-		t.Fatal(err)
+	if e = saveLibrary(file, l); e != nil {
+		t.Fatal(e)
 	}
-	got, err := loadLibrary(file)
-	if err != nil {
-		t.Fatal(err)
+	old, e := loadLibrary(file)
+	if e != nil {
+		t.Fatal(e)
 	}
-	l.RolePackNames = true
-	l.Packs[0].Name = "Саппорт"
-	l.Packs[1].Name = "Кор"
-	if !reflect.DeepEqual(got.lib, l) || got.shortcuts["F6"] != (mapping{index: 0}) {
-		t.Fatal("unexpected changes to packs, audio, options or active bindings")
+	if !reflect.DeepEqual(old.lib, l) {
+		t.Fatal("reading a file should not rename by title")
 	}
-	// An intentional rename after the upgrade must survive future starts.
-	got.lib.Packs[0].Name = "Чёрный мастер +"
-	if err := saveLibrary(file, got.lib); err != nil {
-		t.Fatal(err)
+	s, e := upgradeStock(old)
+	if e != nil {
+		t.Fatal(e)
 	}
-	reloaded, err := loadLibrary(file)
-	if err != nil || !reflect.DeepEqual(got.lib, reloaded.lib) {
-		t.Fatal("migration repeated after saving", err)
+	if s.lib.Packs[0].Name != "Саппорт" || !reflect.DeepEqual(s.lib.Packs[1], l.Packs[1]) || s.lib.Active != 1 || s.shortcuts["F6"] != (mapping{index: 0}) || len(s.lib.Packs) != 7 {
+		t.Fatal("edited pack renamed or displaced")
+	}
+	if e = saveLibrary(file, s.lib); e != nil {
+		t.Fatal(e)
+	}
+	again, e := loadLibrary(file)
+	if e != nil || !reflect.DeepEqual(again.lib, s.lib) {
+		t.Fatal("changed at restart", e)
 	}
 }
 
 func TestRolePackNameConflicts(t *testing.T) {
-	for _, tt := range []struct{ before, after []string }{
-		{[]string{"Белый мастер", "Чёрный мастер"}, []string{"Кор", "Саппорт"}},
-		{[]string{"Черный мастер", "Мой Кор"}, []string{"Саппорт", "Мой Кор"}},
-		{[]string{"Чёрный мастер +", " САППОРТ ", "Белый Мастер +"}, []string{"Чёрный мастер +", " САППОРТ ", "Кор"}},
-		{[]string{"кор", "Белый мастер +", "Чёрный мастер + +"}, []string{"кор", "Белый мастер +", "Чёрный мастер + +"}},
-		{[]string{"Черный Мастер ++", "Белый мастер ++"}, []string{"Черный Мастер ++", "Белый мастер ++"}},
-	} {
-		var l Library
-		for _, name := range tt.before {
-			l.Packs = append(l.Packs, Profile{Name: name})
+	for _, name := range []string{"Белый мастер", "Чёрный мастер", "Черный мастер", "Белый Мастер +", "Черный Мастер ++", "Белый мастер ++", "Кор", " САППОРТ "} {
+		l, e := defaults()
+		if e != nil {
+			t.Fatal(e)
 		}
-		migrateRolePackNames(&l)
-		for i, want := range tt.after {
-			if l.Packs[i].Name != want {
-				t.Errorf("%q, pack %d got %q, want %q", tt.before, i, l.Packs[i].Name, want)
-			}
+		l.Packs = []Profile{{Name: name}}
+		l.StockVersion = 0
+		got, e := refreshStock(l, true)
+		if e != nil || len(got.Packs) != 5 || got.Packs[0].StockID != "" || got.Packs[0].Name != name {
+			t.Fatal(name, e)
 		}
 	}
 }

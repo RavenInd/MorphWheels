@@ -123,7 +123,7 @@ func (s *Studio) status() any {
 	if active.lib.Options.Language == "en" {
 		match = englishStatus(match)
 	}
-	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version + ".27", "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version + ".28", "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
 }
 func (s *Studio) store(l Library) error {
 	s.save.Lock()
@@ -307,6 +307,17 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/status":
 		out(s.status(), nil)
 		return
+	case "/stock-options":
+		var a struct {
+			Revision int
+			Options  Preferences
+		}
+		if err = parseJSON(r, &a); err != nil {
+			out(nil, err)
+			return
+		}
+		out(s.setStockOptions(a.Revision, a.Options))
+		return
 	case "/restore-defaults":
 		var a struct{ Revision int }
 		if err = parseJSON(r, &a); err != nil {
@@ -377,6 +388,7 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/save-editor":
 		var l Library
 		reader := editorReader(r.Body)
+		reader.editorIDs = true
 		err = endJSON(reader.Decoder, reader.library(&l))
 		if err == nil {
 			err = resolveEditor(&l, s.current.Load().lib)
@@ -562,12 +574,14 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 	}
 	s.detect()
 	if session.lib.StockVersion < stockVersion {
-		updated, err := upgradeStock(session)
-		if err == nil && updated != session {
-			err = saveLibrary(s.file, updated.lib)
-			if err == nil {
-				session = updated
+		// Also cover direct launches after an interrupted installation.
+		err := serviceLibrary(s.file, false)
+		if err == nil {
+			updated, readErr := loadLibrary(s.file)
+			if readErr != nil {
+				return readErr
 			}
+			session = updated
 		}
 		if err != nil {
 			s.issue.Store("Не удалось обновить стандартные паки. " + err.Error())
