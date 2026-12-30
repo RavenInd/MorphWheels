@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -157,14 +158,16 @@ func (s *Studio) store(l Library) error {
 			return err
 		}
 	}
+	var undo func() error
 	if old.Options.Autostart != o.Autostart {
-		if err := setStartup(o.Autostart); err != nil {
+		undo, err = applyStartup(o.Autostart)
+		if err != nil {
 			return err
 		}
 	}
 	if err := saveLibrary(s.file, l); err != nil {
-		if old.Options.Autostart != o.Autostart {
-			_ = setStartup(old.Options.Autostart)
+		if undo != nil {
+			return errors.Join(err, undo())
 		}
 		return err
 	}
@@ -190,10 +193,7 @@ func parseJSON(r *http.Request, v any) error {
 	if err := dec.Decode(v); err != nil {
 		return fmt.Errorf("Не удалось прочитать данные · %w", err)
 	}
-	if dec.Decode(new(any)) != io.EOF {
-		return errors.New("Лишние данные после JSON")
-	}
-	return nil
+	return endJSON(dec, nil)
 }
 func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
@@ -201,7 +201,8 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: data:; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
-	if r.Host != s.host || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != "http://"+s.host {
+	origins := r.Header.Values("Origin")
+	if r.Host != s.host || len(origins) > 1 || len(origins) == 1 && origins[0] != "http://"+s.host {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
@@ -230,11 +231,18 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write(b)
 		return
 	}
-	if r.Method != "POST" || s.token == "" || r.Header.Get("X-GachiDuo") != s.token {
+	tokens := r.Header.Values("X-GachiDuo")
+	if r.Method != "POST" || s.token == "" || len(tokens) != 1 || subtle.ConstantTimeCompare([]byte(tokens[0]), []byte(s.token)) != 1 {
 		http.Error(w, "Forbidden", 403)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxLibrary)
+	switch path {
+	case "/save-editor", "/validate":
+		r.Body = http.MaxBytesReader(w, r.Body, maxLibrary)
+	case "/decode": // The extension-specific reader below checks one byte beyond the limit.
+	default:
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	}
 	out := func(data any, e error) { data, e = s.localResponse(path, data, e); response(w, data, e) }
 	var err error
 	if s.leaving() && path != "/state" && path != "/status" && path != "/stop" && path != "/exit" && path != "/exit-now" && path != "/resume-session" && path != "/pause" {
@@ -356,31 +364,32 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/adjust":
 		var a adjustment
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		if err = parseJSON(r, &a); err == nil {
 			err = s.adjust(a)
 		}
 		out(a.Revision+1, err)
 		return
-	case "/save", "/save-editor":
+	case "/save-editor":
 		var l Library
-		err = parseJSON(r, &l)
-		if err == nil && path == "/save-editor" {
+		reader := editorReader(r.Body)
+		err = endJSON(reader.Decoder, reader.library(&l))
+		if err == nil {
 			err = resolveEditor(&l, s.current.Load().lib)
 		}
 		if err == nil {
 			err = s.store(l)
 		}
-		if err == nil && path == "/save-editor" {
-			l.Revision++
-			out(editorState(l), nil)
-		} else {
-			out(l.Revision+1, err)
+		if err != nil {
+			out(nil, err)
+			return
 		}
+		l.Revision++
+		out(editorState(l), nil)
 		return
 	case "/validate":
 		var p Profile
-		if err = parseJSON(r, &p); err == nil {
+		reader := editorReader(r.Body)
+		if err = endJSON(reader.Decoder, reader.profile(&p)); err == nil {
 			_, err = validProfile(p)
 		}
 	case "/decode":
@@ -553,11 +562,8 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 		session.lib.Options.Autostart = err == nil && st.Mode().IsRegular()
 	}
 	if runtime.GOOS == "windows" && !webOnly {
-		var notice string
 		if systemUsesCable() {
 			s.cableWarning.Store(true)
-		} else if !usesBoundMic(session.lib.Options) {
-			session, notice = applyPendingCable(dir, session, audio.List)
 		}
 		go func() {
 			ticker := time.NewTicker(5 * time.Second)
@@ -571,9 +577,6 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 				}
 			}
 		}()
-		if notice != "" {
-			s.note(notice)
-		}
 	}
 	s.current.Store(session)
 	if !webOnly {

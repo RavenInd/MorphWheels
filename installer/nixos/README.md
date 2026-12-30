@@ -1,6 +1,6 @@
 # MorphWheels for NixOS and Hyprland
 
-Build on x86_64 Linux with Go 1.24+, GNU tar, xz, pkg-config, C++20 and the PipeWire development headers. Run `bash installer/nixos/build.sh` from a clean checkout. Share the executable in `dist/MorphWheels-Setup-NixOS.tar.gz`. The separate `dist/MorphWheels-NixOS.run` backend is embedded at build time and is only needed separately for command-line testing. The build bundles the two executables, packs, icon, notices, Nix packaging expression and shortcut helper. The payload digest checks for transfer errors. It does not authenticate the publisher.
+Build on x86_64 Linux with Go 1.25+, GNU tar, xz, pkg-config, C++20 and the PipeWire development headers. Run `bash installer/nixos/build.sh` from a clean checkout. Share the executable in `dist/MorphWheels-Setup-NixOS.tar.gz`. The separate `dist/MorphWheels-NixOS.run` backend is embedded at build time and is only needed separately for command-line testing. The build bundles the two executables, packs, icon, notices, Nix packaging expression and shortcut helper. The payload digest checks for transfer errors. It does not authenticate the publisher.
 
 ## Graphical installer
 

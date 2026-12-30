@@ -14,26 +14,37 @@ import (
 
 const runPath = `Software\Microsoft\Windows\CurrentVersion\Run`
 
-func watchEntry(k registry.Key, exe string) (bool, error) {
-	var raw [8192]byte
-	n, kind, err := k.GetValue("GachiDuo", raw[:])
-	if errors.Is(err, registry.ErrNotExist) || errors.Is(err, registry.ErrShortBuffer) {
-		return false, nil
+func readWatcher() (watchValue, error) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return watchValue{}, nil
 	}
 	if err != nil {
-		return false, err
-	}
-	return kind == registry.SZ && ownsWatchCommand(exe, raw[:n]), nil
-}
-func watcherEnabled(exe string) bool {
-	k, e := registry.OpenKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE)
-	if e != nil {
-		return false
+		return watchValue{}, err
 	}
 	defer k.Close()
-	owned, err := watchEntry(k, exe)
-	return err == nil && owned
+	var raw [8192]byte
+	n, kind, err := k.GetValue("GachiDuo", raw[:])
+	if errors.Is(err, registry.ErrNotExist) {
+		return watchValue{}, nil
+	}
+	if errors.Is(err, registry.ErrShortBuffer) {
+		return watchValue{present: true}, nil
+	}
+	if err != nil {
+		return watchValue{}, err
+	}
+	if kind != registry.SZ {
+		return watchValue{present: true}, nil
+	}
+	return parseWatchValue(raw[:n]), nil
 }
+
+func watcherEnabled(exe string) bool {
+	v, err := readWatcher()
+	return err == nil && v.owns(exe)
+}
+
 func launchWorker(exe string, arg string) error {
 	c := exec.Command(exe, arg)
 	if err := c.Start(); err != nil {

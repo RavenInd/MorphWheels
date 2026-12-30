@@ -182,6 +182,13 @@ func loginEntries() ([]startupEntry, error) {
 	}
 	return startupEntries(root, exe), nil
 }
+func applyStartup(enable bool) (func() error, error) {
+	if err := setStartup(enable); err != nil {
+		return nil, err
+	}
+	return func() error { return setStartup(!enable) }, nil
+}
+
 func setStartup(enable bool) error {
 	entries, e := loginEntries()
 	if e != nil {

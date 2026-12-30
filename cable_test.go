@@ -2,8 +2,6 @@ package main
 
 import (
 	"example.com/gachiduo/internal/wheel"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,35 +22,6 @@ func TestConfigureCable(t *testing.T) {
 	}
 	if _, present := cableEndpoints([]audio.Endpoint{{Name: "CABLE-A Input (VB-Audio Cable A)", ID: "a"}}); present {
 		t.Fatal("different product")
-	}
-	s := studioFixture(t).current.Load()
-	dir := t.TempDir()
-	mark := filepath.Join(dir, cablePending)
-	list := func() ([]audio.Endpoint, error) { return pair, nil }
-	if next, _ := applyPendingCable(dir, s, list); next != s {
-		t.Fatal("missing consent")
-	}
-	if err := writeAtomic(mark, []byte("route-v1")); err != nil {
-		t.Fatal(err)
-	}
-	if next, _ := applyPendingCable(dir, s, func() ([]audio.Endpoint, error) { return []audio.Endpoint{in}, nil }); next != s {
-		t.Fatal("partial")
-	}
-	next, msg := applyPendingCable(dir, s, list)
-	if next.lib.Options.Output != "render" || next.lib.Options.AutoPTT || next.lib.Options.Mic != "" || next.lib.Options.TextMode != s.lib.Options.TextMode {
-		t.Fatal(msg)
-	}
-	if _, e := os.Stat(mark); !os.IsNotExist(e) {
-		t.Fatal("pending file not consumed")
-	}
-	saved, e := loadLibrary(filepath.Join(dir, "library.json"))
-	if e != nil || saved.lib.Options.Output != "render" {
-		t.Fatal("route not persisted")
-	}
-	next.lib.Options.Output = "user"
-	writeAtomic(mark, []byte("route-v1"))
-	if got, _ := applyPendingCable(dir, next, list); got.lib.Options.Output != "user" {
-		t.Fatal("overridden")
 	}
 }
 

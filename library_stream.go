@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"example.com/gachiduo/internal/audio"
 )
 
 // Library v1 embeds base64 WAVs. Decode at most one entry at a time: passing
@@ -17,8 +19,10 @@ var errLibrarySize = errors.New("Библиотека превышает 96 Ми
 
 type libraryReader struct {
 	*json.Decoder
-	// Checking a backup never needs to allocate another copy of the audio.
-	verifyOnly bool
+	strict bool
+	// Only backup verification may discard validated payloads. This tiny
+	// canonical sample keeps the sound-vs-text checks in prepareLibrary.
+	verifiedSample []byte
 }
 
 func (r libraryReader) object(fields map[string]any) error {
@@ -38,7 +42,15 @@ func (r libraryReader) object(fields map[string]any) error {
 		if !ok {
 			return errors.New("Ошибка чтения библиотеки")
 		}
-		switch dest := fields[strings.ToLower(key)].(type) {
+		name := strings.ToLower(key)
+		dst := fields[name]
+		if r.strict {
+			if dst == nil {
+				return errors.New("Неизвестное или повторное поле библиотеки")
+			}
+			delete(fields, name)
+		}
+		switch dest := dst.(type) {
 		case func() error:
 			e = dest()
 		case nil: // As in json.Unmarshal, tolerate unknown fields in older files.
@@ -87,10 +99,16 @@ func (r libraryReader) wheel(w *Ring) error {
 	return r.object(map[string]any{
 		"name": &w.Name, "kind": &w.Kind, "key": &w.Key, "random": &w.Random, "enabled": &w.Enabled,
 		"items": readList(r, &w.Items, 10, func(v *Entry) error {
-			if r.verifyOnly {
-				return r.Decode(&struct{}{})
+			if err := r.Decode(v); err != nil {
+				return err
 			}
-			return r.Decode(v)
+			if r.verifiedSample != nil && len(v.Sound) > 0 {
+				if !audio.CanonicalWave(v.Sound) {
+					return errors.New("Повреждён WAV в библиотеке")
+				}
+				v.Sound = r.verifiedSample
+			}
+			return nil
 		}),
 	})
 }
@@ -98,20 +116,38 @@ func (r libraryReader) profile(p *Profile) error {
 	return r.object(map[string]any{"name": &p.Name, "wheels": readList(r, &p.Wheels, 32, r.wheel)})
 }
 
-func readLibraryJSON(src io.Reader, verifyOnly bool) (Library, error) {
-	var l Library
-	in := &io.LimitedReader{R: src, N: maxLibrary + 1}
-	r := libraryReader{json.NewDecoder(in), verifyOnly}
-	err := r.object(map[string]any{
+func (r libraryReader) library(l *Library) error {
+	return r.object(map[string]any{
 		"version": &l.Version, "revision": &l.Revision, "active": &l.Active,
 		"rolepacknames": &l.RolePackNames, "options": &l.Options,
 		"packs": readList(r, &l.Packs, 32, r.profile),
 	})
-	if err == nil {
-		if _, e := r.Token(); e != io.EOF {
-			err = errors.New("Лишние данные после JSON")
-		}
+}
+
+func endJSON(dec *json.Decoder, err error) error {
+	if err != nil {
+		return err
 	}
+	if _, e := dec.Token(); e != io.EOF {
+		return errors.New("Лишние данные после JSON")
+	}
+	return nil
+}
+
+func editorReader(src io.Reader) libraryReader {
+	r := libraryReader{Decoder: json.NewDecoder(src), strict: true}
+	r.DisallowUnknownFields()
+	return r
+}
+
+func readLibraryJSON(src io.Reader, verifyOnly bool) (Library, error) {
+	var l Library
+	in := &io.LimitedReader{R: src, N: maxLibrary + 1}
+	r := libraryReader{Decoder: json.NewDecoder(in)}
+	if verifyOnly {
+		r.verifiedSample = audio.Wave([]byte{0, 0})
+	}
+	err := endJSON(r.Decoder, r.library(&l))
 	if in.N == 0 {
 		return Library{}, errLibrarySize
 	}
@@ -246,7 +282,10 @@ func backupLibrary(file string) error {
 	var invalid = errors.New("invalid previous library")
 	e := atomicWrite(file+".bak", func(dst *os.File) error {
 		copyTo := bufio.NewWriterSize(dst, 64<<10)
-		_, readErr := readLibraryJSON(io.TeeReader(prev, copyTo), true)
+		previous, readErr := readLibraryJSON(io.TeeReader(prev, copyTo), true)
+		if readErr == nil {
+			_, readErr = prepareLibrary(previous)
+		}
 		if e := copyTo.Flush(); e != nil {
 			return e
 		}

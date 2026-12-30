@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"example.com/gachiduo/internal/audio"
 )
 
 func TestLibraryStreamingV1(t *testing.T) {
@@ -82,5 +84,64 @@ func TestStreamingBackupAndFailure(t *testing.T) {
 	}
 	if _, e := loadLibrary(file); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestBackupRejectsUnusableLibrary(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "library.json")
+	l := studioFixture(t).current.Load().lib
+	l.Packs[1].Wheels = []Ring{{Name: "Voice", Kind: "sound", Items: []Entry{{Label: "GG", Sound: audio.Wave([]byte{1, 0})}}}}
+	original, err := json.Marshal(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = backupLibrary(file); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"empty", "version", "duplicate", "bad WAV", "bad reference", "invalid device", "bad base64"} {
+		t.Run(name, func(t *testing.T) {
+			var bad Library
+			if err := json.Unmarshal(original, &bad); err != nil {
+				t.Fatal(err)
+			}
+			item := &bad.Packs[1].Wheels[0].Items[0]
+			switch name {
+			case "version":
+				bad.Version++
+			case "duplicate":
+				bad.Packs[0].Name = bad.Packs[1].Name
+			case "bad WAV":
+				item.Sound[0] = 0
+			case "bad reference":
+				item.Clip = &clipRef{}
+			case "invalid device":
+				bad.Options.SessionMic = "invalid"
+			}
+			b, err := json.Marshal(bad)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == "empty" {
+				b = []byte("{}")
+			}
+			if name == "bad base64" {
+				b = bytes.Replace(b, []byte(`"Sound":"`), []byte(`"Sound":"!`), 1)
+			}
+			if err = os.WriteFile(file, b, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = loadLibrary(file); err == nil {
+				t.Fatal("fixture was loadable")
+			}
+			if err = saveLibrary(file, l); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(file + ".bak"); err != nil || !bytes.Equal(got, original) {
+				t.Fatal("unloadable library replaced backup")
+			}
+		})
 	}
 }

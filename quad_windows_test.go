@@ -83,3 +83,64 @@ func TestQuadIPC(t *testing.T) {
 		t.Fatal("shutdown")
 	}
 }
+
+// Does not start the file, invoke UAC or use any real audio device.
+func TestMicLaunchGuard(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Модуль")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "MorphSession.exe")
+	if err := os.WriteFile(path, []byte("test only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := bundleHash(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, wrong := range []string{"", hex.EncodeToString(make([]byte, 32))} {
+		if g, err := lockMicProgram(path, wrong); err == nil {
+			g.close()
+			t.Fatal("unexpected approval")
+		}
+	}
+	f, e := os.OpenFile(path, os.O_WRONLY, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	pin := hex.EncodeToString(digest[:])
+	g, e := lockMicProgram(path, pin)
+	f.Close()
+	if e == nil {
+		g.close()
+		t.Fatal("concurrent writer accepted")
+	}
+	g, e = lockMicProgram(path, pin)
+	if e != nil {
+		t.Fatal(e)
+	}
+	func() {
+		defer g.close()
+		if f, e := os.Open(path); e != nil {
+			t.Error("read denied", e)
+		} else {
+			f.Close()
+		}
+		if f, e := os.OpenFile(path, os.O_WRONLY, 0); e == nil {
+			f.Close()
+			t.Error("write permitted")
+		}
+		if os.Rename(path, path+".old") == nil {
+			t.Error("rename permitted")
+		}
+		if os.Rename(dir, dir+".old") == nil {
+			t.Error("directory rename permitted")
+		}
+	}()
+	if e = os.Rename(path, path+".old"); e != nil {
+		t.Fatal("file handle leaked", e)
+	}
+	if e = os.Rename(dir, dir+".old"); e != nil {
+		t.Fatal("directory handle leaked", e)
+	}
+}

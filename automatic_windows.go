@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/wailsapp/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 	"io"
 	"net/http"
 	"os"
@@ -283,19 +282,8 @@ func installedStartup(dir, target string, enabled bool) error {
 	if e != nil {
 		return e
 	}
-	// Only change the option the user selected. Preserve the old registry
-	// command on failure, including a previous version's watcher path.
-	k, _, e := registry.CreateKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE|registry.SET_VALUE)
+	undo, e := changeWatch(target, enabled, readWatcher, writeWatcher)
 	if e != nil {
-		return e
-	}
-	defer k.Close()
-	previous, _, e := k.GetStringValue("GachiDuo")
-	if e != nil && e != registry.ErrNotExist {
-		return e
-	}
-	existed := e == nil
-	if e := startupTarget(target, enabled); e != nil {
 		return e
 	}
 	if s.lib.Options.Autostart == enabled {
@@ -303,10 +291,8 @@ func installedStartup(dir, target string, enabled bool) error {
 	}
 	s.lib.Options.Autostart = enabled
 	if e := saveLibrary(file, s.lib); e != nil {
-		if existed {
-			_ = k.SetStringValue("GachiDuo", previous)
-		} else {
-			_ = startupTarget(target, false)
+		if undo != nil {
+			e = errors.Join(e, undo())
 		}
 		return fmt.Errorf("Сохранение автозапуска · %w", e)
 	}

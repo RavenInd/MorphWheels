@@ -60,7 +60,8 @@ func TestEditorMedia(t *testing.T) {
 		clip(1, bad, 400)
 	}
 	post("/validate", state.Packs[1], 400)
-	post("/save", state, 400)
+	post("/save", state, 404)
+	post("/save", l, 404)
 	items[0].Sound = a
 	post("/save-editor", state, 400)
 	items[0].Sound = nil

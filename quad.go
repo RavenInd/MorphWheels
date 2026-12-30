@@ -320,7 +320,7 @@ func (q *quadRun) transfer(ctx context.Context, pcm []byte, cue func(), probe *p
 					probe.Ack, probe.Started = true, b.Started.Load() == seq
 					probe.Blocks, probe.Code = b.Blocks.Load(), b.Result.Load()
 				}
-				if b.Result.Load() == 0 && b.Blocks.Load() > 0 {
+				if b.Result.Load() == 0 && b.Started.Load() == seq && b.Blocks.Load() > 0 {
 					return nil
 				}
 				return quadProblem(b.Result.Load())

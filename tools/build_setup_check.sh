@@ -14,11 +14,11 @@ digest=hashlib.sha256()
 for name in files:
     path=Path(name) if name.endswith(('.md','.txt')) else Path('dist',name)
     digest.update(hashlib.sha256(path.read_bytes()).digest())
-previous=re.search(r'd22Digest\s*=\s*"([a-f0-9]{64})"',Path('preview_upgrade.go').read_text())[1]
+previous=re.search(r'd23Digest\s*=\s*"([a-f0-9]{64})"',Path('preview_upgrade.go').read_text())[1]
 print(digest.hexdigest(), previous)
 PY
 )
 read -r current previous <<<"$pins"
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -trimpath -buildvcs=false \
     -ldflags "-s -w -H windowsgui -X main.expected=$current -X main.previous=$previous" \
-    -o dist/MorphWheels-D23-SetupCheck.exe ./cmd/setupcheck
+    -o dist/MorphWheels-D24-SetupCheck.exe ./cmd/setupcheck

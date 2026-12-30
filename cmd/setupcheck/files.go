@@ -77,9 +77,9 @@ func payload(dest string) string {
 	}
 	switch hex.EncodeToString(sum.Sum(nil)) {
 	case expected:
-		return "D23 · 7/7 совпали"
+		return "D24 · 7/7 совпали"
 	case previous:
-		return "D22 · 7/7 совпали"
+		return "D23 · 7/7 совпали"
 	default:
 		return "другая сборка или изменённые файлы"
 	}

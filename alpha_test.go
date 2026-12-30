@@ -30,7 +30,7 @@ func TestLegacyMigrationAndUnconfirmedInput(t *testing.T) {
 	if o.TextMode != "copy" || o.AutoPTT || o.LocalPTT || converted.wheels()[0].Items[0].Text != "Top" {
 		t.Fatal("migration")
 	}
-	for _, path := range []string{"/save", "/adjust"} {
+	for _, path := range []string{"/save-editor", "/adjust"} {
 		for i := 0; i < 3; i++ {
 			next := orig.lib
 			switch i {

@@ -135,3 +135,17 @@ func replacePreview(src, dest, expected string, rename func(string, string) erro
 	}
 	return tx.finish(src, dest, false)
 }
+
+func previousPreview(dir string) string {
+	if audioPackagePin != "" || version != "0.22.0" {
+		return ""
+	}
+	digest, err := previewDigest(dir)
+	if err != nil {
+		return ""
+	}
+	if knownPreview(digest) {
+		return digest
+	}
+	return ""
+}

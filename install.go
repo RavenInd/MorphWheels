@@ -41,6 +41,16 @@ func bundleHash(path string) ([32]byte, error) {
 		return result, e
 	}
 	defer f.Close()
+	return hashOpenAsset(f, st)
+}
+
+// Hash the open handle itself. Windows also uses this while holding the
+// launch guard, so validation and process creation refer to the same file.
+func hashOpenAsset(f *os.File, st os.FileInfo) ([32]byte, error) {
+	var result [32]byte
+	if !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > 32<<20 {
+		return result, fmt.Errorf("invalid bundle file")
+	}
 	opened, e := f.Stat()
 	if e != nil || !os.SameFile(st, opened) {
 		return result, fmt.Errorf("bundle file changed")

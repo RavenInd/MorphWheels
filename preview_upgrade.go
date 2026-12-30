@@ -46,25 +46,12 @@ const (
 	d20Digest = "552e93e7562862cb33cd840e0c7dc28138ab366ac43e18b030332e201ce1b093"
 	d21Digest = "89962e26c0cc27d759a16b8cd9e9ac88e065f9e934bdb11e2747b9a1b731512f"
 	d22Digest = "14fa78490bdb4fa59ac2fc804bacc87bcab7de76115a88e298cd2525171fe917"
+	d23Digest = "b69141a4636745edfd159a6af3cb55533076c832c2297d0f63cbf5f4810ab5e6"
 )
-
-func previousPreview(dir string) string {
-	if audioPackagePin != "" || version != "0.22.0" {
-		return ""
-	}
-	digest, err := previewDigest(dir)
-	if err != nil {
-		return ""
-	}
-	if knownPreview(digest) {
-		return digest
-	}
-	return ""
-}
 
 func knownPreview(digest string) bool {
 	switch digest {
-	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest, d19Digest, d20Digest, d21Digest, d22Digest:
+	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest, d19Digest, d20Digest, d21Digest, d22Digest, d23Digest:
 		return true
 	}
 	return false

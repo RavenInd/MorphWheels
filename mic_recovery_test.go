@@ -164,6 +164,7 @@ func TestMicUnplugCancelsPTT(t *testing.T) {
 			if stage != "pre-roll" {
 				id := awaitSeq(t, box)
 				if stage == "tail" {
+					box.Started.Store(id)
 					box.Blocks.Store(1)
 					box.Ack.Store(id)
 					time.Sleep(30 * time.Millisecond)

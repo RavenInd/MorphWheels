@@ -102,7 +102,6 @@ func (d *Dial) channel() string {
 	}
 	return []string{"", "ОБЩИЙ ЧАТ", "СОЮЗНИКИ", "ГОЛОС"}[k]
 }
-func rgb(v int) color.RGBA { return color.RGBA{byte(v >> 16), byte(v >> 8), byte(v), 255} }
 func wrap(s string, w, lines, size int) []string {
 	facesMu.Lock()
 	defer facesMu.Unlock()

@@ -118,7 +118,7 @@ func installation(remove bool, flags string) error {
 		} else if checkErr != nil && !errors.Is(checkErr, errOtherMicOwner) {
 			return checkErr
 		}
-		if err := startupTarget(installedLauncher(), false); err != nil {
+		if err := removeWatcher(installedLauncher()); err != nil {
 			return err
 		}
 		for _, v := range links {
@@ -317,7 +317,7 @@ func upgradePreview(src, dest string, tx *previewTxn) (result error) {
 	exe := filepath.Join(dest, "MorphWheels.exe")
 	watching := watcherEnabled(exe)
 	if watching {
-		if err := startupTarget(exe, false); err != nil {
+		if err := removeWatcher(exe); err != nil {
 			return err
 		}
 	}

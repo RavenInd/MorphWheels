@@ -22,7 +22,7 @@ func alert(s string, flags uint32) bool {
 	if e != nil {
 		return false
 	}
-	title, _ := windows.UTF16PtrFromString("MorphWheels · D23 · Проверка установки")
+	title, _ := windows.UTF16PtrFromString("MorphWheels · D24 · Проверка установки")
 	result, e := windows.MessageBox(0, msg, title, flags)
 	return e == nil && result == 1 // IDOK
 }
@@ -131,7 +131,7 @@ func run() error {
 	dest := filepath.Join(base, "0.22.0")
 	pack := filepath.Join(roam, "GachiDuo", "library.json")
 	var log strings.Builder
-	log.WriteString("MorphWheels · D23 Setup Check · Windows x64\r\nПроверка файлов и регистрации. Работа звука и содержимое паков не проверялись.\r\n")
+	log.WriteString("MorphWheels · D24 Setup Check · Windows x64\r\nПроверка файлов и регистрации. Работа звука и содержимое паков не проверялись.\r\n")
 	var first string
 	for i := 1; i <= 12; i++ {
 		files := payload(dest)
@@ -162,7 +162,7 @@ func run() error {
 	if e = os.MkdirAll(dir, 0700); e != nil {
 		return e
 	}
-	f, e := os.CreateTemp(dir, "D23-Setup-*.txt")
+	f, e := os.CreateTemp(dir, "D24-Setup-*.txt")
 	if e != nil {
 		return e
 	}

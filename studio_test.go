@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,7 +62,9 @@ func TestStudioHTTPAndBackup(t *testing.T) {
 		}
 		r := httptest.NewRequest("POST", "http://"+s.host+path, bytes.NewReader(b))
 		r.Header.Set("X-GachiDuo", token)
-		r.Header.Set("Origin", origin)
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
 		if w.Code != want {
@@ -72,13 +75,13 @@ func TestStudioHTTPAndBackup(t *testing.T) {
 	req("/state", "", "", nil, 403)
 	req("/state", s.token, "https://other.example", nil, 403)
 	req("/state", s.token, "http://"+s.host, nil, 200)
-	req("/save", s.token, "", map[string]int{"unknown": 1}, 400)
-	req("/save", s.token, "", l, 200)
-	req("/save", s.token, "", l, 400)
+	req("/save-editor", s.token, "", map[string]int{"unknown": 1}, 400)
+	req("/save-editor", s.token, "", l, 200)
+	req("/save-editor", s.token, "", l, 400)
 	l = s.current.Load().lib
 	l.Active = 1
 	l.Options.VoiceKey = "MOUSE5"
-	req("/save", s.token, "", l, 200)
+	req("/save-editor", s.token, "", l, 200)
 	x, e := loadLibrary(s.file)
 	if e != nil || x.lib.Active != 1 || x.lib.Revision != 3 || s.effective(x.lib.Options).TeamPTT != "MOUSE5" {
 		t.Fatalf("load: %v", e)
@@ -164,6 +167,54 @@ func TestReleaseVoiceOnPauseAndCompletion(t *testing.T) {
 		a.stop()
 		if calls != i || a.st.playing.Load() {
 			t.Fatal("must release exactly once")
+		}
+	}
+}
+
+func TestEditorRequestLimits(t *testing.T) {
+	s := studioFixture(t)
+	initial := s.current.Load()
+	request := func(path, body, header, value string, status int) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", "http://"+s.host+path, strings.NewReader(body))
+		req.Header.Set("X-GachiDuo", s.token)
+		req.Header.Set("Origin", "http://"+s.host)
+		if header != "" {
+			req.Header.Add(header, value)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if w.Code != status || s.current.Load() != initial {
+			t.Fatalf("%s: %d %.120s", path, w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	request("/state", "", "Origin", "https://other.example", 403)
+	request("/state", "", "X-GachiDuo", s.token, 403)
+	request("/state", "", "X-GachiDuo", "other", 403)
+	if got := request("/direct-status", strings.Repeat(" ", 65536)+"{}", "", "", 400); !strings.Contains(got, "request body too large") {
+		t.Fatal(got)
+	}
+	data, err := json.Marshal(initial.lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"Revision":1`, `"extra":false`, `"packs":[]`} {
+		request("/save-editor", "{"+field+","+string(data[1:]), "", "", 400)
+	}
+	request("/save-editor", string(data)+"{}", "", "", 400)
+	request("/save-editor", strings.Replace(string(data), `"Text":`, `"Oops":1,"Text":`, 1), "", "", 400)
+	request("/save-editor", strings.Replace(string(data), `"Kind":`, `"kind":"team","Kind":`, 1), "", "", 400)
+	request("/validate", strings.Repeat(" ", 65536)+`{"Name":"OK","Wheels":[]}`, "", "", 200)
+	request("/validate", `{"Name":"OK","Wheels":[],"unknown":1}`, "", "", 400)
+	request("/validate", `{"Name":"OK","Wheels":[]}[]`, "", "", 400)
+	for _, input := range []string{
+		`{"Packs":[` + strings.Repeat("{},", 32),
+		`{"Packs":[{"Wheels":[` + strings.Repeat("{},", 32),
+		`{"Packs":[{"Wheels":[{"Items":[` + strings.Repeat("{},", 10),
+	} {
+		if got := request("/save-editor", input+"{}", "", "", 400); !strings.Contains(got, "Превышен лимит") {
+			t.Fatal(got)
 		}
 	}
 }

@@ -16,29 +16,46 @@ func openSteam(url string) error {
 	return windows.ShellExecute(0, wide("open"), wide(url), nil, nil, 1)
 }
 func fatalNotice(s string) { windows.MessageBox(0, wide(s), wide("MorphWheels"), 16) }
-func setStartup(enable bool) error {
+func applyStartup(enable bool) (func() error, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err = startupTarget(exe, enable); err != nil || !enable {
-		return err
+	undo, err := changeWatch(exe, enable, readWatcher, writeWatcher)
+	if err != nil {
+		return nil, err
 	}
-	if err = launchWorker(exe, "-watch-dota"); err != nil {
-		return errors.Join(err, startupTarget(exe, false))
-	}
-	return nil
-}
-func startupTarget(exe string, enable bool) error {
 	if enable {
+		if e := launchWorker(exe, "-watch-dota"); e != nil {
+			if undo != nil {
+				e = errors.Join(e, undo())
+			}
+			return nil, e
+		}
+	} else if undo != nil {
+		return func() error {
+			if err := undo(); err != nil {
+				return err
+			}
+			return launchWorker(exe, "-watch-dota")
+		}, nil
+	}
+	return undo, nil
+}
+
+func writeWatcher(next watchValue) error {
+	if next.present {
+		if next.path == "" {
+			return errWatchConflict
+		}
 		k, _, err := registry.CreateKey(registry.CURRENT_USER, runPath, registry.SET_VALUE)
 		if err != nil {
 			return err
 		}
 		defer k.Close()
-		return k.SetStringValue("GachiDuo", watchCommand(exe))
+		return k.SetStringValue("GachiDuo", watchCommand(next.path))
 	}
-	k, err := registry.OpenKey(registry.CURRENT_USER, runPath, registry.QUERY_VALUE|registry.SET_VALUE)
+	k, err := registry.OpenKey(registry.CURRENT_USER, runPath, registry.SET_VALUE)
 	if errors.Is(err, registry.ErrNotExist) {
 		return nil
 	}
@@ -46,14 +63,14 @@ func startupTarget(exe string, enable bool) error {
 		return err
 	}
 	defer k.Close()
-	// A different version, custom arguments or a different value type are
-	// not ours to delete, even if the user kept the old value name.
-	if owned, err := watchEntry(k, exe); err != nil || !owned {
-		return err
-	}
 	if err = k.DeleteValue("GachiDuo"); errors.Is(err, registry.ErrNotExist) {
 		return nil
 	}
+	return err
+}
+
+func removeWatcher(exe string) error {
+	_, err := changeWatch(exe, false, readWatcher, writeWatcher)
 	return err
 }
 

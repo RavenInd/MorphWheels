@@ -30,7 +30,7 @@ func awaitSeq(t *testing.T, b *quadBox) uint32 {
 	return b.Seq.Load()
 }
 func TestQuadWheel(t *testing.T) {
-	for _, mode := range []string{"drain", "esc", "other", "nosamples", "stop", "disconnect"} {
+	for _, mode := range []string{"drain", "esc", "other", "nosamples", "no-start", "stale-start", "stop", "disconnect"} {
 		t.Run(mode, func(t *testing.T) {
 			s, a := enabledFixture(t)
 			q, b := testQuad()
@@ -73,6 +73,13 @@ func TestQuadWheel(t *testing.T) {
 				b.Result.Store(4)
 				b.Ack.Store(seq)
 			case "nosamples":
+				b.Started.Store(seq)
+				b.Ack.Store(seq)
+			case "no-start", "stale-start":
+				if mode == "stale-start" {
+					b.Started.Store(seq + 1)
+				}
+				b.Blocks.Store(20)
 				b.Ack.Store(seq)
 			default:
 				time.Sleep(210 * time.Millisecond)
@@ -85,6 +92,7 @@ func TestQuadWheel(t *testing.T) {
 					t.Fatal("second clip interrupted the first")
 				}
 				drained = time.Now()
+				b.Started.Store(seq)
 				b.Blocks.Store(20)
 				b.Ack.Store(seq)
 			}

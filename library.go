@@ -394,6 +394,10 @@ func loadLibrary(file string) (*session, error) {
 	if e != nil {
 		return nil, e
 	}
+	return prepareLibrary(l)
+}
+
+func prepareLibrary(l Library) (*session, error) {
 	migrateRolePackNames(&l)
 	if !l.Options.GameSetup && !l.Options.InputConfirmed && !l.Options.InputPreset && l.Options.TextMode == "local" && !l.Options.AutoPTT && !l.Options.LocalPTT {
 		inputDefaults(&l.Options)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux x86_64 packaging, from a trusted checkout. Go 1.24+, C++20 and PipeWire headers.
+# Linux x86_64 packaging, from a trusted checkout. Go 1.25+, C++20 and PipeWire headers.
 set -euo pipefail
 dir="$(cd -- "$(dirname -- "$0")" && pwd)"
 cd "$dir/../.."
