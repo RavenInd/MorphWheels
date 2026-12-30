@@ -54,12 +54,49 @@ def check(page,url):
     assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
     expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
     expect(page.locator('#buildTag')).to_have_text('v0.22.0')
+    assert page.locator('#packList option').all_text_contents()==['Саппорт','Кор']
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
     for lang in ('ru','en'):
         page.wait_for_selector(f'html[lang="{lang}"] #wheel')
         assert original==page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
         shot(lang+'-main')
+        page.set_viewport_size(dict(width=1150,height=764))
+        page.locator('#extras summary').click()
+        expect(page.locator('#language')).to_have_text('English' if lang=='ru' else 'Русский')
+        assert page.evaluate("""()=>{
+          const a=document.querySelector('#language'),b=document.querySelector('#tabhelp')
+          return !!a.querySelector('svg')&&a.querySelector('svg').getBoundingClientRect().x===b.querySelector('svg').getBoundingClientRect().x&&
+            ['fontWeight','gap','justifyContent','fontSize','paddingLeft'].every(prop=>getComputedStyle(a)[prop]===getComputedStyle(b)[prop])
+        }""")
+        shot(lang+'-menu')
+        page.locator('#extras summary').click()
+        # Simulate extra wheels in this page only. No changes go to disk.
+        for count in [4,5]:
+            page.evaluate("""count=>{
+              const ws=pack().Wheels
+              ws.push({...ws[0],Name:'Длинное название колеса '+count,Key:'F'+count,Random:''})
+              idx=1
+              dashboard()
+            }""",count)
+            assert page.locator('.wheels .card:visible').count()==count
+            assert page.locator('#prevPage,#nextPage,.pager').count()==0
+            assert page.locator('#add').count()==int(count<5)
+            for w,h in sizes:
+                page.set_viewport_size(dict(width=w,height=h))
+                bad=page.evaluate("""()=>{
+                  const stack=document.querySelector('.wheels').getBoundingClientRect()
+                  const last=document.querySelector('.level').getBoundingClientRect()
+                  const cards=[...document.querySelectorAll('.card')].map(b=>b.getBoundingClientRect())
+                  return cards.some((c,i)=>c.top<stack.top-1||c.bottom>stack.bottom+1||c.bottom>last.top||(i&&cards[i-1].bottom>c.top))||
+                    last.bottom>innerHeight+1||document.querySelector('.rings').scrollHeight>document.querySelector('.rings').clientHeight+1
+                }""")
+                if bad:errors.append([lang,count,w,h,'card overflow'])
+                if count==5 and w in (640,1150):shot(lang+'-five-'+str(w))
+        click('r4')
+        expect(page.locator('#r4')).to_have_attribute('aria-pressed','true')
+        page.evaluate("""()=>{pack().Wheels.splice(3);idx=0;dashboard()}""")
+        page.set_viewport_size(dict(width=1150,height=764))
         for index in [0,1]:
             click('r'+str(index))
             for w,h in sizes:
@@ -103,16 +140,16 @@ def check(page,url):
             }''',phase)
             assert (ru if lang=='ru' else en) in value, value
             assert button==(phase==15)
-        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD18=t}})}''')
+        page.evaluate('''()=>{Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async t=>window.copiedD19=t}})}''')
         q['report']={'step':'one_restart','attempt':2,'restored':True,'writes':1,'first':True,'second':False,'ready':False}
-        click('copyD18')
-        expect(page.locator('#toast')).to_contain_text('D18')
+        click('copyD19')
+        expect(page.locator('#toast')).to_contain_text('D19')
         del q['report']
-        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD18')
-        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD18')
-        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD18')
-        assert 'MorphWheels D18' in page.evaluate('window.copiedD18')
-        assert 'Microphone USB' not in page.evaluate('window.copiedD18')
+        assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedD19')
+        assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedD19')
+        assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedD19')
+        assert 'MorphWheels D19' in page.evaluate('window.copiedD19')
+        assert 'Microphone USB' not in page.evaluate('window.copiedD19')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
             const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})
@@ -218,7 +255,7 @@ def check(page,url):
     expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
     assert page.evaluate('document.documentElement.lang')=='ru'
     assert not errors,errors
-    print('PASS: RU/EN roundtrip, 48 layouts, seam/release, native prompt guard, modal focus/Escape, routing, auto defaults, pack integrity')
+    print('PASS: RU/EN roundtrip, 96 layouts, language menu, five wheels, seam/release, native prompt guard, modal focus/Escape, routing, auto defaults, pack integrity')
 
 with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
     env={**os.environ,'GD_TEST_DIR':home,'HOME':home,'XDG_CONFIG_HOME':home,'XDG_STATE_HOME':home,'XDG_DATA_HOME':home}

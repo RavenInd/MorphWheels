@@ -218,9 +218,7 @@ option{background:#323238;color:var(--fg)}
 .chosen .mark svg{filter:none}
 .card.chosen kbd{background:#b743771f;box-shadow:inset 1px 2px 4px #91305c4d,0 1px 1px #fff6;color:#36182e}
 .card:active:not(:disabled){transform:scale(.99)}
-.addRow,.pager{display:flex;align-items:center;gap:12px;min-width:0}
-.pager{gap:3px;white-space:nowrap}
-.pager button svg{transform:rotate(-90deg)}
+.addRow{display:flex;align-items:center;gap:12px;min-width:0}
 #add{border:0;background:#27272d;box-shadow:var(--well);border-radius:16px;min-height:clamp(40px,6.4vh,60px);color:#dedbe7;flex:1}
 #add:hover{color:var(--pink);background:#29282e}
 .quick{gap:8px;flex-wrap:nowrap;justify-content:space-between;padding-top:2px}
@@ -261,7 +259,6 @@ option{background:#323238;color:var(--fg)}
 .rings .menu summary:focus-visible,.pop button:focus-visible{outline-offset:1px}
 #gameInfo{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #game{min-width:0}
-.pager .icon{flex:none}
 @media(max-height:650px){
  .main:has(#soundWarning:not([hidden])) .rings{gap:7px}
  .main:has(#soundWarning:not([hidden])) .quick small{display:none}
@@ -342,7 +339,6 @@ button.activeKey:not(#stop){background:#3a2d39;color:var(--pink);box-shadow:var(
  .quick small{display:none}
  .quick button{min-height:25px}
  #add{min-height:35px;padding:7px;font-size:13px}
- .pager{gap:1px}.pager .icon{width:24px}
  .level{margin-top:0;gap:1px}
  .level span,.preview .hint{font-size:11px}
  .preview h3{font-size:15px}
@@ -377,7 +373,6 @@ button.activeKey:not(#stop){background:#3a2d39;color:var(--pink);box-shadow:var(
  .heading p{display:none}.heading{gap:6px}
  .heading button{padding:6px 9px;font-size:12px}
  .addRow{flex-wrap:wrap;gap:5px}
- .pager{justify-content:center;width:100%}
  .pop{max-height:53vh}
  .rings .pop{right:auto;left:-116px;width:228px}
  .item .actions{flex-direction:column}
@@ -412,7 +407,6 @@ button.activeKey:not(#stop){background:#3a2d39;color:var(--pink);box-shadow:var(
 #confirmAction {width:min(465px,94vw)}
 #confirmMessage {white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}
 #confirmAction .modalHead {padding-bottom:4px}
-#language {justify-content:center;font-weight:700}
 @media (prefers-reduced-motion:reduce) {
  #confirmAction,#modal,#rebind {animation:none}
 }
@@ -440,3 +434,24 @@ button.activeKey:not(#stop){background:#3a2d39;color:var(--pink);box-shadow:var(
 #usbStep:is([data-step=unplug],[data-step=plug]) h3{color:var(--pink)}
 #usbReport{width:100%;height:clamp(125px,28vh,300px);font:12px/1.6 Consolas,monospace;resize:vertical;user-select:text;white-space:pre-wrap}
 #usbPath,#usbInput{user-select:text;overflow-wrap:anywhere}
+
+/* The editor shows the complete pack, reserving room for the clip slider. */
+.rings.dense{gap:clamp(7px,1.35vh,14px)}
+.dense .wheels{gap:clamp(7px,1.35vh,14px)}
+.dense .card{height:clamp(44px,8.6vh,80px);min-height:42px;border-radius:16px}
+.dense .card .info small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dense .card kbd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.legacy .wheels{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 8px}
+.legacy .card{flex-shrink:0}
+@media(max-height:650px){
+ .dense .packbar{min-height:42px;margin-bottom:0}
+ .dense .card .mark{height:30px;width:30px}
+ .dense .card kbd{padding:5px 7px;font-size:12px}
+ .dense .level{margin-top:0;padding:2px 4px;gap:1px}
+}
+@media(max-height:560px){
+ .dense .wheels,.rings.dense{gap:6px}
+ .dense .card{min-height:35px}
+ .dense .card .info small{display:none}
+ .dense .card .mark{width:27px;height:27px}
+}

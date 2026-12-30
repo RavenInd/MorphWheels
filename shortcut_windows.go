@@ -79,12 +79,20 @@ func manageShortcut(file, target, args string, remove bool) error {
 			return e
 		}
 	}
-	hr, _, _ = syscall.SyscallN(link.vt[17], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(wide(target))), 0)
+	// IShellLink::SetIconLocation uses a negative index for a resource ID.
+	// Name the MW group explicitly so old path/index-0 thumbnails are not reused.
+	iconIndex := int32(-101)
+	hr, _, _ = syscall.SyscallN(link.vt[17], uintptr(unsafe.Pointer(link)), uintptr(unsafe.Pointer(wide(target))), uintptr(iconIndex))
 	if e := check(hr); e != nil {
 		return e
 	}
 	hr, _, _ = syscall.SyscallN(saver.vt[6], uintptr(unsafe.Pointer(saver)), uintptr(unsafe.Pointer(wide(file))), 1)
-	return check(hr)
+	if err := check(hr); err != nil {
+		return err
+	}
+	// SHCNE_UPDATEITEM | SHCNF_PATHW, only for this owned, saved shortcut.
+	windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify").Call(0x2000, 5, uintptr(unsafe.Pointer(wide(file))), 0)
+	return nil
 }
 
 func desktopShortcut(target string, create, remove bool) error {

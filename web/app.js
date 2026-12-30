@@ -3,7 +3,9 @@ const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAl
 let tok=location.hash.slice(1)
 try{tok=tok||sessionStorage.gd;if(tok)sessionStorage.gd=tok}catch{}
 if(tok)history.replaceState(null,'','/')
+const maxWheels=5
 const paths={
+ language:"M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0M2 12h20M12 2C6.8 7 6.8 17 12 22C17.2 17 17.2 7 12 2Z",
  rings:"M12 2a10 10 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0M12 2v6m0 8v6M2 12h6m8 0h6",
  audio:"M3 10v4m4-9v14m5-17v20m5-16v12m4-8v4",
  settings:"M3 6h7m5 0h6M3 18h12m5 0h1M3 12h2m5 0h11M10 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M5 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M15 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0",
@@ -264,12 +266,11 @@ function dashboard(){
  training=null;draw=null;const p=pack(),list=p.Wheels||[];idx=Math.max(0,Math.min(idx,list.length-1))
  const r=ring()
  const count=v=>!v.Key&&v.Random?'Случайно · '+v.Random:v.Items.length+' '+(v.Kind==='sound'?['клипов','клип','клипа','клипа','клипа']:['фраз','фраза','фразы','фразы','фразы'])[v.Items.length<5?v.Items.length:0]
- page.innerHTML=`<div class="dashboard"><section class="rings">
+ page.innerHTML=`<div class="dashboard"><section class="rings ${list.length>=4?'dense':''} ${list.length>maxWheels?'legacy':''}">
  <div class="packbar"><div class="packName"><label for="packList">АКТИВНЫЙ ПАК</label><div class="picker"><select id="packList" aria-label="Активный пак">${lib.Packs.map((v,i)=>`<option value="${i}" ${i===lib.Active?'selected':''}>${esc(v.Name)}</option>`).join('')}</select></div></div>
  <details class="menu"><summary aria-label="Паки" title="Управление паками">${icon('more')}</summary><div class="pop">${btn('newPack','plus','Создать пак')+btn('import','import','Импорт пака')+btn('manage','edit','Изменить или экспортировать')}</div></details></div>
- <div class="stack wheels">${list.map((v,i)=>`<button ${Math.floor(i/3)!==Math.floor(idx/3)?'hidden':''} class="card ${idx===i?'chosen':''} ${v.Enabled?'':'muted'}" id="r${i}" aria-pressed="${idx===i}" title="${esc(v.Name)}"><span class="row"><span class="mark">${icon(v.Kind==='sound'?'audio':v.Kind,23)}</span><span class="info"><b class="ell">${esc(v.Name)}</b><small>${!v.Enabled?'Выключено':hotConflict(v.Key)||hotConflict(v.Random)?'Проверь клавишу':count(v)}</small></span>${v.Key?'<kbd>'+esc(v.Key)+'</kbd>':''}</span></button>`).join('')}</div>
- <div class="addRow">${btn('add','plus','Добавить колесо','dashed')}${list.length>3?`<div class="pager">${btn('prevPage','up','Предыдущие колёса','icon')}<small>${1+Math.floor(idx/3)} / ${Math.ceil(list.length/3)}</small>${btn('nextPage','down','Следующие колёса','icon')}</div>`:''}</div>
-
+ <div class="stack wheels">${list.map((v,i)=>`<button class="card ${idx===i?'chosen':''} ${v.Enabled?'':'muted'}" id="r${i}" aria-pressed="${idx===i}" title="${esc(v.Name)}"><span class="row"><span class="mark">${icon(v.Kind==='sound'?'audio':v.Kind,23)}</span><span class="info"><b class="ell">${esc(v.Name)}</b><small>${!v.Enabled?'Выключено':hotConflict(v.Key)||hotConflict(v.Random)?'Проверь клавишу':count(v)}</small></span>${v.Key?'<kbd>'+esc(v.Key)+'</kbd>':''}</span></button>`).join('')}</div>
+ ${list.length<maxWheels?`<div class="addRow">${btn('add','plus','Добавить колесо','dashed')}</div>`:''}
  ${r?.Kind==='sound'?`<label class="level"><span>${icon('sound',17)}Громкость клипов <b id="percent">${lib.Options.Volume}%</b></span><input type="range" min="0" max="100" value="${lib.Options.Volume}" id="volumeNow"></label>`:''}
  </section>
  ${!r?'<div class="box empty"><h2>Первое колесо</h2><p class="soft">Добавь файл с фразами или папку со звуками.</p></div>':`<section class="preview"><div class="top"><div class="inline"><h3 class="ell" title="${esc(r.Name)}">${esc(r.Name)}</h3>${btn('edit','edit','Изменить колесо','icon')}</div>
@@ -283,16 +284,11 @@ function dashboard(){
   try{await changeActive(Number(el.value))}catch(e){idx=old;error(e)}
   finally{if(el.isConnected)el.value=String(lib.Active)}
  }
- if(list.length>3){
-  for(const [name,d] of [['prevPage',-1],['nextPage',1]]){
-   const to=(Math.floor(idx/3)+d)*3
-   $('#'+name).disabled=to<0||to>=list.length
-   hit(name,()=>{stopLocal();idx=to;dashboard();$('#r'+idx).focus({preventScroll:true})})
-  }
- }
+ if(list.length>maxWheels)$('#r'+idx).scrollIntoView({block:'nearest'})
+ if(list.length<maxWheels)hit('add',()=>edit(-1))
  hit('newPack',()=>packDialog(true));hit('import',()=>$('#archive').click())
 
- hit('manage',()=>packDialog(false));hit('add',()=>edit(-1))
+ hit('manage',()=>packDialog(false))
  if(!r)return
  hit('edit',()=>edit(idx))
  hit('toggle',async()=>{
@@ -462,7 +458,7 @@ function dial(c,r,slot=-1,diameter=lib.Options.WheelSize||576){
  const g=c.getContext('2d'),items=r.Items,n=items.length,col=colors[r.Kind]
  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);g.translate(560,560);g.scale(1.75,1.75)
  const text=(s,x,y,size,color,weight=550)=>{g.font=weight+' '+size+'px Manrope,"Segoe UI",system-ui,sans-serif';g.fillStyle=color;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y)}
- function lines(s,x,y,width,max,size,color){
+ function lines(s,width,max,size){
  g.font='550 '+size+'px Manrope,"Segoe UI",system-ui,sans-serif'
  const out=[];let line=''
  for(const ch of s.trim()){
@@ -471,7 +467,7 @@ function dial(c,r,slot=-1,diameter=lib.Options.WheelSize||576){
  }
  out.push(line)
  if(out.length>max)out[max-1]=out[max-1].slice(0,-2)+'…'
- out.slice(0,max).forEach((s,i)=>text(s,x,y+(i-(Math.min(max,out.length)-1)/2)*(size+3),size,color))
+ return out.slice(0,max)
  }
  const circle=(radius,fill,stroke)=>{g.beginPath();g.arc(0,0,radius,0,2*Math.PI);g.fillStyle=fill;g.fill();g.strokeStyle=stroke;g.lineWidth=1.5;g.stroke()}
  const grad=(x,y,X,Y,...stops)=>{
@@ -485,6 +481,8 @@ function dial(c,r,slot=-1,diameter=lib.Options.WheelSize||576){
  const key=JSON.stringify([diameter,r.Kind,items.map(it=>it.Text||it.Label)])
  if(c.layoutKey!==key){
    c.rows=items.map((it,i)=>wheelRows(g,it.Text||it.Label,n,i,r.Kind==='sound',diameter))
+   c.preview=items.map(it=>lines(it.Text||it.Label,169,5,15))
+   c.firstY=-9*(Math.max(1,...c.preview.map(rows=>rows.length))-1)
    c.layoutKey=key
  }
  const sheen=grad(-200,-240,155,260,'#35333ed4','#24222acd','#17151fd4')
@@ -498,7 +496,6 @@ function dial(c,r,slot=-1,diameter=lib.Options.WheelSize||576){
   g.fillStyle=on?grad(0,-280,70,280,'#ffa9b2ef','#ff81bdea','#e572d7eb'):sheen;g.fill()
   g.save();g.lineWidth=on?3:1.5;g.strokeStyle=on?'#ffdaef':'#0e0c16';if(on){g.shadowColor='#ff4899';g.shadowBlur=23}g.stroke();g.restore()
   g.save()
-  if(!on){g.shadowColor='#100817';g.shadowBlur=4;g.shadowOffsetY=1}
   for(const row of c.rows[i])text(row.line,row.x,row.y,row.font,on?'#211621':row.number?'#ff97c2':'#fffaff',700)
   g.restore()
  })
@@ -511,7 +508,7 @@ function dial(c,r,slot=-1,diameter=lib.Options.WheelSize||576){
  const entry=items[slot]
  if(entry){
   text(modes[r.Kind].toUpperCase(),0,-57,14,'#ff98c5',700)
-  lines(entry.Text||entry.Label,0,0,169,5,15,'#fff3fa')
+  c.preview[slot].forEach((line,i)=>text(line,0,c.firstY+i*18,15,'#fff3fa'))
   text('Проверка',0,57,14,'#d2cbd8')
  }else{
   g.save();g.translate(-16,-68);g.scale(1.35,1.35)
@@ -572,6 +569,7 @@ window.onblur=()=>{if(training?.held){training.held=false;training.demo(-1)}if(r
 let loadID=0
 function edit(index,enable=false){
  const fresh=index<0
+ if(fresh&&(pack().Wheels?.length||0)>=maxWheels)throw Error('В одном паке может быть до 5 колёс')
  let r=fresh?{Name:'',Kind:'team',Key:'',Random:'',Items:[],Enabled:true}:structuredClone(pack().Wheels[index])
  if(enable)r.Enabled=true
  const token=++loadID
@@ -786,7 +784,7 @@ function paintQuad(s){
   recovered:'Прежнее назначение в микшере Windows отменено.',
   cancelled:'Автопереподключение отменено.'
  }
- $('#copyD18').disabled=cycling
+ $('#copyD19').disabled=cycling
  note.hidden=!auto.step||auto.step==='clean'||(!active&&auto.step!=='restore_pending'&&!(cycling&&auto.recovery))
  note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
  if(!note.hidden&&s.DiscordPhase===15&&auto.attempt===1&&auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))note.textContent+=' '+'Возможен один повтор не раньше чем через 30 секунд.'
@@ -888,12 +886,12 @@ function wireQuad(o){
  for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
- hit('copyD18',async()=>{
+ hit('copyD19',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels D18 · Windows x64 · 0.22.0',
+  const report=['MorphWheels D19 · Windows x64 · 0.22.0',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
-   'D18 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
+   'D19 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
   if(result)report.push('Attempt '+(result.attempt||0)+' · Recovery '+Number(!!result.recovery),
    'Set '+result.writes+' · Restore '+Number(result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'),
    'D10 '+Number(result.first)+' / '+Number(result.second)+' · Ready '+Number(result.ready))
@@ -901,7 +899,7 @@ function wireQuad(o){
   if(last)report.push('Last clip '+last.result+' · '+last.route+' · '+(last.code||'—')+' · '+last.clipMs+' ms · PTT '+last.pttHeldMs+' ms')
   try{await navigator.clipboard.writeText(report.join('\n'))}
   catch{throw Error('Скопировать не удалось. Открой «Помощь → Диагностика».')}
-  toast('Отчёт D18 скопирован')
+  toast('Отчёт D19 скопирован')
  })
  hit('copyRestart',async()=>{
   const command=await api('restart-command')
@@ -947,7 +945,7 @@ function audioPage(list,msg){
  <small id="quadNote"></small>
  <small id="discordPhase" role="status"></small>
  <small id="autoCycle" role="status" hidden></small>
- <div class="actions">${btn('copyD18','','Скопировать отчёт D18')}</div>
+ <div class="actions">${btn('copyD19','','Скопировать отчёт D19')}</div>
  <div id="restartGuide" hidden>
  <p id="explicitGuide" class="soft" hidden>Если вход по умолчанию совпадает с этим микрофоном, выбери его в Dota на 5 секунд и верни исходный микрофон.</p>
  <p id="defaultGuide" class="soft">Если в Dota выбран вход «По умолчанию», выполни команду в консоли игры. Через 5 секунд верни «По умолчанию» в настройках звука Dota, даже если статус не изменился.</p>
@@ -1102,11 +1100,11 @@ function settings(){
  hit('reset'+id,()=>{o[id]='';changed=true;capture(id,o,id,'Автоматически');updateMode()})
  }
  hit('rescan',async()=>{if(!await switchable())return;statusInfo=await api('rescan');await render()})
- hit('restore',async()=>{if(!await switchable())return;let next=editableLibrary();for(const p of (await api('defaults')).Packs){while(next.Packs.some(x=>x.Name===p.Name))p.Name+=' +';next.Packs.push(p)}await save(next)})
+ hit('restore',async()=>{if(!await switchable())return;let next=editableLibrary();for(const p of (await api('defaults')).Packs){while(next.Packs.some(x=>x.Name.trim().toLowerCase()===p.Name.toLowerCase()))p.Name+=' +';next.Packs.push(p)}await save(next)})
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D18 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D19 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>
@@ -1157,6 +1155,7 @@ function showWaiting(s){
 async function start(){
  const fonts=Promise.all([document.fonts.load('700 16px Manrope'),document.fonts.load('400 14px Manrope')]).catch(()=>{})
  if(!tok)throw Error('Запусти MorphWheels с рабочего стола для доступа к панели.')
+ $('#language').insertAdjacentHTML('afterbegin',icon('language'))
  hit('language',async()=>{
   if(busy||editing||!await switchable())return
   const Language=document.documentElement.lang==='en'?'ru':'en'

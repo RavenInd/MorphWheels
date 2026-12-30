@@ -49,7 +49,7 @@ start_app(){
  if ! kill -0 "$pid" 2>/dev/null;then
   wait "$pid" || fail "Ошибка запуска. Журнал $state/session.log"
  fi
- printf 'Открой MorphWheels. Выбери «Белый мастер». Если колёса не вызываются, запусти этот файл с --keys.\n'
+ printf 'Открой MorphWheels. Выбери «Кор». Если колёса не вызываются, запусти этот файл с --keys.\n'
 }
 verify_payload(){
  local offset

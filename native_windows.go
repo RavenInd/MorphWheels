@@ -417,7 +417,7 @@ func native(ctx context.Context, a *app) error {
 	defer func() { currentHandler = nil }()
 	proc := windowCallback
 	inst, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
-	wc := class{Icon: user("LoadIconW", inst, 101), Small: user("LoadImageW", inst, 101, 1, 16, 16, 0x8000), Proc: proc, Instance: inst, Cursor: user("LoadCursorW", 0, 32512), Name: uintptr(unsafe.Pointer(appName))}
+	wc := class{Icon: user("LoadIconW", inst, 101), Small: user("LoadImageW", inst, 101, 1, user("GetSystemMetrics", 49), user("GetSystemMetrics", 50), 0x8000), Proc: proc, Instance: inst, Cursor: user("LoadCursorW", 0, 32512), Name: uintptr(unsafe.Pointer(appName))}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	if user("RegisterClassExW", uintptr(unsafe.Pointer(&wc))) == 0 {
 		return fmt.Errorf("RegisterClassExW")

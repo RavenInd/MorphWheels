@@ -157,13 +157,15 @@ type sample struct {
 	active color.RGBA
 }
 type Dial struct {
-	English bool
-	Hint    string
-	Key     wheel.Key
-	Labels  []string
-	base    *image.RGBA
-	spans   [11][]sample
-	layout  [][]row
+	English     bool
+	Hint        string
+	Key         wheel.Key
+	Labels      []string
+	base        *image.RGBA
+	spans       [11][]sample
+	layout      [][]row
+	preview     [][]string
+	previewRows int
 }
 
 func New(k wheel.Key, labels []string) *Dial { return NewSized(k, labels, Size) }
@@ -258,6 +260,9 @@ func NewSized(k wheel.Key, labels []string, size int) *Dial {
 	for i, label := range labels {
 		d.layout = append(d.layout, sectorRows(size, n, i, label, k == wheel.Sound))
 		d.label(d.base, i, false)
+		lines := wrap(label, int(math.Round(173/scale)), 5, -int(math.Round(16/scale)))
+		d.preview = append(d.preview, lines)
+		d.previewRows = max(d.previewRows, len(lines))
 	}
 	return d
 }
@@ -427,8 +432,6 @@ func (d *Dial) label(m *image.RGBA, i int, on bool) {
 		}
 		if on {
 			c = ink
-		} else {
-			text(m, line.x, line.y+1, line.w, -line.px, line.line, rgba(0, 0, 0, 215))
 		}
 		text(m, line.x, line.y, line.w, -line.px, line.line, c)
 	}
@@ -447,17 +450,16 @@ func (d *Dial) FrameInto(m *image.RGBA, slot int, held bool) *image.RGBA {
 	size := m.Bounds().Dx()
 	scale := func(v int) int { return int(math.Round(float64(v*size) / Size)) }
 	center := func(y, w, px int, s string, c color.RGBA) { text(m, size/2, scale(y), scale(w), scale(px), s, c) }
-	a := accents[d.Key]
+	// Reserve the same text area for every phrase in this wheel.
+	center(253, 148, -13, d.channel(), accents[d.Key])
 	if slot > 0 && slot <= len(d.Labels) {
 		for _, p := range d.spans[slot] {
 			q := m.Pix[p.offset : p.offset+4]
 			q[0], q[1], q[2], q[3] = p.active.R, p.active.G, p.active.B, p.active.A
 		}
 		d.label(m, slot-1, true)
-		center(253, 148, -13, d.channel(), a)
-		lines := wrap(d.Labels[slot-1], scale(173), 5, scale(-16))
-		for i, l := range lines {
-			center(326-(len(lines)-1)*10+20*i, 173, -16, l, paper)
+		for i, l := range d.preview[slot-1] {
+			center(326-(d.previewRows-1)*10+20*i, 173, -16, l, paper)
 		}
 		hint := "Отпусти клавишу"
 		if d.English {
@@ -468,7 +470,6 @@ func (d *Dial) FrameInto(m *image.RGBA, slot int, held bool) *image.RGBA {
 		}
 		center(395, 146, 14, hint, slate)
 	} else {
-		center(272, 174, -13, d.channel(), a)
 		main, sub := "Удерживай", "F8   /   F10   /   F11"
 		if d.English {
 			main = "Hold"
@@ -484,7 +485,7 @@ func (d *Dial) FrameInto(m *image.RGBA, slot int, held bool) *image.RGBA {
 			}
 		}
 		center(330, 210, -30, main, paper)
-		center(367, 182, 15, sub, slate)
+		center(395, 146, 14, sub, slate)
 	}
 	return m
 }

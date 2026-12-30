@@ -91,7 +91,7 @@ var notify = windows.NewLazySystemDLL("shell32.dll").NewProc("Shell_NotifyIconW"
 
 func tray(h uintptr, op uintptr) bool {
 	inst, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
-	n := notifyIcon{Window: h, ID: 1, Flags: 7, Msg: 0x8051, Icon: user("LoadImageW", inst, 101, 1, 16, 16, 0x8000)}
+	n := notifyIcon{Window: h, ID: 1, Flags: 7, Msg: 0x8051, Icon: user("LoadImageW", inst, 101, 1, user("GetSystemMetrics", 49), user("GetSystemMetrics", 50), 0x8000)}
 	n.Size = uint32(unsafe.Sizeof(n))
 	t, _ := windows.UTF16FromString("MorphWheels · Dota 2")
 	copy(n.Tip[:], t)

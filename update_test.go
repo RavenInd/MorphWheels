@@ -41,7 +41,7 @@ func TestUpdateExit(t *testing.T) {
 	if err := waitForUpdateExit(updatePlan{}, no, no, unexpected, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, digest := range []string{d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, ""} {
+	for _, digest := range []string{d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest, ""} {
 		p := updatePlan{installed: true, replace: digest}
 		if err := waitForUpdateExit(p, no, no, unexpected, time.Second, 0); err == nil {
 			t.Fatal("game is open")

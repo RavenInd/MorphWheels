@@ -132,3 +132,25 @@ func TestConcurrentLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestStableCenterOnHover(t *testing.T) {
+	for _, size := range []int{480, 576, 800} {
+		d := NewSized(wheel.Team, []string{"GG", "GG " + strings.Repeat("команда ", 14)}, size)
+		d.Hint = "Чат · ENTER"
+		if d.previewRows != len(d.preview[1]) || d.previewRows < 3 {
+			t.Fatal("expected a multiline preview")
+		}
+		idle, short, long := d.Frame(0, true), d.Frame(1, true), d.Frame(2, true)
+		// Compare the inner header and hint. No text in these bands should
+		// move or change its truncation when entering or leaving a sector.
+		for _, band := range [][2]int{{237, 263}, {379, 401}} {
+			for y := band[0] * size / Size; y < band[1]*size/Size; y++ {
+				for x := 265 * size / Size; x < 375*size/Size; x++ {
+					if idle.RGBAAt(x, y) != short.RGBAAt(x, y) || idle.RGBAAt(x, y) != long.RGBAAt(x, y) {
+						t.Fatalf("moving caption at size %d, %d,%d", size, x, y)
+					}
+				}
+			}
+		}
+	}
+}

@@ -23,8 +23,8 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   D18   •   Windows x64"
-VIProductVersion "${VER}.18"
+BrandingText "MorphWheels  ${VER}   •   D19   •   Windows x64"
+VIProductVersion "${VER}.19"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
@@ -274,7 +274,7 @@ Section "-Setup"
   WriteRegStr HKCU "${ARP}" "DisplayName" "MorphWheels"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VER}"
   WriteRegStr HKCU "${ARP}" "Publisher" "MorphWheels"
-  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\MorphWheels.exe,0"
+  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\MorphWheels.exe,-101"
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP}" "NoRepair" 1

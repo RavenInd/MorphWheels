@@ -147,7 +147,7 @@ func (s *Studio) store(l Library) error {
 		return errors.New("Используй локальное воспроизведение")
 	}
 	l.Revision++
-	next, err := compile(l)
+	next, err := compileExisting(l, old.Packs)
 	if err != nil {
 		return err
 	}

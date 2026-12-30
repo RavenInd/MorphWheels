@@ -41,6 +41,7 @@ const (
 	d15Digest = "c8cdfccc9746d3ab9583c1c4f78b0b73faff718c2a8d6d1a6d498f7a437e31e5"
 	d16Digest = "0515ff7c120aae817dbbfa3121a7f3575203765c77c851ab6b619a62d5f8f977"
 	d17Digest = "f8ce180649bccafb0874ce3999a5e999d2a53243f03fa390c6342b1936a69fdc"
+	d18Digest = "363a7f3debf033a2164be294894783ec90cd5afc6968ba4960df18eda7af3639"
 )
 
 func previousPreview(dir string) string {
@@ -59,7 +60,7 @@ func previousPreview(dir string) string {
 
 func knownPreview(digest string) bool {
 	switch digest {
-	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest:
+	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest:
 		return true
 	}
 	return false

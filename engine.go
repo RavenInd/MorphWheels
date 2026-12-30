@@ -95,7 +95,7 @@ func (a *app) begin(hot string, p wheel.Point) bool {
 	}
 	d := a.cache[m.index]
 	if d == nil {
-		if len(a.cache) >= 4 {
+		if len(a.cache) >= maxWheels {
 			clear(a.cache)
 			clear(a.dial)
 		}

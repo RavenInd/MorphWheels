@@ -21,6 +21,7 @@ import (
 
 const version = "0.22.0"
 const maxLibrary = 96 << 20
+const maxWheels = 5
 
 //go:embed examples/*.md packs/*/audio/*.wav
 var builtins embed.FS
@@ -56,6 +57,7 @@ type Preferences struct {
 type Library struct {
 	Version, Revision, Active int
 	Packs                     []Profile
+	RolePackNames             bool
 	Options                   Preferences
 }
 type mapping struct {
@@ -128,8 +130,46 @@ func inputDefaults(o *Preferences) {
 func activePreset(o Preferences) bool {
 	return o.InputPreset && o.AutoPTT && o.TextMode == "send"
 }
+
+const (
+	supportPack = "Саппорт"
+	corePack    = "Кор"
+)
+
+// Restore appended " +" to a second copy of each original pack. Prefer that
+// copy, leave the other one intact and never displace a user-chosen name.
+func migrateRolePackNames(l *Library) {
+	if l.RolePackNames {
+		return
+	}
+	l.RolePackNames = true
+	byName := make(map[string]int, len(l.Packs))
+	for i, p := range l.Packs {
+		key := strings.ToLower(strings.TrimSpace(p.Name))
+		if _, exists := byName[key]; exists {
+			return // Let compile reject an already invalid library.
+		}
+		byName[key] = i
+	}
+	rename := func(name string, legacy ...string) {
+		if _, taken := byName[strings.ToLower(name)]; taken {
+			return
+		}
+		for _, suffix := range []string{" +", ""} {
+			for _, old := range legacy {
+				if i, ok := byName[old+suffix]; ok {
+					l.Packs[i].Name = name
+					return
+				}
+			}
+		}
+	}
+	rename(supportPack, "чёрный мастер", "черный мастер")
+	rename(corePack, "белый мастер")
+}
+
 func defaults() (Library, error) {
-	l := Library{Version: 1, Revision: 1, Options: Preferences{WheelSize: render.DefaultDiameter, Volume: 80, Before: 250, After: 300, Interval: 1200}}
+	l := Library{Version: 1, Revision: 1, RolePackNames: true, Options: Preferences{WheelSize: render.DefaultDiameter, Volume: 80, Before: 250, After: 300, Interval: 1200}}
 	inputDefaults(&l.Options)
 	for _, id := range []string{"black", "white"} {
 		md, e := builtins.ReadFile("examples/" + id + ".md")
@@ -140,7 +180,7 @@ func defaults() (Library, error) {
 		if e != nil {
 			return l, e
 		}
-		p := Profile{Name: map[string]string{"black": "Чёрный мастер", "white": "Белый мастер"}[id]}
+		p := Profile{Name: map[string]string{"black": supportPack, "white": corePack}[id]}
 		team := Ring{Name: "Чат союзников", Kind: "team", Key: "F10", Random: "F9", Enabled: true}
 		for _, v := range lines {
 			team.Items = append(team.Items, Entry{Text: v, Label: stockLabels[v], Gain: 100})
@@ -199,9 +239,16 @@ func clean(s string, n int) bool {
 	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= n && !strings.ContainsAny(s, "\u2028\u2029") && strings.IndexFunc(s, unicode.IsControl) < 0
 }
 func validProfile(p Profile) (map[string]mapping, error) {
+	return validateWheels(p, maxWheels)
+}
+
+func validateWheels(p Profile, limit int) (map[string]mapping, error) {
 	keys := map[string]mapping{}
-	if strings.TrimSpace(p.Name) == "" || !clean(p.Name, 58) || len(p.Wheels) > 32 {
-		return nil, errors.New("Проверь название пака и лимит в 32 колеса")
+	if len(p.Wheels) > limit {
+		return nil, errors.New("В одном паке может быть до 5 колёс")
+	}
+	if strings.TrimSpace(p.Name) == "" || !clean(p.Name, 58) {
+		return nil, errors.New("Проверь название пака")
 	}
 	for i, r := range p.Wheels {
 		if r.channel() == 0 || strings.TrimSpace(r.Name) == "" || !clean(r.Name, 58) || len(r.Items) < 1 || len(r.Items) > 10 {
@@ -251,6 +298,12 @@ var micEndpoint = regexp.MustCompile(`(?i)^\{0\.0\.1\.00000000\}\.\{[0-9a-f]{8}-
 var speakerEndpoint = regexp.MustCompile(`(?i)^\{0\.0\.0\.00000000\}\.\{[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}$`)
 
 func compile(l Library) (*session, error) {
+	return compileExisting(l, nil)
+}
+
+// Old libraries allowed 32 wheels. Keep their bindings working without
+// allowing new oversized packs or growth of a grandfathered pack.
+func compileExisting(l Library, previous []Profile) (*session, error) {
 	if l.Version != 1 || len(l.Packs) > 32 || l.Active < 0 || l.Active >= len(l.Packs) {
 		return nil, errors.New("Версия или список паков не поддерживается")
 	}
@@ -306,7 +359,16 @@ func compile(l Library) (*session, error) {
 			return nil, fmt.Errorf("Повторяется название пака «%s»", p.Name)
 		}
 		names[name] = true
-		keys, e := validProfile(p)
+		limit := maxWheels
+		if len(p.Wheels) > limit {
+			for _, old := range previous {
+				if strings.EqualFold(strings.TrimSpace(old.Name), strings.TrimSpace(p.Name)) {
+					limit = min(32, max(maxWheels, len(old.Wheels)))
+					break
+				}
+			}
+		}
+		keys, e := validateWheels(p, limit)
 		if e != nil {
 			return nil, e
 		}
@@ -337,6 +399,7 @@ func loadLibrary(file string) (*session, error) {
 	if err := json.Unmarshal(b, &l); err != nil {
 		return nil, err
 	}
+	migrateRolePackNames(&l)
 	if !l.Options.GameSetup && !l.Options.InputConfirmed && !l.Options.InputPreset && l.Options.TextMode == "local" && !l.Options.AutoPTT && !l.Options.LocalPTT {
 		inputDefaults(&l.Options)
 	}
@@ -358,7 +421,7 @@ func loadLibrary(file string) (*session, error) {
 			}
 		}
 	}
-	return compile(l)
+	return compileExisting(l, l.Packs)
 }
 func writeAtomic(file string, b []byte) error {
 	dir := filepath.Dir(file)

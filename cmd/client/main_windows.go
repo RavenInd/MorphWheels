@@ -258,7 +258,7 @@ func view(url string, fresh bool) error {
 		return win("DefWindowProcW", h, m, w, l)
 	})
 	inst, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
-	c := wc{Icon: win("LoadIconW", inst, 101), Small: win("LoadImageW", inst, 101, 1, 16, 16, 0x8000), Name: str(name), Instance: inst, Proc: proc, Cursor: win("LoadCursorW", 0, 32512), Brush: blackBrush()}
+	c := wc{Icon: win("LoadIconW", inst, 101), Small: win("LoadImageW", inst, 101, 1, win("GetSystemMetrics", 49), win("GetSystemMetrics", 50), 0x8000), Name: str(name), Instance: inst, Proc: proc, Cursor: win("LoadCursorW", 0, 32512), Brush: blackBrush()}
 	c.Size = uint32(unsafe.Sizeof(c))
 	if win("RegisterClassExW", uintptr(unsafe.Pointer(&c))) == 0 {
 		return errors.New("Ошибка регистрации окна MorphWheels")
@@ -281,6 +281,12 @@ func view(url string, fresh bool) error {
 		uintptr(int(work.L)+(dx-width)/2), uintptr(int(work.T)+(dy-height)/2), uintptr(width), uintptr(height), 0, 0, inst, 0)
 	if h == 0 {
 		return errors.New("Ошибка создания окна MorphWheels")
+	}
+	// Set the two window icons explicitly for the title bar and Alt+Tab.
+	for kind, icon := range []uintptr{c.Small, c.Icon} {
+		if icon != 0 {
+			win("SendMessageW", h, 0x0080, uintptr(kind), icon) // WM_SETICON
+		}
 	}
 	if dark := windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute"); dark.Find() == nil {
 		flag := uint32(1)
