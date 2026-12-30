@@ -19,8 +19,8 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   D13   •   Windows x64"
-VIProductVersion "${VER}.13"
+BrandingText "MorphWheels  ${VER}   •   D14   •   Windows x64"
+VIProductVersion "${VER}.14"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
@@ -35,6 +35,7 @@ Var Link
 Var ResultText
 Var Lock
 Var RemovalLock
+Var UpdateLock
 !define MUI_ICON "..\brand\MorphWheels.ico"
 !define MUI_UNICON "..\brand\MorphWheels.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "panel.bmp"
@@ -42,7 +43,7 @@ Var RemovalLock
 !define MUI_ABORTWARNING
 !define MUI_PAGE_HEADER_TEXT "Установка MorphWheels"
 !define MUI_PAGE_HEADER_SUBTEXT "По умолчанию выбор фразы отправляет текст или открывает микрофон."
-!define MUI_COMPONENTSPAGE_TEXT_TOP "Закрой Dota 2 и MorphWheels в трее. Паки, клавиши и настроенный микрофон сохранятся. При первой установке выбери вход после запроса Windows."
+!define MUI_COMPONENTSPAGE_TEXT_TOP "Сохрани изменения и закрой Dota 2. При обновлении мастер сам закроет MorphWheels. Паки, клавиши и настроенный микрофон сохранятся."
 !define MUI_COMPONENTSPAGE_TEXT_COMPLIST "Компоненты"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ChoicesReady
 !insertmacro MUI_PAGE_COMPONENTS
@@ -81,6 +82,7 @@ Var RemovalLock
 
 Function .onInit
   !insertmacro scope
+  StrCpy $UpdateLock 0
   StrCpy $Mic ""
   StrCpy $Startup 0
   StrCpy $Steam 0
@@ -181,17 +183,32 @@ SectionEnd
 Section "Ярлык на рабочем столе" DESK
   StrCpy $Link "desk"
 SectionEnd
+; The launcher and watcher must stay idle between both ExecWait calls.
+Function ReleaseUpdate
+  ${If} $UpdateLock != 0
+    System::Call 'kernel32::CloseHandle(p $UpdateLock)'
+    StrCpy $UpdateLock 0
+  ${EndIf}
+FunctionEnd
 Section "-Setup"
-  DetailPrint "Проверяем WebView2 и настраиваем MorphWheels…"
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\MorphWheels.Updating.${VER}") p .r0'
+  StrCpy $UpdateLock $0
+  ${If} $UpdateLock == 0
+    SetErrorLevel 1
+    Abort "Не удалось приостановить запуск MorphWheels. Повтори установку."
+  ${EndIf}
+  DetailPrint "Проверяем файлы и закрываем MorphWheels…"
   ClearErrors
   ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=prepare' $0
   IfErrors cannotRun
   StrCmp $0 0 success
   SetErrorLevel 1
+  Call ReleaseUpdate
   Abort "Установка не завершена. Устрани причину ошибки и запусти мастер снова."
   cannotRun:
   MessageBox MB_ICONSTOP "Не удалось запустить модуль установки."
   SetErrorLevel 1
+  Call ReleaseUpdate
   Abort
   success:
   SetOutPath "$INSTDIR"
@@ -223,6 +240,7 @@ Section "-Setup"
     StrCpy $ResultText "Клиент установлен. Настройка микрофона не завершена. Закрой клиент и открой «Пуск → Настройка микрофона MorphWheels»."
   ${ElseIf} $0 != 0
     SetErrorLevel 1
+    Call ReleaseUpdate
     Abort "Пакет зарегистрирован. Повтори установку для завершения настройки или удали приложение через параметры Windows."
   ${ElseIf} $Mic != ""
     StrCpy $ResultText "Клиент и эффект установлены. В Dota 2 выбери тот же микрофон. Авто-PTT управляется в разделе «Дополнительно → Чат и PTT»."
@@ -233,8 +251,10 @@ Section "-Setup"
   regerror:
     MessageBox MB_ICONSTOP "Файлы установлены, но не удалось зарегистрировать удаление в Windows. Повтори установку."
     SetErrorLevel 1
+    Call ReleaseUpdate
     Abort
   done:
+  Call ReleaseUpdate
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN

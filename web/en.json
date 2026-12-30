@@ -1,9 +1,9 @@
 {
   "Возвращаем вход Dota в микшере Windows.": "Restoring Dota’s input in the Windows volume mixer.",
   "Возможен один повтор не раньше чем через 30 секунд.": "One retry is possible after at least 30 seconds.",
-  "Скопировать отчёт D13": "Copy D13 report",
+  "Скопировать отчёт D14": "Copy D14 report",
   "Скопировать не удалось. Открой «Помощь → Диагностика».": "Copy failed. Open Help → Diagnostics.",
-  "Отчёт D13 скопирован": "D13 report copied",
+  "Отчёт D14 скопирован": "D14 report copied",
   "Автоматически переподключаем микрофон Dota. Подожди до 15 секунд.": "Reconnecting the Dota microphone automatically. Allow up to 15 seconds.",
   "Два перезапуска подтверждены. Вход в микшере возвращён.": "Two restarts confirmed. Mixer input restored.",
   "Вход в микшере возвращён. Перезапуск Dota не подтверждён.": "Mixer input restored. Dota microphone restart unconfirmed.",

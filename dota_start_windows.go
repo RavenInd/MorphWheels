@@ -63,7 +63,7 @@ func watchDota() error {
 	for watcherEnabled(exe) {
 		// Stay available if the user cancels removal. A successful uninstall
 		// deletes the Run entry and the normal loop condition ends the watcher.
-		if removalPending() {
+		if launchBlocked() {
 			time.Sleep(140 * time.Millisecond)
 			continue
 		}

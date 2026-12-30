@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func askDialog(text string) bool {
@@ -28,20 +29,18 @@ func installation(remove bool, flags string) error {
 	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
 	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
 	micShortcut := filepath.Join(filepath.Dir(shortcut), "Настройка микрофона MorphWheels.lnk")
-	if !remove && isStudioOnline() {
+	if !remove && flags != "prepare" && isStudioOnline() {
 		return fmt.Errorf("Заверши MorphWheels через значок в трее и повтори попытку")
 	}
 	if remove {
 		if !strings.EqualFold(filepath.Dir(src), dest) {
 			return fmt.Errorf("Запусти удаление из установленной папки")
 		}
-		lock, lockErr := windows.CreateMutex(nil, false, wide(removalName))
-		if lock != 0 {
-			defer windows.CloseHandle(lock)
+		release, err := beginClientShutdown()
+		if err != nil {
+			return err
 		}
-		if lock == 0 || (lockErr != nil && lockErr != windows.ERROR_ALREADY_EXISTS) {
-			return errors.New("Не удалось запросить завершение MorphWheels")
-		}
+		defer release()
 		path := filepath.Join(base, "GachiDuo", policyFile)
 		if !dotaClosed() && (!policyPending(path) || isStudioOnline()) {
 			return errors.New("Сначала закрой Dota 2, затем повтори удаление")
@@ -150,14 +149,34 @@ func installation(remove bool, flags string) error {
 	if err := installRuntime(); err != nil {
 		return fmt.Errorf("Не удалось подготовить Microsoft WebView2. Проверь подключение к интернету или установи WebView2 Evergreen. %w", err)
 	}
-	if !dotaClosed() || isStudioOnline() {
-		return fmt.Errorf("Закрой Dota 2 и MorphWheels и повтори попытку")
+	if !dotaClosed() {
+		return errors.New("Закрой Dota 2 перед установкой")
 	}
+	var plan updatePlan
 	if prepare {
-		if priorHash := previousPreview(dest); priorHash != "" {
-			if err := upgradePreview(filepath.Dir(src), dest, priorHash); err != nil {
+		plan, err = planUpdate(filepath.Dir(src), dest)
+		if err != nil {
+			return err
+		}
+		if plan.installed {
+			release, err := beginClientShutdown()
+			if err != nil {
 				return err
 			}
+			defer release()
+			idle := func() bool { return removalIdle(dest, false) }
+			legacy := func() { closeLegacyWindow(filepath.Join(dest, "MorphWheels.exe")) }
+			if err = waitForUpdateExit(plan, dotaClosed, idle, legacy, 15*time.Second, 200*time.Millisecond); err != nil {
+				return err
+			}
+		}
+	}
+	if !dotaClosed() || isStudioOnline() {
+		return errors.New("Dota 2 или MorphWheels снова запущены. Повтори установку")
+	}
+	if plan.replace != "" {
+		if err := upgradePreview(filepath.Dir(src), dest, plan.replace); err != nil {
+			return err
 		}
 	}
 	path, e := ensureBundle(filepath.Dir(src), local)

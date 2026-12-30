@@ -33,6 +33,12 @@ func previewDigest(dir string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+const (
+	d11Digest = "fc0af15c1cca897a53f250e9f0c5caba20c4cf8c19725c562f75913d3f312fde"
+	d12Digest = "3a42ef14c6e0bc4e677b098abe5afa18ba753e7195e5ebe5bd020a98768b2380"
+	d13Digest = "ed61b6fe1ac1c0426be9347ac60b1ec084ffc039070f03046a5993e845ce6f70"
+)
+
 func previousPreview(dir string) string {
 	if audioPackagePin != "" || version != "0.22.0" {
 		return ""
@@ -42,8 +48,7 @@ func previousPreview(dir string) string {
 		return ""
 	}
 	switch digest {
-	case "3a42ef14c6e0bc4e677b098abe5afa18ba753e7195e5ebe5bd020a98768b2380", // D12
-		"fc0af15c1cca897a53f250e9f0c5caba20c4cf8c19725c562f75913d3f312fde": // D11
+	case d11Digest, d12Digest, d13Digest:
 		return digest
 	}
 	return ""
@@ -91,4 +96,34 @@ func replacePreview(src, dest, expected string, rename func(string, string) erro
 		}
 	}
 	return nil
+}
+
+// A missing destination is a fresh install. Do not signal a client for a
+// different or modified package. A repair of this exact build is eligible.
+type updatePlan struct {
+	installed bool
+	replace   string
+}
+
+func planUpdate(src, dest string) (updatePlan, error) {
+	if _, err := os.Lstat(dest); os.IsNotExist(err) {
+		return updatePlan{}, nil
+	} else if err != nil {
+		return updatePlan{}, err
+	}
+	if prior := previousPreview(dest); prior != "" {
+		return updatePlan{installed: true, replace: prior}, nil
+	}
+	current, err := previewDigest(dest)
+	if err != nil {
+		return updatePlan{}, fmt.Errorf("Не удалось проверить установленную версию. %w", err)
+	}
+	incoming, err := previewDigest(src)
+	if err != nil {
+		return updatePlan{}, err
+	}
+	if incoming != current {
+		return updatePlan{}, fmt.Errorf("В папке %s обнаружены файлы неизвестной версии. Приложение и файлы оставлены без изменений", dest)
+	}
+	return updatePlan{installed: true}, nil
 }

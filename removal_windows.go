@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,8 +15,24 @@ import (
 // Its lifetime is the signal, including when either process exits abnormally.
 const removalName = "Local\\MorphWheels.Removing." + version
 
-func removalPending() bool {
-	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, wide(removalName))
+// The installer only blocks new launches until the finish page. It sends
+// the exit request separately, after validating the installed payload.
+const updateName = "Local\\MorphWheels.Updating." + version
+
+func beginClientShutdown() (func(), error) {
+	h, err := windows.CreateMutex(nil, false, wide(removalName))
+	if h == 0 || (err != nil && err != windows.ERROR_ALREADY_EXISTS) {
+		if h != 0 {
+			windows.CloseHandle(h)
+		}
+		return nil, errors.New("Не удалось запросить завершение MorphWheels")
+	}
+	return func() { windows.CloseHandle(h) }, nil
+}
+func removalPending() bool { return mutexPresent(removalName) }
+func launchBlocked() bool  { return removalPending() || mutexPresent(updateName) }
+func mutexPresent(name string) bool {
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, wide(name))
 	if err != nil {
 		return false
 	}
@@ -28,7 +45,7 @@ func installedClient() bool {
 	return err == nil && filepath.IsAbs(local) && strings.EqualFold(exe, installedLauncher())
 }
 
-func removingInstalledClient() bool { return installedClient() && removalPending() }
+func removingInstalledClient() bool { return installedClient() && launchBlocked() }
 
 // Request the ordinary tray exit, including PTT release and voice cleanup.
 // A configuration dialog can temporarily veto the request. Retry on the next tick.
@@ -76,4 +93,41 @@ func removalIdle(dest string, includeWatcher bool) bool {
 }
 func awaitRemovalIdle(dest string, includeWatcher bool) error {
 	return waitForExit(func() bool { return removalIdle(dest, includeWatcher) }, 15*time.Second, 150*time.Millisecond)
+}
+
+// Target the installed backend's hidden overlay window, never a matching
+// title, the WebView host, a different installation or a process by name.
+func closeLegacyWindow(exe string) {
+	className := wide("MorphWheelsWheelLab")
+	var after uintptr
+	for i := 0; i < 64; i++ {
+		w, _, _ := userProcedure("FindWindowExW").Call(0, after, uintptr(unsafe.Pointer(className)), 0)
+		if w == 0 || w == after {
+			return
+		}
+		after = w
+		if closeInstalledWindow(windows.HWND(w), exe) {
+			return
+		}
+	}
+}
+func closeInstalledWindow(hwnd windows.HWND, exe string) bool {
+	var pid, again uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil || pid == 0 || pid == uint32(os.Getpid()) {
+		return false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var path [32768]uint16
+	n := uint32(len(path))
+	if windows.QueryFullProcessImageName(h, 0, &path[0], &n) != nil || !strings.EqualFold(windows.UTF16ToString(path[:n]), exe) {
+		return false
+	}
+	if _, err = windows.GetWindowThreadProcessId(hwnd, &again); err != nil || pid != again {
+		return false
+	}
+	return user("PostMessageW", uintptr(hwnd), 0x10, 0, 0) != 0 // WM_CLOSE -> requestExit(false)
 }
