@@ -8,87 +8,60 @@ import (
 	"path/filepath"
 )
 
-// A single writer across setup and the client. The usual "is it online?"
-// check alone leaves a window for autostart between reading and renaming.
-func installedLibrary(remove bool) error {
-	root, e := os.UserConfigDir()
-	if e != nil {
-		return e
-	}
-	file := filepath.Join(root, "GachiDuo", "library.json")
+var errLibraryPath = errors.New("Неизвестный тип файла библиотеки")
+
+// Hold the same exclusive port as Studio while installing or publishing.
+func withLibraryLock(fn func() error) error {
 	ln, e := net.Listen("tcp4", "127.0.0.1:47381")
 	if e != nil {
 		return errors.New("Закрой MorphWheels и повтори установку или удаление")
 	}
 	defer ln.Close()
-	if e = serviceLibrary(file, remove); e != nil {
-		return fmt.Errorf("Не удалось обновить библиотеку. Личные паки сохранены. %w", e)
-	}
-	return nil
+	return fn()
 }
 
-// Keep the two generations independent. In particular a user pack present
-// only in .bak must never be lost to a copy of the current generation.
-func serviceLibrary(file string, remove bool) error {
-	for _, path := range []string{file, file + ".bak"} {
-		st, e := os.Lstat(path)
-		if os.IsNotExist(e) {
-			continue
-		}
-		if e != nil {
-			return e
-		}
-		if !st.Mode().IsRegular() {
-			return errors.New("Неизвестный тип файла библиотеки")
-		}
-		old, e := loadLibrary(path)
-		if e != nil {
-			// Keep unreadable historical backups intact for recovery.
-			if path != file {
-				continue
-			}
-			return e
-		}
-		var next Library
-		if remove {
-			if old.lib.fromSlots && old.lib.StockVersion == 0 {
-				continue
-			}
-			next, e = personalOnly(old.lib)
-		} else {
-			if old.lib.StockVersion == stockVersion && !old.lib.retiredStock {
-				continue
-			}
-			updated, err := upgradeStock(old)
-			if err != nil {
-				return err
-			}
-			next, e = compactLibrary(updated.lib)
-		}
-		if e != nil {
-			return e
-		}
-		if remove {
-			next.Revision++
-		}
-		// Keep a recoverable second copy of the personal data on first upgrade.
-		// Existing backups are migrated separately, never replaced with the main library.
-		if !remove && path == file {
-			if _, err := os.Lstat(file + ".bak"); os.IsNotExist(err) {
-				if err = atomicWrite(file+".bak", func(f *os.File) error { return writeLibraryJSON(f, next) }); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			}
-		}
-		// A validated temporary file is flushed before replacing a generation.
-		// If interrupted between files, running setup again completes the other.
-		if e = atomicWrite(path, func(f *os.File) error { return writeLibraryJSON(f, next) }); e != nil {
-			return e
-		}
+func installedLibrary() error {
+	root, e := os.UserConfigDir()
+	if e != nil {
+		return e
 	}
-	return nil
+	return withLibraryLock(func() error {
+		if err := serviceLibrary(filepath.Join(root, "GachiDuo", "library.json"), false); err != nil {
+			return fmt.Errorf("Не удалось обновить библиотеку. Личные паки сохранены. %w", err)
+		}
+		return nil
+	})
+}
+
+func serviceLibrary(file string, remove bool) error {
+	plan, err := prepareLibraryChange(file, remove)
+	if err != nil {
+		return err
+	}
+	defer plan.close()
+	return plan.publish(os.Rename)
+}
+
+// Preserve the two generations independently, including personal profiles
+// that exist only in the previous revision.
+func changedLibrary(old *session, remove bool) (*Library, error) {
+	if remove {
+		if old.lib.fromSlots && old.lib.StockVersion == 0 {
+			return nil, nil
+		}
+		next, err := personalOnly(old.lib)
+		next.Revision++
+		return &next, err
+	}
+	if old.lib.StockVersion == stockVersion && !old.lib.retiredStock {
+		return nil, nil
+	}
+	updated, err := upgradeStock(old)
+	if err != nil {
+		return nil, err
+	}
+	next, err := compactLibrary(updated.lib)
+	return &next, err
 }
 
 func personalOnly(l Library) (Library, error) {
@@ -114,4 +87,23 @@ func personalOnly(l Library) (Library, error) {
 		next.Packs = append(next.Packs, p)
 	}
 	return next, nil
+}
+
+// Validate and stage both generations before touching Steam, the microphone
+// or login entries. A damaged file is never silently repaired by uninstall.
+func removalLibrary(file string, keep func(error) bool) (*libraryPlan, error) {
+	plan, err := prepareLibraryChange(file, true)
+	if err != nil && keep(err) {
+		return nil, nil
+	}
+	return plan, err
+}
+
+// The installed program can already contain the new files. Retain the old
+// bundle and the resume mode until migration has succeeded, including retries.
+func finalizeUpdate(file string, retire func() error) error {
+	if err := serviceLibrary(file, false); err != nil {
+		return fmt.Errorf("Не удалось обновить библиотеку. Повтори установку тем же установщиком. %w", err)
+	}
+	return retire()
 }

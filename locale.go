@@ -44,6 +44,11 @@ func (s *Studio) english() bool {
 }
 
 func englishStatus(v string) string {
+	if msg, trace, ok := strings.Cut(v, " · Route "); ok && strings.HasPrefix(msg, "Ошибка звука · MW12 · ") {
+		if text := catalog()[msg]; text != "" {
+			return text + " · Route " + trace
+		}
+	}
 	if text := catalog()[v]; text != "" {
 		return text
 	}

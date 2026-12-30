@@ -370,15 +370,36 @@ func compileExisting(l Library, previous []Profile) (*session, error) {
 	}
 	return s, nil
 }
+
+// A missing primary may be the result of a crash during recovery. Only
+// initialize defaults when neither generation exists. Read-only callers
+// (including the Windows launch preflight) must not rotate the backup.
 func loadLibrary(file string) (*session, error) {
-	f, e := os.Open(file)
-	if os.IsNotExist(e) {
+	s, err := readLibraryFile(file)
+	if !os.IsNotExist(err) {
+		return s, err
+	}
+	s, err = readLibraryFile(file + ".bak")
+	if os.IsNotExist(err) {
 		l, e := defaults()
 		if e != nil {
 			return nil, e
 		}
 		return compile(l)
 	}
+	return s, err
+}
+
+// Never fall back while inspecting a particular generation.
+func readLibraryFile(file string) (*session, error) {
+	st, err := os.Lstat(file)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errLibraryPath
+	}
+	f, e := os.Open(file)
 	if e != nil {
 		return nil, e
 	}
@@ -439,27 +460,36 @@ func writeAtomic(file string, b []byte) error {
 	return atomicWrite(file, func(f *os.File) error { _, e := f.Write(b); return e })
 }
 func atomicWrite(file string, write func(*os.File) error) error {
-	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	tmp, err := stageWrite(file, write)
+	if err != nil {
 		return err
 	}
-	f, e := os.CreateTemp(dir, ".gd-*")
-	if e != nil {
-		return e
+	defer os.Remove(tmp)
+	return os.Rename(tmp, file)
+}
+
+// Return a closed, synced sibling. The caller owns cleanup until publication.
+func stageWrite(file string, write func(*os.File) error) (string, error) {
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
 	}
-	defer os.Remove(f.Name())
-	e = write(f)
-	if e == nil {
-		e = f.Sync()
+	f, err := os.CreateTemp(dir, ".gd-*")
+	if err != nil {
+		return "", err
 	}
-	c := f.Close()
-	if e == nil {
-		e = c
+	err = write(f)
+	if err == nil {
+		err = f.Sync()
 	}
-	if e != nil {
-		return e
+	if c := f.Close(); err == nil {
+		err = c
 	}
-	return os.Rename(f.Name(), file)
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
 }
 func saveLibrary(file string, l Library) error {
 	return persistLibrary(file, l, true)

@@ -33,7 +33,7 @@ def check(page,url):
     page.route('**/usb-test',usb_test)
     def status(route):
         reply=route.fetch().json()
-        route.fulfill(json={**reply, 'AutoCycle':q.get('report'),'CaptureRoute':dict(sessions=3,effects=2,targeted=1),'LastClip':dict(result='complete',route='session',clipMs=1050,pttHeldMs=1450), 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
+        route.fulfill(json={**reply, 'AutoCycle':q.get('report'),'VoiceResult':'01:02:03 · MW12 · Private test · Route 15 · Sessions 2 · SFX 1 · Reconnect one_restart #2','CaptureRoute':dict(sessions=3,effects=2,targeted=1),'LastClip':dict(result='complete',route='session',clipMs=1050,pttHeldMs=1450), 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
     page.route('**/status',status)
     mic='{0.0.1.00000000}.{10000000-1111-2222-3333-444444444444}'
     output='{0.0.0.00000000}.{20000000-1111-2222-3333-444444444444}'
@@ -58,7 +58,7 @@ def check(page,url):
     page.wait_for_selector('#wheel')
     assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
     expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
-    expect(page.locator('#buildTag')).to_have_text('v0.22.0.29')
+    expect(page.locator('#buildTag')).to_have_text('v0.22.0.30')
     assert page.locator('#packList option').all_text_contents()==['Саппорт','Кор','Комментатор']
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
@@ -153,7 +153,9 @@ def check(page,url):
         assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedAudioReport')
         assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedAudioReport')
         assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedAudioReport')
-        assert 'MorphWheels 0.22.0.29' in page.evaluate('window.copiedAudioReport')
+        assert 'Last MW12 · Route 15 · Sessions 2 · SFX 1 · Reconnect one_restart #2' in page.evaluate('window.copiedAudioReport')
+        assert 'Private test' not in page.evaluate('window.copiedAudioReport')
+        assert 'MorphWheels 0.22.0.30' in page.evaluate('window.copiedAudioReport')
         assert 'Microphone USB' not in page.evaluate('window.copiedAudioReport')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{

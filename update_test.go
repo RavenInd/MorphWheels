@@ -114,7 +114,7 @@ func TestUpdateLaunchGate(t *testing.T) {
 		t.Fatal("setup section missing")
 	}
 	section, _, _ = strings.Cut(section, "SectionEnd")
-	seq := []string{"MorphWheels.Updating.${VER}", "-wizard=prepare", "StrCpy $ResumeMode $0", `"SetupPending" 1`, "WriteUninstaller", `"UninstallString"`, "-wizard=$Link", "StrCpy $InstallResult $0", `"SetupPending" $0`, "-wizard=commit", "  done:", "Call ReleaseUpdate", "Call ResumeClient"}
+	seq := []string{"MorphWheels.Updating.${VER}", "-wizard=prepare", "StrCpy $ResumeMode $0", `"SetupPending" 1`, "WriteUninstaller", `"UninstallString"`, "-wizard=$Link", "StrCpy $InstallResult $0", "-wizard=commit", "  done:", `"SetupPending" $InstallResult`, "Call ReleaseUpdate", "Call ResumeClient"}
 	rest := section
 	for _, part := range seq {
 		_, rest, ok = strings.Cut(rest, part)

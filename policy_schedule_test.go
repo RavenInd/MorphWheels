@@ -113,3 +113,70 @@ func TestPolicyRecoveryPriority(t *testing.T) {
 		t.Fatal("recovery triggered a new assignment")
 	}
 }
+
+func TestPolicySelectionAfterExhaustion(t *testing.T) {
+	now := time.Unix(100, 0)
+	run := &quadRun{}
+	key := policyRoute{pid: 1, run: run}
+	const watch = discordRestartWatch
+	for _, r := range []policyReport{
+		{Step: "one_restart", Restored: true}, {Step: "not_ready", Restored: true}, {Step: "no_restart", Restored: true},
+		{Step: "input_unverified"}, {Step: "cancelled"}, {Step: "game_unavailable"},
+	} {
+		r.Attempt = 2
+		p := policySchedule{route: key, attempts: 2}
+		p.done(now, r)
+		if !r.selectionRetry() {
+			t.Fatal(r)
+		}
+		now = now.Add(policyCooldown)
+		check := func(phase uint32, idle, pick, want bool) {
+			t.Helper()
+			if pick {
+				run.retrySelection.Store(true)
+			}
+			got := p.start(now, key, phase, idle)
+			if got != want {
+				t.Fatalf("got %v on %+v at %v, schedule %+v", got, r, now, p)
+			}
+			now = now.Add(policyQuiet)
+		}
+		now = now.Add(-time.Millisecond)
+		check(watch, true, true, false)
+		check(watch, true, false, false)
+		check(watch, true, false, false)
+		check(watch, true, true, false)
+		check(watch, false, false, false)
+		check(watch, true, false, false)
+		check(watch, true, false, false)
+		check(watch, true, true, false)
+		check(discordRestartReturn, true, false, false)
+		check(watch, true, false, false)
+		check(watch, true, false, false)
+		check(watch, true, true, false)
+		check(watch, true, false, true)
+		if p.attempts != 3 {
+			t.Fatal(p)
+		}
+		r.Attempt = 3
+		p.done(now, r)
+		now = now.Add(time.Minute)
+		for i := 0; i < 10; i++ {
+			check(watch, true, true, false)
+		}
+	}
+}
+
+func TestPolicySelectionCannotOverride(t *testing.T) {
+	for _, r := range []policyReport{
+		{Step: "one_restart"}, {Step: "no_restart"}, {Step: "not_ready"}, {Step: "cancelled", Writes: 1},
+		{Step: "custom_input"}, {Step: "different_input"}, {Step: "defaults_differ"},
+		{Step: "unsupported"}, {Step: "restore_pending"}, {Step: "user_changed"}, {Step: "recovered", Restored: true},
+		{Step: "worker_failed"}, {Step: "write_failed"}, {Step: "not_ready", Restored: true, Recovery: true},
+	} {
+		r.Attempt = 2
+		if r.selectionRetry() {
+			t.Fatal("unsafe retry", r)
+		}
+	}
+}

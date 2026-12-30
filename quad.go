@@ -25,6 +25,7 @@ type probeReceipt = sessionipc.Receipt
 
 type quadRun struct {
 	resetWatch         atomic.Bool
+	retrySelection     atomic.Bool
 	input              atomic.Pointer[audio.Endpoint]
 	phase              atomic.Uint32
 	discordPhase       atomic.Uint32
@@ -102,7 +103,10 @@ const (
 )
 
 func (q *quadRun) discordHold() error {
-	phase := q.discordPhase.Load()
+	return checkCaptureRoute(q.discordPhase.Load(), q.captureStats.Load())
+}
+
+func checkCaptureRoute(phase, stats uint32) error {
 	switch phase {
 	case discordPair, discordRecheck, discordRestartVerify:
 		return quadProblem(13)
@@ -118,7 +122,6 @@ func (q *quadRun) discordHold() error {
 		// A pre-D17 helper may have inferred a shared route from join order.
 		return quadProblem(12)
 	}
-	stats := q.captureStats.Load()
 	sessions, effects := stats&255, (stats>>8)&255
 	if phase == discordRestartReady {
 		if sessions < 2 || effects == 0 || effects > sessions || (effects > 1) != (stats&(1<<16) != 0) {

@@ -13,7 +13,7 @@ import (
 func TestPages(t *testing.T) {
 	m := &model{}
 	c := canvas{image.NewRGBA(image.Rect(0, 0, width*scale, height*scale))}
-	for _, page := range []string{"welcome", "upgrade", "ready", "tools", "remove", "busy", "result", "profiles"} {
+	for _, page := range []string{"welcome", "upgrade", "ready", "tools", "remove", "keep", "busy", "result", "profiles"} {
 		m.show(page)
 		m.job = "install"
 		m.rows = []string{"Проверка"}
@@ -126,5 +126,28 @@ func TestCurrentPackageKeepsSteamSetup(t *testing.T) {
 func TestStagedInstallerArtwork(t *testing.T) {
 	if _, err := bundle.Open("resources/setup.run"); err == nil && (smallLogo == nil || dialLogo == nil) {
 		t.Fatal("missing or invalid MorphWheels icons in packaged setup")
+	}
+}
+
+func TestLibraryFailureOffersExplicitChoice(t *testing.T) {
+	m := &model{job: "uninstall"}
+	m.show("busy")
+	m.update(change{line: "MW_LIBRARY=keep"})
+	m.update(change{done: true, err: io.ErrUnexpectedEOF})
+	if m.page != "keep" || m.buttons[0].id != "tools" || m.buttons[1].id != "uninstallKeep" {
+		t.Fatal(m.page)
+	}
+	m.key(28)
+	if m.page != "keep" {
+		t.Fatal("default action destructive")
+	}
+	m.key(1)
+	if m.page != "tools" {
+		t.Fatal("cannot cancel")
+	}
+	m = &model{job: "uninstall"}
+	m.update(change{done: true, err: io.ErrUnexpectedEOF})
+	if m.page != "result" || !m.failed {
+		t.Fatal("unrelated failure offered a bypass")
 	}
 }

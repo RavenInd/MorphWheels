@@ -225,12 +225,18 @@ func portalBindings(s *session) ([][2]string, map[string]string) {
 			if key == "" {
 				continue
 			}
+			// Hyprland can retain a global action across pack changes. Reserve
+			// the four installer IDs for their exact keys, even if another
+			// wheel is disabled, reordered or rebound.
 			id := r.Kind
-			if mode == 1 {
+			switch {
+			case mode == 1:
 				id += "_random"
-			}
-			if id == "sound" && used[id] && key == "F7" {
+			case r.Kind == "sound" && key == "F7":
 				id = "reactions"
+			case r.Kind == "sound" && key == "F11", r.Kind == "team" && key == "F10", r.Kind == "all" && key == "F8":
+			default:
+				id = fmt.Sprintf("ring%d_%d", idx+1, mode)
 			}
 			if used[id] {
 				id = fmt.Sprintf("ring%d_%d", idx+1, mode)

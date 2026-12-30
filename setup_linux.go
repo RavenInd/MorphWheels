@@ -1,16 +1,19 @@
 package main
 
 import (
-	"example.com/gachiduo/internal/dotakeys"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"example.com/gachiduo/internal/dotakeys"
 )
 
 func installation(remove bool, flags string) error {
 	if !remove {
 		switch {
 		case flags == "nix-packs":
-			return installedLibrary(false)
+			return installedLibrary()
 		case flags == "nix-auto":
 			return nixConfigure(true, "")
 		case flags == "nix-status":
@@ -20,21 +23,15 @@ func installation(remove bool, flags string) error {
 			if validSteamID.MatchString(id) {
 				return nixConfigure(true, id)
 			}
-		case flags == "nix-remove":
-			if err := nixRemove(); err != nil {
-				return err
-			}
-			return installedLibrary(true)
+		case flags == "nix-remove" || flags == "nix-remove-keep":
+			return removeLinux(flags == "nix-remove-keep", nixRemove)
 		}
 	}
 	if remove && flags == "" {
-		if gameRunning() || isStudioOnline() {
-			return fmt.Errorf("Сначала закрой игру и MorphWheels")
-		}
-		if _, err := setupGSI(dotakeys.SteamRoots(), true); err != nil {
+		return removeLinux(false, func() error {
+			_, err := setupGSI(dotakeys.SteamRoots(), true)
 			return err
-		}
-		return installedLibrary(true)
+		})
 	}
 	return fmt.Errorf("Для NixOS используй пакет Nix")
 }
@@ -67,3 +64,31 @@ func (s *Studio) toggleSteam(mode steamLaunchMode) (string, error) { return "", 
 func retainStage(id, record string, r voiceBackup) bool { return false }
 
 func removingInstalledClient() bool { return false }
+
+// Steam changes only happen after the library can be cleaned or the user
+// explicitly elected to keep both generations untouched.
+func removeLinux(keep bool, removeIntegration func() error) error {
+	if gameRunning() {
+		return fmt.Errorf("Сначала закрой игру и MorphWheels")
+	}
+	root, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	return withLibraryLock(func() error {
+		if keep {
+			fmt.Println("! Файлы библиотеки оставлены без изменений.")
+			return removeIntegration()
+		}
+		plan, err := prepareLibraryChange(filepath.Join(root, "GachiDuo", "library.json"), true)
+		if err != nil {
+			fmt.Println("MW_LIBRARY=keep")
+			return fmt.Errorf("Не удалось подготовить очистку библиотеки. Для удаления с сохранением обоих файлов используй --uninstall-keep-library. %w", err)
+		}
+		defer plan.close()
+		if err = removeIntegration(); err != nil {
+			return err
+		}
+		return plan.publish(os.Rename)
+	})
+}

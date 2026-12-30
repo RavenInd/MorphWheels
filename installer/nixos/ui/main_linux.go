@@ -52,7 +52,7 @@ type model struct {
 	focus, scroll, tick           int
 	pressed                       string
 	dirty, quit, failed           bool
-	differentPackage              bool
+	differentPackage, offerKeep   bool
 	started                       time.Time
 }
 
@@ -125,6 +125,9 @@ func (m *model) show(page string) {
 		add(42, 252, 278, 64, "repair", "Переустановить", false)
 		add(344, 252, 278, 64, "remove", "Удалить приложение", false)
 		primary("home", "Готово")
+	case "keep":
+		left("tools", "Отмена")
+		primary("uninstallKeep", "Удалить программу")
 	case "remove":
 		left("tools", "Отмена")
 		primary("uninstall", "Удалить")
@@ -180,7 +183,7 @@ func (m *model) act(id string) {
 		m.quit = true
 	case "close":
 		switch m.page {
-		case "remove":
+		case "remove", "keep":
 			m.show("tools")
 		case "tools", "result", "profiles":
 			m.home()
@@ -196,7 +199,8 @@ func (m *model) act(id string) {
 		}
 	case "tools", "remove", "profiles":
 		m.show(id)
-	case "copy", "check", "keys", "launch", "install", "repair", "uninstall", "configure", "status":
+	case "copy", "check", "keys", "launch", "install", "repair", "uninstall", "uninstallKeep", "configure", "status":
+		m.offerKeep = false
 		selection := ""
 		if id == "configure" {
 			selection = m.selected
@@ -234,13 +238,17 @@ var headings = map[string]string{
 	"configure": "Настраиваем Steam и вход", "status": "Проверяем настройки",
 	"copy": "Копируем параметр", "check": "Проверяем систему", "keys": "Назначаем клавиши",
 	"launch": "Запускаем MorphWheels", "install": "Устанавливаем MorphWheels",
-	"repair": "Обновляем установку", "uninstall": "Удаляем приложение",
+	"repair": "Обновляем установку", "uninstall": "Удаляем приложение", "uninstallKeep": "Удаляем приложение",
 }
 
 func (m *model) update(v change) {
 	m.dirty = true
 	if !v.done {
 		s := strings.TrimSpace(v.line)
+		if m.job == "uninstall" && s == "MW_LIBRARY=keep" {
+			m.offerKeep = true
+			return
+		}
 		if m.job == "status" && s == "MW_PACKAGE=different" {
 			m.differentPackage = true
 			return
@@ -305,6 +313,10 @@ func (m *model) update(v change) {
 		return
 	}
 	m.failed = v.err != nil
+	if m.failed && m.offerKeep && m.job == "uninstall" {
+		m.show("keep")
+		return
+	}
 	if !m.failed {
 		switch m.job {
 		case "status":
@@ -325,7 +337,7 @@ func (m *model) update(v change) {
 			m.show("ready")
 			m.note = "Скопировано"
 			return
-		case "uninstall":
+		case "uninstall", "uninstallKeep":
 			m.title = "Приложение удалено"
 		case "keys":
 			m.title = "Клавиши Hyprland"
@@ -400,7 +412,7 @@ func run(id, selection string, emit func(string)) error {
 		}
 		return nil
 	}
-	arg := map[string]string{"configure": "--configure", "status": "--status", "install": "--no-launch", "repair": "--no-launch", "keys": "--keys", "check": "--check", "launch": "--start", "uninstall": "--uninstall"}[id]
+	arg := map[string]string{"configure": "--configure", "status": "--status", "install": "--no-launch", "repair": "--no-launch", "keys": "--keys", "check": "--check", "launch": "--start", "uninstall": "--uninstall", "uninstallKeep": "--uninstall-keep-library"}[id]
 	if arg == "" {
 		return errors.New("Неизвестное действие")
 	}

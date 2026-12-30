@@ -23,13 +23,13 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   Build 29   •   Windows x64"
-VIProductVersion "${VER}.29"
+BrandingText "MorphWheels  ${VER}   •   Build 30   •   Windows x64"
+VIProductVersion "${VER}.30"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
 VIAddVersionKey "LegalCopyright" "MorphWheels"
-VIAddVersionKey "FileVersion" "${VER}.29"
+VIAddVersionKey "FileVersion" "${VER}.30"
 VIAddVersionKey "ProductVersion" "${VER}"
 Var Mic
 Var Startup
@@ -300,9 +300,7 @@ Section "-Setup"
   ${ElseIf} $Mic != ""
     StrCpy $ResultText "Клиент и эффект установлены. В Dota 2 выбери тот же микрофон. Авто-PTT управляется в разделе «Дополнительно → Чат и PTT»."
   ${EndIf}
-  WriteRegDWORD HKCU "${ARP}" "SetupPending" $0
-  IfErrors regerror
-  ; Keep the backup and launch state until Windows registration succeeds.
+  ; Do not report success before the library and the package have committed.
   ClearErrors
   ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=commit' $1
   IfErrors cannotRun
@@ -316,6 +314,9 @@ Section "-Setup"
     Call ReleaseUpdate
     Abort
   done:
+  ClearErrors
+  WriteRegDWORD HKCU "${ARP}" "SetupPending" $InstallResult
+  IfErrors regerror
   Call ReleaseUpdate
   Call ResumeClient
 SectionEnd

@@ -123,7 +123,7 @@ func (s *Studio) status() any {
 	if active.lib.Options.Language == "en" {
 		match = englishStatus(match)
 	}
-	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version + ".29", "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version + ".30", "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
 }
 func (s *Studio) store(l Library) error {
 	s.save.Lock()
@@ -555,21 +555,11 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 			return err
 		}
 	}
-	session, e := loadLibrary(s.file)
+	session, restored, e := startLibrary(s.file)
 	if e != nil {
-		if _, err := os.Stat(s.file + ".bak"); err != nil {
-			return fmt.Errorf("Повреждён library.json. Исходные данные сохранены. %w", e)
-		}
-		session, e = loadLibrary(s.file + ".bak")
-		if e != nil {
-			return e
-		}
-		if err := os.Rename(s.file, fmt.Sprintf("%s.damaged-%d", s.file, time.Now().UnixNano())); err != nil {
-			return err
-		}
-		if err := saveLibrary(s.file, session.lib); err != nil {
-			return err
-		}
+		return e
+	}
+	if restored {
 		s.note("Восстановлена предыдущая запись")
 	}
 	s.detect()

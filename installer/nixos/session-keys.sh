@@ -16,12 +16,18 @@ case "${1:-}" in
   *) die "Укажи --check или --apply.";;
 esac
 missing=0
-pairs=(F10:team:76 F11:sound:95 F8:all:74)
-if jq -e 'any(.[]; .description == "MorphWheels reactions")' <<<"$shortcuts" >/dev/null; then
-  pairs+=(F7:reactions:73)
+registered=0
+pairs=(F10:team:76 F11:sound:95 F8:all:74 F7:reactions:73)
+if jq -e 'any(.[]; (.description // "") | startswith("MorphWheels ring"))' <<<"$shortcuts" >/dev/null;then
+ printf '%s\n' '! Для переназначенных колёс используй настройку горячих клавиш Hyprland.'
 fi
 for pair in "${pairs[@]}";do
   IFS=: read -r key action code <<<"$pair"
+  # Disabled or remapped wheels have no corresponding default action.
+  if ! jq -e --arg action "$action" 'any(.[]; .description == ("MorphWheels "+$action))' <<<"$shortcuts" >/dev/null;then
+    continue
+  fi
+  registered=1
   if ! id=$(jq -er --arg action "$action" '
      [.[] | select(.description == ("MorphWheels "+$action))
       | .name | select(type=="string" and endswith(":"+$action))] | unique |
@@ -53,4 +59,5 @@ for pair in "${pairs[@]}";do
     printf '%s → %s · до перезагрузки конфигурации Hyprland\n' "$key" "$id"
   fi
 done
+((registered)) || die "Нет стандартных сочетаний. Проверь активные колёса и разрешение GlobalShortcuts."
 exit "$missing"

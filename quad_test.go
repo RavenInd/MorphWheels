@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -306,5 +307,34 @@ func TestQuadRejectsBeforePTT(t *testing.T) {
 				t.Fatalf("PTT down=%d, cooldown charged=%t, seq=%d", presses, !a.lastCommit[1].IsZero(), b.Seq.Load())
 			}
 		})
+	}
+}
+
+func TestMW12SelectionRequestsCheckOnly(t *testing.T) {
+	s, a := enabledFixture(t)
+	q, b := testQuad()
+	s.quad.Store(q)
+	s.policy.Store(&policyReport{Step: "one_restart", Attempt: 2, Restored: true, Writes: 1})
+	a.ptt = func(string) (func() error, error) { t.Fatal("PTT"); return nil, nil }
+	a.play = func(context.Context, audio.Route, []byte) error { t.Fatal("play"); return nil }
+	b.CaptureStats.Store(2 | 1<<8)
+	for _, phase := range []uint32{discordAmbiguous, discordRestartReturn, discordRestartWatch} {
+		b.DiscordPhase.Store(phase)
+		q.syncDiscord(b)
+		if !a.begin("F11", wheel.Point{}) {
+			t.Fatal("wheel")
+		}
+		a.finish("F11", wheel.Point{Y: -210}, true)
+		if q.retrySelection.Swap(false) != (phase == discordRestartWatch) || s.lastClip.Load() != nil || !a.lastCommit[1].IsZero() || b.Seq.Load() != 0 || s.playing.Load() {
+			t.Fatal("selection at", phase)
+		}
+		got, _ := s.voiceResult.Load().(string)
+		if !strings.Contains(got, "MW12") || !strings.HasSuffix(got, " · Sessions 2 · SFX 1 · Reconnect one_restart #2") {
+			t.Fatal(got)
+		}
+		msg := strings.SplitN(got, "  ·  ", 2)[1]
+		if text := englishStatus(msg); !strings.Contains(text, "Audio error · MW12") || !strings.HasSuffix(text, "one_restart #2") {
+			t.Fatal(text)
+		}
 	}
 }

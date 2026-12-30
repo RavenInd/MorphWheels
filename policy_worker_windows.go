@@ -109,7 +109,18 @@ func (req policyRequest) work(cancel <-chan struct{}) policyReport {
 			cycle.report.Step = "different_input"
 			return cycle.report
 		}
-		if err != nil || !installed || !strings.EqualFold(req.Input, id) || !cycle.allow() {
+		// A cancelled preflight must not disable future attempts as a
+		// permanent mismatch of the Windows default inputs.
+		if !cycle.allow() {
+			select {
+			case <-cancel:
+				cycle.report.Step = "cancelled"
+			default:
+				cycle.report.Step = "defaults_differ"
+			}
+			return cycle.report
+		}
+		if err != nil || !installed || !strings.EqualFold(req.Input, id) {
 			cycle.report.Step = "defaults_differ"
 			return cycle.report
 		}

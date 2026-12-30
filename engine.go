@@ -195,9 +195,19 @@ func (a *app) perform(k wheel.Key, n int) {
 			report(hint + ". Повтори фразу после подключения")
 			return
 		}
-		if err := q.discordHold(); err != nil {
+		phase, stats := q.discordPhase.Load(), q.captureStats.Load()
+		if err := checkCaptureRoute(phase, stats); err != nil {
 			q.discordSkips.Add(1)
-			report("Ошибка звука · " + err.Error())
+			msg := "Ошибка звука · " + err.Error()
+			if failure, ok := err.(*routeFailure); ok && failure.code == "MW12" {
+				r := a.st.policy.Load()
+				if phase == discordRestartWatch && o.AutoPTT && q.active() && r != nil && r.selectionRetry() {
+					// This bit requests a fresh route check. Never retain the clip or PTT.
+					q.retrySelection.Store(true)
+				}
+				msg += blockedRouteStatus(phase, stats, r)
+			}
+			report(msg)
 			return
 		}
 		if !o.AutoPTT {

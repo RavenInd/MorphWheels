@@ -27,16 +27,16 @@ func installation(remove bool, flags string) error {
 	}
 	dest := filepath.Join(local, "MorphWheels", version)
 	// NSIS calls commit only after writing the uninstaller, its registry
-	// entry, the requested settings and the final SetupPending result.
+	// entry and the requested settings. SetupPending remains set until success.
 	if !remove && flags == "commit" {
 		if !mutexPresent(updateName) {
 			return errors.New("Открой мастер установки MorphWheels")
 		}
-		if err := commitPreview(filepath.Dir(src), dest); err != nil {
-			return err
-		}
-		// Never convert the personal library while the binary swap can still roll back.
-		return installedLibrary(false)
+		return withLibraryLock(func() error {
+			return finalizeUpdate(filepath.Join(base, "GachiDuo", "library.json"), func() error {
+				return commitPreview(filepath.Dir(src), dest)
+			})
+		})
 	}
 	shortcut := filepath.Join(base, "Microsoft", "Windows", "Start Menu", "Programs", "MorphWheels.lnk")
 	playShortcut := filepath.Join(filepath.Dir(shortcut), "Dota 2 + MorphWheels.lnk")
@@ -44,6 +44,7 @@ func installation(remove bool, flags string) error {
 	if !remove && flags != "prepare" && isStudioOnline() {
 		return fmt.Errorf("Заверши MorphWheels через значок в трее и повтори попытку")
 	}
+	var cleanup *libraryPlan
 	if remove {
 		if !strings.EqualFold(filepath.Dir(src), dest) {
 			return fmt.Errorf("Запусти удаление из установленной папки")
@@ -59,6 +60,17 @@ func installation(remove bool, flags string) error {
 		}
 		if err := awaitRemovalIdle(dest, false); err != nil {
 			return err
+		}
+		cleanup, err = removalLibrary(filepath.Join(base, "GachiDuo", "library.json"), func(problem error) bool {
+			message := "Не удалось подготовить очистку стандартных паков.\n\n" + problem.Error() + "\n\nУдалить MorphWheels, оставив library.json и library.json.bak без изменений? Выбери «Нет», чтобы отменить удаление."
+			answer, e := windows.MessageBox(0, wide(message), wide("MorphWheels · Библиотека"), windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_DEFBUTTON2)
+			return e == nil && answer == 6
+		})
+		if err != nil {
+			return fmt.Errorf("Удаление отменено. Библиотека сохранена. %w", err)
+		}
+		if cleanup != nil {
+			defer cleanup.close()
 		}
 		if err := retireBeforeRemoval(dest); err != nil {
 			return err
@@ -142,8 +154,10 @@ func installation(remove bool, flags string) error {
 		if dotaClosed() {
 			clearStages(filepath.Join(config, "library.json"), "")
 		}
-		if err := installedLibrary(true); err != nil {
-			return err
+		if cleanup != nil {
+			if err := withLibraryLock(func() error { return cleanup.publish(os.Rename) }); err != nil {
+				return err
+			}
 		}
 		// Keep user packs and recovery records for a later reinstall.
 		os.Remove(filepath.Join(config, "active"))
@@ -181,7 +195,7 @@ func installation(remove bool, flags string) error {
 		return errors.New("Закрой Dota 2 перед установкой")
 	}
 	if prepare {
-		mode, err := prepareWindowsSetup(filepath.Dir(src), local, dest)
+		mode, err := prepareWindowsSetup(filepath.Dir(src), local, dest, file)
 		if err != nil {
 			return err
 		}
@@ -264,7 +278,7 @@ func steamSetupNotice(msg string) {
 	windows.MessageBox(0, wide(msg), wide("MorphWheels · Steam"), 0x40)
 }
 
-func prepareWindowsSetup(src, local, dest string) (launch updateLaunch, result error) {
+func prepareWindowsSetup(src, local, dest, file string) (launch updateLaunch, result error) {
 	plan, err := planUpdate(src, dest)
 	if err != nil {
 		return freshInstall, err
@@ -307,6 +321,13 @@ func prepareWindowsSetup(src, local, dest string) (launch updateLaunch, result e
 	if !dotaClosed() || isStudioOnline() {
 		return freshInstall, errors.New("Dota 2 или MorphWheels снова запущены. Повтори установку")
 	}
+	// Dry-run after the old client finishes its final save. A migration
+	// error must not change the executable or the user's Run entry.
+	planLibrary, err := prepareLibraryChange(file, false)
+	if err != nil {
+		return freshInstall, fmt.Errorf("Проверь библиотеку перед обновлением. %w", err)
+	}
+	planLibrary.close()
 	if plan.replace != "" {
 		if err = upgradePreview(src, dest, plan.pending); err != nil {
 			return freshInstall, err

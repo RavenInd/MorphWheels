@@ -265,7 +265,7 @@ func (c canvas) paint(m *model) {
 	switch m.page {
 	case "welcome":
 		c.dial()
-		c.text(42, 123, -13, pink, "0.22.0   /   СБОРКА 29")
+		c.text(42, 123, -13, pink, "0.22.0   /   СБОРКА 30")
 		c.text(40, 175, -39, paper, "Колёса чата")
 		c.text(40, 222, -39, pink, "для Dota 2")
 		c.text(42, 265, 17, grey, "Настроим Dota 2 в Steam и запуск")
@@ -274,7 +274,7 @@ func (c canvas) paint(m *model) {
 		c.panel(61, 352, 8, 8, 4, pink, pink)
 		c.text(82, 361, 15, grey, "Закрой игры. Если нужно, мастер перезапустит Steam.")
 	case "upgrade":
-		c.text(42, 126, -13, pink, "NIXOS    /    0.22.0   ·   29")
+		c.text(42, 126, -13, pink, "NIXOS    /    0.22.0   ·   30")
 		c.text(41, 171, -30, paper, "Установлена другая сборка")
 		c.text(42, 213, 17, grey, "Закрой игры и заверши MorphWheels через меню.")
 		c.text(42, 240, 17, grey, "Личные паки и настройки сохранятся. При необходимости")
@@ -349,6 +349,12 @@ func (c canvas) paint(m *model) {
 		c.text(42, 133, -30, paper, "Управление")
 		c.text(42, 355, 15, grey, "При открытом клиенте можно назначить F8, F10, F11 и при наличии F7.")
 		c.text(42, 378, 15, grey, "Занятые клавиши и конфиг Hyprland останутся без изменений.")
+	case "keep":
+		c.text(42, 152, -27, paper, "Проверь библиотеку")
+		c.text(42, 209, 17, grey, "Не удалось подготовить очистку стандартных паков.")
+		c.text(42, 239, 17, grey, "Можно отменить удаление или удалить приложение,")
+		c.text(42, 269, 17, grey, "оставив library.json и library.json.bak без изменений.")
+		c.text(42, 327, 15, dim, "Файлы останутся в папке конфигурации GachiDuo.")
 	case "remove":
 		c.text(42, 152, -30, paper, "Удалить MorphWheels?")
 		c.text(42, 209, 17, grey, "Сначала выйди из Dota 2, Steam и MorphWheels.")

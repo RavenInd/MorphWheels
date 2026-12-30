@@ -1,4 +1,8 @@
 {
+  "Возможна ещё одна проверка. Через 30 секунд выбери фразу заново. Пропущенная фраза не отправится.": "One more check is available. Select a clip again after 30 seconds. The skipped clip will not be sent.",
+  "Профиль QuadCast S совпал. Отдельный драйвер здесь не используется. Состояние эффекта смотри в разделе «Микрофон игры».": "QuadCast S profile matched. The separate driver is not in use. Check the installed effect under Game microphone.",
+  "Вход Dota пока не подтверждён. Проверь микрофон в игре.": "Dota input is not confirmed yet. Check the microphone in the game.",
+  "Не удалось проверить процесс Dota.": "Could not verify the Dota process.",
   "Дождись окончания фразы": "Wait for the current clip to finish",
   "Дождись подключения микрофона в разделе «Звук»": "Wait for the microphone to connect in Audio",
   "Ошибка звука · Микрофон занят": "Audio error · The microphone is busy",

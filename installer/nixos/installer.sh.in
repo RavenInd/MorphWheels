@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 action=${1:---install}
 case "$action" in
- --help|-h) echo "MorphWheels 0.22.0 · --install | --no-launch | --check | --keys | --start | --verify | --configure | --status | --uninstall";exit 0;;
- --install|--no-launch|--check|--keys|--start|--verify|--configure|--status|--uninstall) ;;
+ --help|-h) echo "MorphWheels 0.22.0 · --install | --no-launch | --check | --keys | --start | --verify | --configure | --status | --uninstall | --uninstall-keep-library";exit 0;;
+ --install|--no-launch|--check|--keys|--start|--verify|--configure|--status|--uninstall|--uninstall-keep-library) ;;
  *) echo "Неизвестный параметр. См. --help." >&2;exit 2;;
 esac
 fail(){ printf '\nОшибка · %s\n' "$*" >&2;exit 1; }
@@ -104,17 +104,20 @@ case "$action" in
    "$current/bin/morphwheels-keys" --check || warn "Открой приложение и проверь горячие клавиши."
    exit 0;;
  --keys) installed || fail "Сначала установи MorphWheels."
-   printf 'Временные глобальные F8, F10, F11 и F7 при наличии второго голосового колеса. Перезагрузка конфигурации Hyprland удалит их.\n'
+   printf 'Временные клавиши для активных колёс со стандартными назначениями F8, F10, F11 и F7. Перезагрузка конфигурации Hyprland удалит их.\n'
    exec "$current/bin/morphwheels-keys" --apply;;
- --uninstall)
+ --uninstall|--uninstall-keep-library)
    installed || fail "Не найдена установка этого мастера."
    if command -v pgrep >/dev/null && { pgrep -u "$UID" -x 'dota2|dota2.exe' >/dev/null || pgrep -u "$UID" -x 'morphwheels|\.morphwheels-wr' >/dev/null; };then
      fail "Сначала закрой Dota 2 и заверши MorphWheels через меню."
    fi
    if command -v flock >/dev/null;then exec 9>"$state/setup.lock"; flock -n 9 || fail "Установка уже идёт.";fi
    if [[ -f $current/share/morphwheels/auto-v1 ]];then
-    "$app" -wizard=nix-remove || fail "Закрой Steam, игру и клиент. Повтори удаление."
+    removal=nix-remove
+    if [[ $action == --uninstall-keep-library ]];then removal=nix-remove-keep;fi
+    "$app" "-wizard=$removal" || fail "Удаление не завершено. Проверь сообщение выше."
    else
+   [[ $action != --uninstall-keep-library ]] || fail "Обнови мастер для этой версии."
    pkg=$(readlink -f -- "$current")
    "$app" -uninstall || fail "Не удалось завершить удаление. Проверь библиотеку и интеграцию Dota 2."
    auto="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/io.gachiduo.WheelLab.desktop"
@@ -154,11 +157,15 @@ owned_root "$link" || fail "Неизвестный результат nix-build.
 "$link/bin/morphwheels" -selftest -data "$link/share/morphwheels" >/dev/null || fail "Проверка паков не пройдена."
 check "Стандартная библиотека проверена"
 check_upgrade
+# Prepare the pointer without activating it. The previous client must remain
+# selected if the library lock, validation or migration fails.
+next="$state/.next-$$"
+ln -s -- "pkg-$pin" "$next"
+trap 'rm -f -- "$next"; rm -rf -- "$work"' EXIT
+"$link/bin/morphwheels-setup" -wizard=nix-packs 9>&- || fail "Библиотека не обновлена. Версия не переключена. Проверь сообщение выше."
+mv -Tf -- "$next" "$current" || fail "Не удалось переключить версию. Повтори установку этим мастером."
 if vacant "$bin";then ln -s -- "$app" "$bin";fi
 if vacant "$desktop";then ln -s -- "$entry" "$desktop";fi
-ln -s -- "pkg-$pin" "$state/.next-$$"
-mv -Tf -- "$state/.next-$$" "$current"
-"$current/bin/morphwheels-setup" -wizard=nix-packs 9>&- || fail "Не удалось обновить библиотеку. Закрой клиент и повтори установку."
 check "Установлено. Ищи MorphWheels в меню приложений."
 info
 printf 'Настраиваю Steam и запуск при входе в Hyprland.\n'

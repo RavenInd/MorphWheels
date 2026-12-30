@@ -381,8 +381,10 @@ func undoFlags(players []linuxPlayer, state string, closed func() bool) error {
 	}
 	return nil
 }
+
+// Called under the studio port lock, after the library preflight.
 func nixRemove() error {
-	if gameRunning() || isStudioOnline() {
+	if gameRunning() {
 		return errors.New("Сначала закрой игру и MorphWheels")
 	}
 	if e := undoFlags(steamPlayers(dotakeys.SteamRoots()), nixState(), steamClosed); e != nil {
