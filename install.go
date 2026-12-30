@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 // Install only bundle assets, never nearby user files or another version.
-var assets = []string{"MorphWheels.exe", "MorphWheelsClient.exe", "MorphSession.exe", "MorphAudioSend.exe", "MorphAudioCapture.dll", "README.md", "THIRD_PARTY_NOTICES.txt"}
+var assets = bundle.Files()
 
 // Only the release builder passes this pin via the Go linker. A diagnostic
 // DLL on its own is never a driver package. No user-editable trust switch.
@@ -24,44 +26,6 @@ func bundleAssets() []string {
 		return assets
 	}
 	return append(append([]string{}, assets...), audioFiles[1:]...)
-}
-
-// Hash a bounded stream. Do not follow symlinks or accept a changed file.
-func bundleHash(path string) ([32]byte, error) {
-	var result [32]byte
-	st, e := os.Lstat(path)
-	if e != nil {
-		return result, e
-	}
-	if !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > 32<<20 {
-		return result, fmt.Errorf("invalid bundle file: %s", filepath.Base(path))
-	}
-	f, e := os.Open(path)
-	if e != nil {
-		return result, e
-	}
-	defer f.Close()
-	return hashOpenAsset(f, st)
-}
-
-// Hash the open handle itself. Windows also uses this while holding the
-// launch guard, so validation and process creation refer to the same file.
-func hashOpenAsset(f *os.File, st os.FileInfo) ([32]byte, error) {
-	var result [32]byte
-	if !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > 32<<20 {
-		return result, fmt.Errorf("invalid bundle file")
-	}
-	opened, e := f.Stat()
-	if e != nil || !os.SameFile(st, opened) {
-		return result, fmt.Errorf("bundle file changed")
-	}
-	hash := sha256.New()
-	n, e := io.Copy(hash, io.LimitReader(f, st.Size()+1))
-	if e != nil || n != st.Size() {
-		return result, fmt.Errorf("bundle read failed")
-	}
-	copy(result[:], hash.Sum(nil))
-	return result, nil
 }
 
 // Stage-MorphAudio.ps1 signs nothing. It verifies the signed release on
@@ -77,7 +41,7 @@ func verifyAudioBundle(root string) error {
 	}
 	sum := sha256.New()
 	for _, name := range audioFiles {
-		hash, err := bundleHash(filepath.Join(root, name))
+		hash, err := bundle.Hash(filepath.Join(root, name))
 		if err != nil {
 			return err
 		}
@@ -195,11 +159,11 @@ func inspectBundle(src, dest string) (missing []string, launcher bool, err error
 		}
 	}
 	for _, name := range bundleAssets() {
-		x, e := bundleHash(filepath.Join(src, name))
+		x, e := bundle.Hash(filepath.Join(src, name))
 		if e != nil {
 			return nil, false, e
 		}
-		y, e := bundleHash(filepath.Join(dest, name))
+		y, e := bundle.Hash(filepath.Join(dest, name))
 		if os.IsNotExist(e) && audioPackagePin == "" {
 			missing = append(missing, name)
 			continue
@@ -235,11 +199,11 @@ func restoreMissing(src, dest string, missing []string) error {
 		if err = copyAsset(from, to); err != nil {
 			return err
 		}
-		x, e := bundleHash(from)
+		x, e := bundle.Hash(from)
 		if e != nil {
 			return e
 		}
-		if y, e := bundleHash(to); e != nil || x != y {
+		if y, e := bundle.Hash(to); e != nil || x != y {
 			return fmt.Errorf("Не удалось проверить файл %s", name)
 		}
 	}

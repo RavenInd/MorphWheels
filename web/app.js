@@ -834,7 +834,7 @@ function paintQuad(s){
   recovered:'Прежнее назначение в микшере Windows отменено.',
   cancelled:'Автопереподключение отменено.'
  }
- $('#copyD24').disabled=cycling
+ $('#copyD25').disabled=cycling
  note.hidden=!auto.step||auto.step==='clean'||(!active&&auto.step!=='restore_pending'&&!(cycling&&auto.recovery))
  note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
  if(!note.hidden&&s.DiscordPhase===15&&auto.attempt===1&&auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))note.textContent+=' '+'Возможен один повтор не раньше чем через 30 секунд.'
@@ -936,12 +936,12 @@ function wireQuad(o){
  for(const id of ['autoMic','hearClips'])$('#'+id).addEventListener('change',()=>{sync();changed=true})
  sync()
  paintQuad(statusInfo)
- hit('copyD24',async()=>{
+ hit('copyD25',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels D24 · Windows x64 · 0.22.0',
+  const report=['MorphWheels D25 · Windows x64 · 0.22.0',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
-   'D24 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
+   'D25 '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
   if(result)report.push('Attempt '+(result.attempt||0)+' · Recovery '+Number(!!result.recovery),
    'Set '+result.writes+' · Restore '+Number(result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'),
    'D10 '+Number(result.first)+' / '+Number(result.second)+' · Ready '+Number(result.ready))
@@ -949,7 +949,7 @@ function wireQuad(o){
   if(last)report.push('Last clip '+last.result+' · '+last.route+' · '+(last.code||'—')+' · '+last.clipMs+' ms · PTT '+last.pttHeldMs+' ms')
   try{await navigator.clipboard.writeText(report.join('\n'))}
   catch{throw Error('Скопировать не удалось. Открой «Помощь → Диагностика».')}
-  toast('Отчёт D24 скопирован')
+  toast('Отчёт D25 скопирован')
  })
  hit('copyRestart',async()=>{
   const command=await api('restart-command')
@@ -995,7 +995,7 @@ function audioPage(list,msg){
  <small id="quadNote"></small>
  <small id="discordPhase" role="status"></small>
  <small id="autoCycle" role="status" hidden></small>
- <div class="actions">${btn('copyD24','','Скопировать отчёт D24')}</div>
+ <div class="actions">${btn('copyD25','','Скопировать отчёт D25')}</div>
  <div id="restartGuide" hidden>
  <p id="explicitGuide" class="soft" hidden>Если вход по умолчанию совпадает с этим микрофоном, выбери его в Dota на 5 секунд и верни исходный микрофон.</p>
  <p id="defaultGuide" class="soft">Если в Dota выбран вход «По умолчанию», выполни команду в консоли игры. Через 5 секунд верни «По умолчанию» в настройках звука Dota, даже если статус не изменился.</p>
@@ -1154,7 +1154,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D24 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0 · D25 · Alpha Preview',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>

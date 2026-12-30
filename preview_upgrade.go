@@ -1,11 +1,11 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 // Preview builds shared the same 0.22.0 destination. Only accept complete
@@ -22,39 +22,7 @@ func previewDigest(dir string) (string, error) {
 	if e = verifyAudioBundle(dir); e != nil {
 		return "", e
 	}
-	h := sha256.New()
-	for _, name := range assets {
-		digest, e := bundleHash(filepath.Join(dir, name))
-		if e != nil {
-			return "", e
-		}
-		h.Write(digest[:])
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-const (
-	d11Digest = "fc0af15c1cca897a53f250e9f0c5caba20c4cf8c19725c562f75913d3f312fde"
-	d12Digest = "3a42ef14c6e0bc4e677b098abe5afa18ba753e7195e5ebe5bd020a98768b2380"
-	d13Digest = "ed61b6fe1ac1c0426be9347ac60b1ec084ffc039070f03046a5993e845ce6f70"
-	d14Digest = "fd1429b5869375afb077e1db48be261121394d988f697c5bd927e3ec54698f27"
-	d15Digest = "c8cdfccc9746d3ab9583c1c4f78b0b73faff718c2a8d6d1a6d498f7a437e31e5"
-	d16Digest = "0515ff7c120aae817dbbfa3121a7f3575203765c77c851ab6b619a62d5f8f977"
-	d17Digest = "f8ce180649bccafb0874ce3999a5e999d2a53243f03fa390c6342b1936a69fdc"
-	d18Digest = "363a7f3debf033a2164be294894783ec90cd5afc6968ba4960df18eda7af3639"
-	d19Digest = "9efea00dd9782d1d1b4f63ede04561ca8e6fa2bfe75caa714f5c9ec0ce3c532f"
-	d20Digest = "552e93e7562862cb33cd840e0c7dc28138ab366ac43e18b030332e201ce1b093"
-	d21Digest = "89962e26c0cc27d759a16b8cd9e9ac88e065f9e934bdb11e2747b9a1b731512f"
-	d22Digest = "14fa78490bdb4fa59ac2fc804bacc87bcab7de76115a88e298cd2525171fe917"
-	d23Digest = "b69141a4636745edfd159a6af3cb55533076c832c2297d0f63cbf5f4810ab5e6"
-)
-
-func knownPreview(digest string) bool {
-	switch digest {
-	case d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest, d19Digest, d20Digest, d21Digest, d22Digest, d23Digest:
-		return true
-	}
-	return false
+	return bundle.Digest(func(name string) string { return filepath.Join(dir, name) })
 }
 
 // A missing destination is a fresh install. Do not signal a client for a
@@ -71,7 +39,7 @@ func planUpdate(src, dest string) (updatePlan, error) {
 		return updatePlan{}, err
 	}
 	if pending != nil {
-		if !knownPreview(pending.Before) {
+		if !bundle.Known(pending.Before) {
 			return updatePlan{}, errPreviewState
 		}
 		return updatePlan{installed: true, replace: pending.Before, pending: pending}, nil
@@ -102,7 +70,7 @@ func planUpdate(src, dest string) (updatePlan, error) {
 		return updatePlan{}, err
 	}
 	if incoming != current {
-		if audioPackagePin == "" && version == "0.22.0" && knownPreview(current) {
+		if audioPackagePin == "" && version == "0.22.0" && bundle.Known(current) {
 			return updatePlan{installed: true, replace: current}, nil
 		}
 		return updatePlan{}, fmt.Errorf("В папке %s обнаружены файлы неизвестной версии. Приложение и файлы оставлены без изменений", dest)

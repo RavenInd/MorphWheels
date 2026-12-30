@@ -7,9 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 func TestCheckPayload(t *testing.T) {
+	assets := bundle.Files()
 	dir := t.TempDir()
 	if got := payload(dir); got != "нет, папка осталась" {
 		t.Fatal(got)
@@ -26,11 +29,11 @@ func TestCheckPayload(t *testing.T) {
 	oldExpected, oldPrevious := expected, previous
 	defer func() { expected, previous = oldExpected, oldPrevious }()
 	previous = hex.EncodeToString(h.Sum(nil))
-	if got := payload(dir); !strings.HasPrefix(got, "D23") {
+	if got := payload(dir); !strings.HasPrefix(got, "D24") {
 		t.Fatal(got)
 	}
 	expected, previous = previous, ""
-	if got := payload(dir); !strings.HasPrefix(got, "D24") {
+	if got := payload(dir); !strings.HasPrefix(got, "D25") {
 		t.Fatal(got)
 	}
 	f := filepath.Join(dir, assets[0])

@@ -3,6 +3,7 @@
 set -euo pipefail
 dir="$(cd -- "$(dirname -- "$0")" && pwd)"
 cd "$dir/../.."
+python3 tools/notices.py --check
 mkdir -p dist
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

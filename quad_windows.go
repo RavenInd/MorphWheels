@@ -15,6 +15,7 @@ import (
 	"time"
 	"unsafe"
 
+	"example.com/gachiduo/internal/micguard"
 	"github.com/gen2brain/wasapi"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -99,68 +100,16 @@ type quadShell struct {
 var shellExQuad = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")
 var openQuadMap = windows.NewLazySystemDLL("kernel32.dll").NewProc("OpenFileMappingW")
 
-// Keep both the helper and its immediate directory open until the OS
-// accepts the launch (including the UAC prompt). Hash the same open handle.
-// This complements the embedded pin, it does not authenticate the parent.
-type micLaunch struct {
-	file *os.File
-	dir  windows.Handle
-}
-
-func (g micLaunch) close() {
-	if g.file != nil {
-		_ = g.file.Close()
-	}
-	if g.dir != 0 && g.dir != windows.InvalidHandle {
-		_ = windows.CloseHandle(g.dir)
-	}
-}
-func lockMicProgram(path, pin string) (micLaunch, error) {
-	var guard micLaunch
-	fail := func() (micLaunch, error) {
-		guard.close()
-		return micLaunch{}, errors.New("Проверка MorphSession.exe не пройдена. Переустанови MorphWheels")
-	}
-	if !filepath.IsAbs(path) || len(pin) != 64 {
-		return fail()
-	}
-	dir, e := windows.CreateFile(wide(filepath.Dir(path)), windows.FILE_READ_ATTRIBUTES,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
-		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if e != nil {
-		return fail()
-	}
-	guard.dir = dir
-	var info windows.ByHandleFileInformation
-	if windows.GetFileInformationByHandle(dir, &info) != nil ||
-		info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != windows.FILE_ATTRIBUTE_DIRECTORY {
-		return fail()
-	}
-	h, e := windows.CreateFile(wide(path), windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if e != nil {
-		return fail()
-	}
-	guard.file = os.NewFile(uintptr(h), path)
-	if windows.GetFileInformationByHandle(h, &info) != nil || info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
-		return fail()
-	}
-	st, e := os.Lstat(path)
-	if e != nil {
-		return fail()
-	}
-	hash, e := hashOpenAsset(guard.file, st)
-	if e != nil || hex.EncodeToString(hash[:]) != pin {
-		return fail()
-	}
-	return guard, nil
-}
-
-func micProgram() (micLaunch, error) {
+func micProgram() (*micguard.Guard, error) {
 	path, err := voiceTool("MorphSession.exe")
 	if err != nil {
-		return micLaunch{}, errors.New("Переустанови MorphWheels. Модуль MorphSession.exe не найден")
+		return nil, errors.New("Переустанови MorphWheels. Модуль MorphSession.exe не найден")
 	}
-	return lockMicProgram(path, quadHash)
+	g, err := micguard.Lock(path, quadHash)
+	if err != nil {
+		return nil, errors.New("Проверка MorphSession.exe не пройдена. Переустанови MorphWheels")
+	}
+	return g, nil
 }
 
 // Start the audio player as a normal child process. No shell verb or
@@ -170,8 +119,8 @@ func quadProcess(ctx context.Context, nonce string) (windows.Handle, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer guard.close()
-	path := guard.file.Name()
+	defer guard.Close()
+	path := guard.Path()
 	cmd := exec.CommandContext(ctx, path, "start", strconv.Itoa(os.Getpid()), nonce)
 	cmd.Dir = filepath.Dir(path)
 	if err = cmd.Start(); err != nil {
@@ -189,8 +138,8 @@ func inspectMicProfile() error {
 	if err != nil {
 		return err
 	}
-	defer guard.close()
-	path := guard.file.Name()
+	defer guard.Close()
+	path := guard.Path()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "inspect", strconv.Itoa(os.Getpid()))
@@ -212,8 +161,8 @@ func checkInstalledEffect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer guard.close()
-	path := guard.file.Name()
+	defer guard.Close()
+	path := guard.Path()
 	cmd := exec.CommandContext(ctx, path, "check", strconv.Itoa(os.Getpid()))
 	cmd.Dir = filepath.Dir(path)
 	if err := cmd.Run(); err != nil {
@@ -243,8 +192,8 @@ func adminMicProcess(action string) (windows.Handle, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer guard.close()
-	path := guard.file.Name()
+	defer guard.Close()
+	path := guard.Path()
 	arg := fmt.Sprintf("%s %d", action, os.Getpid())
 	info := quadShell{mask: 0x40 | 0x100 | 0x400, verb: wide("runas"), file: wide(path), args: wide(arg), cwd: wide(filepath.Dir(path)), show: 1}
 	info.size = uint32(unsafe.Sizeof(info))

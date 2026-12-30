@@ -7,7 +7,9 @@ pkgs.stdenv.mkDerivation {
   buildInputs = [ pkgs.pipewire ];
   nativeBuildInputs = [ pkgs.stdenv.cc pkgs.pkg-config pkgs.makeWrapper pkgs.patchelf ];
   installPhase = ''
-    mkdir -p $out/bin $out/share/applications
+    mkdir -p $out/bin $out/share/applications $out/share/morphwheels
+    install -m 0644 ${./THIRD_PARTY_NOTICES.txt} $out/share/morphwheels/THIRD_PARTY_NOTICES.txt
+    install -m 0644 ${./LICENSE-GO.txt} $out/share/morphwheels/LICENSE-GO.txt
     install -m 0755 ${./morphwheels} $out/bin/morphwheels
     install -m 0644 ${./io.gachiduo.WheelLab.desktop} $out/share/applications/
     patchelf --set-interpreter ${pkgs.stdenv.cc.bintools.dynamicLinker} \

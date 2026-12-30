@@ -5,10 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"example.com/gachiduo/internal/audio"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +16,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"example.com/gachiduo/internal/audio"
+	"example.com/gachiduo/internal/hyprland"
 )
 
 type pwItem struct {
@@ -294,46 +295,8 @@ func hyprKey(k string) string {
 	return ""
 }
 
-var hyprAddress = regexp.MustCompile(`^0x[0-9a-fA-F]{1,16}$`)
-var hyprToken = regexp.MustCompile(`^([A-Za-z0-9_]{1,16}|mouse:27[56])$`)
-
-func keyStateCmd(lua bool, key, state, addr string) string {
-	if !hyprAddress.MatchString(addr) || !hyprToken.MatchString(key) || (state != "down" && state != "up") {
-		return ""
-	}
-	if lua {
-		return fmt.Sprintf("hl.dsp.send_key_state({ mods = \"\", key = %q, state = %q, window = %q })", key, state, "address:"+addr)
-	}
-	return "sendkeystate ," + key + "," + state + ",address:" + addr
-}
-func shortcutCmd(lua bool, mods, key, addr string) string {
-	if !hyprAddress.MatchString(addr) || (!hyprToken.MatchString(key) && key != "code:55") || (mods != "" && mods != "SHIFT" && mods != "CTRL") {
-		return ""
-	}
-	if lua {
-		return fmt.Sprintf("hl.dsp.send_shortcut({ mods = %q, key = %q, window = %q })", mods, key, "address:"+addr)
-	}
-	return "sendshortcut " + mods + "," + key + ",address:" + addr
-}
 func (p *portal) dispatch(command string) error {
-	if command == "" {
-		return errors.New("Invalid shortcut")
-	}
-	conn, e := net.DialTimeout("unix", filepath.Join(p.dir, ".socket.sock"), 150*time.Millisecond)
-	if e != nil {
-		return e
-	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(300 * time.Millisecond))
-	if _, e = io.WriteString(conn, "/dispatch "+command); e != nil {
-		return e
-	}
-	var b [128]byte
-	n, e := conn.Read(b[:])
-	if (e != nil && e != io.EOF) || strings.TrimSpace(string(b[:n])) != "ok" {
-		return errors.New("Hyprland не подтвердил действие. Проверь поддержку sendkeystate")
-	}
-	return nil
+	return hyprland.Dispatch(p.dir, command)
 }
 func (p *portal) pressVoice(target, key string, allowed func() bool) (func() error, error) {
 	m := targetRE.FindStringSubmatch(target)
@@ -341,7 +304,7 @@ func (p *portal) pressVoice(target, key string, allowed func() bool) (func() err
 	if m == nil || k == "" || p.focus() != target || !allowed() {
 		return nil, errors.New("Проверь окно Dota и клавишу PTT")
 	}
-	event := func(state string) error { return p.dispatch(keyStateCmd(p.lua, k, state, m[1])) }
+	event := func(state string) error { return p.dispatch(hyprland.KeyState(p.lua, k, state, m[1])) }
 	var once sync.Once
 	var lastErr error
 	up := func() error {
@@ -382,7 +345,7 @@ func (p *portal) chat(target, key, text string, allowed func() bool) error {
 		if p.focus() != target || !allowed() || p.epoch.Load() != epoch || p.failed.Load() {
 			return errors.New("Поменялось окно Dota")
 		}
-		if e := p.dispatch(shortcutCmd(p.lua, v[0], v[1], m[1])); e != nil {
+		if e := p.dispatch(hyprland.Shortcut(p.lua, v[0], v[1], m[1])); e != nil {
 			return e
 		}
 		if step < len(steps)-1 {

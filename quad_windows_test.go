@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"example.com/gachiduo/internal/audio"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +12,10 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"example.com/gachiduo/internal/audio"
+	"example.com/gachiduo/internal/bundle"
+	"example.com/gachiduo/internal/micguard"
 )
 
 // Build this Go test as MorphWheels.exe alongside the non-admin peer fixture.
@@ -94,13 +98,13 @@ func TestMicLaunchGuard(t *testing.T) {
 	if err := os.WriteFile(path, []byte("test only"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	digest, err := bundleHash(path)
+	digest, err := bundle.Hash(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, wrong := range []string{"", hex.EncodeToString(make([]byte, 32))} {
-		if g, err := lockMicProgram(path, wrong); err == nil {
-			g.close()
+		if g, err := micguard.Lock(path, wrong); err == nil {
+			g.Close()
 			t.Fatal("unexpected approval")
 		}
 	}
@@ -109,18 +113,18 @@ func TestMicLaunchGuard(t *testing.T) {
 		t.Fatal(e)
 	}
 	pin := hex.EncodeToString(digest[:])
-	g, e := lockMicProgram(path, pin)
+	g, e := micguard.Lock(path, pin)
 	f.Close()
 	if e == nil {
-		g.close()
+		g.Close()
 		t.Fatal("concurrent writer accepted")
 	}
-	g, e = lockMicProgram(path, pin)
+	g, e = micguard.Lock(path, pin)
 	if e != nil {
 		t.Fatal(e)
 	}
 	func() {
-		defer g.close()
+		defer g.Close()
 		if f, e := os.Open(path); e != nil {
 			t.Error("read denied", e)
 		} else {

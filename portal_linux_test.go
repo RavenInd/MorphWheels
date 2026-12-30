@@ -1,11 +1,13 @@
 package main
 
 import (
-	"example.com/gachiduo/internal/wheel"
-	"github.com/godbus/dbus/v5"
 	"net"
 	"testing"
 	"time"
+
+	"example.com/gachiduo/internal/hyprland"
+	"example.com/gachiduo/internal/wheel"
+	"github.com/godbus/dbus/v5"
 )
 
 func TestPortalFilters(t *testing.T) {
@@ -47,14 +49,14 @@ func TestIPC(t *testing.T) {
 func TestHyprlandInputTransports(t *testing.T) {
 	for _, lua := range []bool{true, false} {
 		for _, key := range []string{"", "a,b", "v;", "mouse:123", "code:999", "a\""} {
-			if keyStateCmd(lua, key, "up", "0xab") != "" || shortcutCmd(lua, "", key, "0xab") != "" {
+			if hyprland.KeyState(lua, key, "up", "0xab") != "" || hyprland.Shortcut(lua, "", key, "0xab") != "" {
 				t.Fatal("invalid key", key)
 			}
 		}
-		if keyStateCmd(lua, "v", "jump", "0xab") != "" || shortcutCmd(lua, "", "v", "bad") != "" || shortcutCmd(lua, "ALT", "v", "0xab") != "" {
+		if hyprland.KeyState(lua, "v", "jump", "0xab") != "" || hyprland.Shortcut(lua, "", "v", "bad") != "" || hyprland.Shortcut(lua, "ALT", "v", "0xab") != "" {
 			t.Fatal("invalid state, address or modifiers")
 		}
-		if keyStateCmd(lua, "mouse:276", "down", "0xab") == "" || shortcutCmd(lua, "CTRL", "code:55", "0xab") == "" {
+		if hyprland.KeyState(lua, "mouse:276", "down", "0xab") == "" || hyprland.Shortcut(lua, "CTRL", "code:55", "0xab") == "" {
 			t.Fatal("rejected valid input")
 		}
 	}

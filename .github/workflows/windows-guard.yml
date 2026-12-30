@@ -1,0 +1,35 @@
+name: Windows helper guard
+on:
+  push:
+    branches: [release/0.22.0]
+    paths:
+      - .github/workflows/windows-guard.yml
+      - internal/micguard/**
+      - internal/bundle/**
+      - internal/sessionipc/**
+      - cmd/setupcheck/**
+      - quad_windows*.go
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    env:
+      GOARCH: amd64
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check helper locking and package identity without UAC
+        shell: pwsh
+        run: |
+          go version
+          go test -mod=vendor -buildvcs=false -count=1 -v ./internal/micguard ./internal/bundle ./internal/sessionipc ./cmd/setupcheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor -buildvcs=false -count=1 -v -run '^TestMicLaunchGuard$' .
+          exit $LASTEXITCODE

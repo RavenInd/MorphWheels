@@ -8,23 +8,21 @@ import (
 	"time"
 
 	"example.com/gachiduo/internal/audio"
+	"example.com/gachiduo/internal/sessionipc"
 )
 
-// Mirror of voice/session/box.hpp. Only the helper sees the APO mapping.
-const quadMagic = 0x4d572004
 const (
-	quadStarting uint32 = iota + 1
-	quadReady
-	quadClosing
-	quadClosed
-	quadFailed
+	quadMagic    = sessionipc.Magic
+	quadStarting = sessionipc.Starting
+	quadReady    = sessionipc.Ready
+	quadClosing  = sessionipc.Closing
+	quadClosed   = sessionipc.Closed
+	quadFailed   = sessionipc.Failed
 )
 
-type quadBox struct {
-	Magic, State, Stop, Pulse, Seq, Ack, Cancel, Size, Result, Blocks, Started, Probe atomic.Uint32
-	Discord, DiscordPhase, CaptureStats                                               atomic.Uint32
-	PCM                                                                               [960000]byte
-}
+type quadBox = sessionipc.Box
+type probeReceipt = sessionipc.Receipt
+
 type quadRun struct {
 	resetWatch         atomic.Bool
 	input              atomic.Pointer[audio.Endpoint]
@@ -242,11 +240,6 @@ func (q *quadRun) send(ctx context.Context, pcm []byte, cue func()) error {
 
 // A local diagnostic is bound to this sequence only. The helper derives the
 // only permitted receiver from its verified parent handle, never from the IPC.
-type probeReceipt struct {
-	Seq, Blocks, Code uint32
-	Started, Ack      bool
-}
-
 // Check before charging the cooldown or pressing PTT. Never wait for a
 // previous transfer on the input loop. This is not a reservation, so the
 // sender must repeat the check under the write lock after the pre-roll.
@@ -260,7 +253,7 @@ func (q *quadRun) canSubmit() error {
 
 func (q *quadRun) checkSlotLocked() error {
 	b := q.box
-	if !q.active() || b == nil || b.Magic.Load() != quadMagic || b.State.Load() != quadReady || b.Stop.Load() != 0 {
+	if !q.active() || !b.ReadyToWrite() {
 		return errors.New("Сеанс микрофона завершён")
 	}
 	if b.Seq.Load() != b.Ack.Load() {
@@ -278,27 +271,19 @@ func (q *quadRun) transfer(ctx context.Context, pcm []byte, cue func(), probe *p
 		return err
 	}
 	b := q.box
-	if len(pcm) == 0 || len(pcm) > len(b.PCM) || len(pcm)%2 != 0 {
+	if !sessionipc.ValidSize(len(pcm)) {
 		return errors.New("Неверный размер клипа")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	seq := b.Seq.Load() + 1
+	seq := b.Publish(pcm, probe != nil)
 	if seq == 0 {
-		seq = 1
+		return errors.New("Сеанс микрофона недоступен")
 	}
 	if probe != nil {
-		probe.Seq = seq
-		b.Probe.Store(seq)
-	} else {
-		b.Probe.Store(0)
+		*probe = probeReceipt{Seq: seq}
 	}
-	b.Cancel.Store(0)
-	b.Started.Store(0)
-	copy(b.PCM[:], pcm)
-	b.Size.Store(uint32(len(pcm)))
-	b.Seq.Store(seq)
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -307,23 +292,23 @@ func (q *quadRun) transfer(ctx context.Context, pcm []byte, cue func(), probe *p
 			b.Cancel.Store(seq)
 			return ctx.Err()
 		case <-tick.C:
-			if !q.active() || b.State.Load() != quadReady || b.Stop.Load() != 0 {
+			if !q.active() || !b.ReadyToWrite() {
 				b.Cancel.Store(seq)
 				return errors.New("Сеанс микрофона остановлен")
 			}
-			if cue != nil && b.Started.Load() == seq && ctx.Err() == nil && (b.Ack.Load() != seq || b.Result.Load() == 0 && b.Blocks.Load() > 0) {
+			receipt := b.Poll(seq)
+			if cue != nil && receipt.CanMonitor() && ctx.Err() == nil {
 				cue()
 				cue = nil
 			}
-			if b.Ack.Load() == seq {
+			if receipt.Ack {
 				if probe != nil {
-					probe.Ack, probe.Started = true, b.Started.Load() == seq
-					probe.Blocks, probe.Code = b.Blocks.Load(), b.Result.Load()
+					*probe = receipt
 				}
-				if b.Result.Load() == 0 && b.Started.Load() == seq && b.Blocks.Load() > 0 {
+				if receipt.Complete() {
 					return nil
 				}
-				return quadProblem(b.Result.Load())
+				return quadProblem(receipt.Code)
 			}
 		}
 	}

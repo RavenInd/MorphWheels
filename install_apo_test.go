@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 func TestAPOStaging(t *testing.T) {
@@ -67,7 +69,7 @@ func TestAPORefusesLinks(t *testing.T) {
 	if os.Symlink("install.go", name) != nil {
 		t.Skip("no symlinks")
 	}
-	if _, err := bundleHash(name); err == nil {
+	if _, err := bundle.Hash(name); err == nil {
 		t.Fatal("accepted linked asset")
 	}
 }

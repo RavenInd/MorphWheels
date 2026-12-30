@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 func TestRemovalWait(t *testing.T) {
@@ -144,7 +146,7 @@ func previousPreview(dir string) string {
 	if err != nil {
 		return ""
 	}
-	if knownPreview(digest) {
+	if bundle.Known(digest) {
 		return digest
 	}
 	return ""

@@ -1,0 +1,60 @@
+package bundle
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestHistory(t *testing.T) {
+	seen := map[string]bool{}
+	for n := 11; n < Current; n++ {
+		digest := Previous(n)
+		raw, err := hex.DecodeString(digest)
+		if err != nil || len(raw) != 32 || seen[digest] || !Known(digest) || LegacyShutdown(digest) != (n <= 12) {
+			t.Fatal(n)
+		}
+		seen[digest] = true
+	}
+	if Known("") || Known("other") || Known(Previous(Current)) || Previous(10) != "" {
+		t.Fatal("unknown preview")
+	}
+	if Previous(24) != "c8d184984c45ab0a1350e67ffe679b36f5a8112b304956470f9e958045f773f8" {
+		t.Fatal("shipped D24")
+	}
+}
+func TestDigest(t *testing.T) {
+	root := t.TempDir()
+	path := func(name string) string { return filepath.Join(root, name) }
+	list := Files()
+	list[0] = "other"
+	expected := sha256.New()
+	for i, name := range Files() {
+		if name == "other" {
+			t.Fatal("manifest mutated")
+		}
+		if d, n, _, err := Scan(path); err != nil || n != i || d != "" {
+			t.Fatal(d, n, err)
+		}
+		if _, err := Digest(path); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path(name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		hash := sha256.Sum256([]byte(name))
+		expected.Write(hash[:])
+	}
+	if d, err := Digest(path); err != nil || d != hex.EncodeToString(expected.Sum(nil)) {
+		t.Fatal(d, err)
+	}
+	name := Files()[0]
+	if err := os.Truncate(path(name), 0); err != nil {
+		t.Fatal(err)
+	}
+	if d, _, f, e := Scan(path); e == nil || d != "" || f != name {
+		t.Fatal(d, f, e)
+	}
+}

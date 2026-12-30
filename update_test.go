@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 func TestUpdatePlan(t *testing.T) {
@@ -41,7 +43,8 @@ func TestUpdateExit(t *testing.T) {
 	if err := waitForUpdateExit(updatePlan{}, no, no, unexpected, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, digest := range []string{d11Digest, d12Digest, d13Digest, d14Digest, d15Digest, d16Digest, d17Digest, d18Digest, d19Digest, d20Digest, d21Digest, d22Digest, d23Digest, ""} {
+	for build := 11; build <= bundle.Current; build++ {
+		digest := bundle.Previous(build)
 		p := updatePlan{installed: true, replace: digest}
 		if err := waitForUpdateExit(p, no, no, unexpected, time.Second, 0); err == nil {
 			t.Fatal("game is open")
@@ -54,7 +57,7 @@ func TestUpdateExit(t *testing.T) {
 			return !v
 		}, func() { attempts++ }, time.Second, 0)
 		want := 0
-		if digest == d11Digest || digest == d12Digest {
+		if build == 11 || build == 12 {
 			want = 3
 		}
 		if err != nil || len(active) != 0 || attempts != want {
@@ -78,7 +81,7 @@ func TestUpdateOpenD13(t *testing.T) {
 	s := &Studio{exit: func() { close(closed) }}
 	s.configuring.Store(true)
 	polls, tails := 0, 0
-	err := waitForUpdateExit(updatePlan{installed: true, replace: d13Digest}, func() bool { return true }, func() bool {
+	err := waitForUpdateExit(updatePlan{installed: true, replace: bundle.Previous(13)}, func() bool { return true }, func() bool {
 		polls++
 		s.exitForRemoval(0, true, true)
 		if polls == 1 {

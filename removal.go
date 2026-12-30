@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"time"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 // Never assume shutdown just because a fixed grace period elapsed. Two quiet
@@ -46,7 +48,7 @@ func waitForUpdateExit(plan updatePlan, gameClosed, idle func() bool, closeLegac
 	if !plan.installed {
 		return nil
 	}
-	legacy := plan.replace == d11Digest || plan.replace == d12Digest
+	legacy := bundle.LegacyShutdown(plan.replace)
 	return waitForQuiet(func() (bool, error) {
 		if !gameClosed() {
 			return false, errors.New("Закрой Dota 2 перед обновлением")

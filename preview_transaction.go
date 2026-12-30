@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"example.com/gachiduo/internal/bundle"
 )
 
 // Publish the immutable record and verified incoming files with one directory
@@ -155,11 +157,11 @@ func (tx *previewTxn) progress(src, dest string) (int, error) {
 		default:
 			return 0, errPreviewState
 		}
-		oldHash, e := bundleHash(backup)
+		oldHash, e := bundle.Hash(backup)
 		if e != nil {
 			return 0, e
 		}
-		newHash, e := bundleHash(newFile)
+		newHash, e := bundle.Hash(newFile)
 		if e != nil {
 			return 0, e
 		}
@@ -231,7 +233,7 @@ func commitPreview(src, dest string) error {
 	if err != nil || tx == nil {
 		return err
 	}
-	if !knownPreview(tx.Before) {
+	if !bundle.Known(tx.Before) {
 		return errPreviewState
 	}
 	return tx.finish(src, dest, false)
@@ -244,7 +246,7 @@ func retireBeforeRemoval(dest string) error {
 	if err != nil || tx == nil {
 		return err
 	}
-	if !knownPreview(tx.Before) {
+	if !bundle.Known(tx.Before) {
 		return errPreviewState
 	}
 	current, err := previewDigest(dest)

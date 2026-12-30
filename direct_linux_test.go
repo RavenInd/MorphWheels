@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
-	"example.com/gachiduo/internal/audio"
-	"example.com/gachiduo/internal/wheel"
+	"errors"
 	"io"
 	"net"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+
+	"example.com/gachiduo/internal/audio"
+	"example.com/gachiduo/internal/hyprland"
+	"example.com/gachiduo/internal/wheel"
 )
 
 func TestGraphTarget(t *testing.T) {
@@ -62,20 +66,25 @@ func TestMissingTargetNoFallback(t *testing.T) {
 	}
 }
 func TestHyprlandDispatchSyntax(t *testing.T) {
-	if got := keyStateCmd(false, "F7", "down", "0xabc"); got != "sendkeystate ,F7,down,address:0xabc" {
+	if got := hyprland.KeyState(false, "F7", "down", "0xabc"); got != "sendkeystate ,F7,down,address:0xabc" {
 		t.Fatal(got)
 	}
-	if got := keyStateCmd(true, "F7", "down", "0xabc"); got != `hl.dsp.send_key_state({ mods = "", key = "F7", state = "down", window = "address:0xabc" })` {
+	if got := hyprland.KeyState(true, "F7", "down", "0xabc"); got != `hl.dsp.send_key_state({ mods = "", key = "F7", state = "down", window = "address:0xabc" })` {
 		t.Fatal(got)
 	}
-	if got := shortcutCmd(false, "CTRL", "code:55", "0xabc"); got != "sendshortcut CTRL,code:55,address:0xabc" {
+	if got := hyprland.Shortcut(false, "CTRL", "code:55", "0xabc"); got != "sendshortcut CTRL,code:55,address:0xabc" {
 		t.Fatal(got)
 	}
-	if got := shortcutCmd(true, "CTRL", "code:55", "0xabc"); got != `hl.dsp.send_shortcut({ mods = "CTRL", key = "code:55", window = "address:0xabc" })` {
+	if got := hyprland.Shortcut(true, "CTRL", "code:55", "0xabc"); got != `hl.dsp.send_shortcut({ mods = "CTRL", key = "code:55", window = "address:0xabc" })` {
 		t.Fatal(got)
 	}
+}
+func TestHyprlandUnixSocket(t *testing.T) {
 	dir := t.TempDir()
 	ln, err := net.Listen("unix", filepath.Join(dir, ".socket.sock"))
+	if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+		t.Skipf("host disallows Unix listener: %v", err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +113,7 @@ func TestHyprlandDispatchSyntax(t *testing.T) {
 	if !p.lua {
 		t.Fatal("expected Lua mode detection")
 	}
-	if err := p.dispatch(keyStateCmd(p.lua, "F7", "up", "0x123")); err != nil {
+	if err := p.dispatch(hyprland.KeyState(p.lua, "F7", "up", "0x123")); err != nil {
 		t.Fatal(err)
 	}
 	if req := <-gotCh; req != "/dispatch hl.dsp.no_op()" {
