@@ -1,4 +1,4 @@
-name: Windows helper guard
+name: Native helper and transport checks
 on:
   push:
     branches: [release/0.22.0]
@@ -9,6 +9,10 @@ on:
       - internal/sessionipc/**
       - cmd/setupcheck/**
       - quad_windows*.go
+      - policy_api_windows*.go
+      - voice/session/**
+      - direct_linux*.go
+      - internal/hyprland/**
 
 permissions:
   contents: read
@@ -33,3 +37,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -mod=vendor -buildvcs=false -count=1 -v -run '^TestMicLaunchGuard$' .
           exit $LASTEXITCODE
+      - name: Test Win32 IPC with a separate non-elevated peer
+        shell: pwsh
+        env:
+          MW_TEST_PEER: "yes"
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'mw-ipc'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $client = Join-Path $dir 'MorphWheels.exe'
+          $peer = Join-Path $dir 'peer.exe'
+          go test -mod=vendor -buildvcs=false -c -o $client .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          g++.exe -std=c++17 -Ivoice/session -DUNICODE -D_UNICODE -O2 -static -municode voice/session/tests/peer.cpp -lole32 -luuid -ladvapi32 -lcfgmgr32 -lwinmm -lshell32 -lshlwapi -lwevtapi -lgdi32 -lcomctl32 -lcrypt32 -o $peer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $client -test.v -test.timeout=1m -test.run '^(TestQuadIPC|TestPolicyStringCopy)$' | Tee-Object -Variable result
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($test in 'TestQuadIPC', 'TestPolicyStringCopy') {
+            if (-not ($result -match "^--- PASS: $test ")) { throw "Missing result for $test" }
+          }
+
+  hyprland-socket:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Exercise the dispatch protocol over a real Unix socket
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -mod=vendor -buildvcs=false -race -count=1 -v -run '^TestHyprlandUnixSocket$' . | tee "$RUNNER_TEMP/socket.log"
+          grep -Fq -- '--- PASS: TestHyprlandUnixSocket ' "$RUNNER_TEMP/socket.log"
