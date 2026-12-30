@@ -12,7 +12,11 @@
 | NixOS | Прошли flake check, default.nix, launcher.nix, оценка Home Manager с тестовыми опциями. На изолированных профилях с имитацией Wayland и Steam проверены установка, переходы с 0.18.1, D24 и D25, сохранение профиля, откат, удаление, API клиента и настройки автозапуска. |
 | Статический анализ | go vet для Linux с cgo и без него и Windows amd64 без cgo. govulncheck для двух целевых ОС и четырёх бинарных файлов ничего не обнаружил. |
 
-На Linux собраны тесты Windows и отдельный peer.exe. Они не выполнялись под Windows. [Windows CI](https://github.com/RavenInd/MorphWheels/actions/runs/52789676060) на момент подготовки отчёта ожидает запуска. Перед стабильным релизом остаются [проверки на реальных системах](../../ALPHA.md) с UAC, USB, Hyprland и напарником в игре. Получение фразы и изоляция в других приложениях требуют проверки на слух.
+[Первый прогон Windows](https://github.com/RavenInd/MorphWheels/actions/runs/52789676060) прошёл на коммите кандидата. В [отдельном прогоне](https://github.com/RavenInd/MorphWheels/actions/runs/52794445509) на Windows прошли TestQuadIPC с отдельным peer.exe, TestPolicyStringCopy и повторная проверка блокировок. На Ubuntu прошёл TestHyprlandUnixSocket с детектором гонок, реальным Unix-сокетом и имитацией ответов композитора. В тестовом peer.exe добавлены манифест Common Controls v6 и отметка начала передачи. Старый тест завершался с кодом 0xc0000139 при загрузке. В поставляемом MorphSession.exe манифест уже был. После сборки изменились только тесты, автоматизация и документация.
+
+[Предварительный выпуск](https://github.com/RavenInd/MorphWheels/releases/tag/v0.22.0-rc.1) опубликован [через GitHub Actions](https://github.com/RavenInd/MorphWheels/actions/runs/52790805249). Тег указывает на проверенный коммит. Размеры и SHA-256 обоих архивов и файла SHA256SUMS на GitHub совпали с локальными.
+
+Перед стабильным релизом остаются [проверки на реальных системах](../../ALPHA.md) с UAC, USB, Hyprland и напарником в игре. Получение фразы и изоляция в других приложениях требуют проверки на слух.
 
 ## SHA-256
 
