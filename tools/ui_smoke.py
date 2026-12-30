@@ -58,8 +58,8 @@ def check(page,url):
     page.wait_for_selector('#wheel')
     assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
     expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
-    expect(page.locator('#buildTag')).to_have_text('v0.22.0')
-    assert page.locator('#packList option').all_text_contents()==['Саппорт','Кор']
+    expect(page.locator('#buildTag')).to_have_text('v0.22.0.27')
+    assert page.locator('#packList option').all_text_contents()==['Саппорт','Кор','Техподдержка','Комментатор']
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
     for lang in ('ru','en'):
@@ -153,7 +153,7 @@ def check(page,url):
         assert 'Last clip complete · session · — · 1050 ms · PTT 1450 ms' in page.evaluate('window.copiedAudioReport')
         assert 'Active sessions 3 · SFX 2 · Targeted 1' in page.evaluate('window.copiedAudioReport')
         assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedAudioReport')
-        assert 'MorphWheels 0.22.0.26' in page.evaluate('window.copiedAudioReport')
+        assert 'MorphWheels 0.22.0.27' in page.evaluate('window.copiedAudioReport')
         assert 'Microphone USB' not in page.evaluate('window.copiedAudioReport')
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{

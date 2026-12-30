@@ -28,9 +28,9 @@ def render():
         "MorphWheels 0.22.0 / third-party notices",
         "Go runtime and Go fonts (golang.org/x/image). UI font: Manrope.\n"
         "Go modules in the vendored source tree (platforms use different subsets):\n" + "\n".join(deps),
-        "The Russian demonstration cues were synthesized from original text with eSpeak 1.48.15 "
-        "(Jonathan Duddington and contributors) and converted with FFmpeg. Neither application "
-        "nor any voice database is distributed.",
+        "The four Russian starter packs contain original text and synthetic speech generated "
+        "with Sound for MorphWheels. The application includes the edited WAV recordings only. "
+        "No speaker profiles, voice models or generation state are distributed.",
         "Windows: NSIS installer, MinGW-w64 and GCC runtime notices. MorphAudio diagnostics "
         "and MorphSession share the MIT text below. Linux: morphvoice uses PipeWire headers "
         "and dynamically links the system library. The PipeWire notice describes the Debian "

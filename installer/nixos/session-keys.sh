@@ -16,13 +16,17 @@ case "${1:-}" in
   *) die "Укажи --check или --apply.";;
 esac
 missing=0
-for pair in F10:team:76 F11:sound:95 F8:all:74;do
+pairs=(F10:team:76 F11:sound:95 F8:all:74)
+if jq -e 'any(.[]; .description == "MorphWheels reactions")' <<<"$shortcuts" >/dev/null; then
+  pairs+=(F7:reactions:73)
+fi
+for pair in "${pairs[@]}";do
   IFS=: read -r key action code <<<"$pair"
   if ! id=$(jq -er --arg action "$action" '
      [.[] | select(.description == ("MorphWheels "+$action))
       | .name | select(type=="string" and endswith(":"+$action))] | unique |
      if length==1 then .[0] else empty end' <<<"$shortcuts") ||
-     [[ ! $id =~ ^[A-Za-z0-9._-]+:(team|sound|all)$ ]]; then
+     [[ ! $id =~ ^[A-Za-z0-9._-]+:(team|sound|all|reactions)$ ]]; then
     printf '%s · команда %s не зарегистрирована. Открой MorphWheels и разреши GlobalShortcuts.\n' "$key" "$action"
     missing=1;continue
   fi

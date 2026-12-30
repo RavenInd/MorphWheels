@@ -123,7 +123,7 @@ func (s *Studio) status() any {
 	if active.lib.Options.Language == "en" {
 		match = englishStatus(match)
 	}
-	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version, "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version + ".27", "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
 }
 func (s *Studio) store(l Library) error {
 	s.save.Lock()
@@ -307,8 +307,13 @@ func (s *Studio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/status":
 		out(s.status(), nil)
 		return
-	case "/defaults":
-		out(defaults())
+	case "/restore-defaults":
+		var a struct{ Revision int }
+		if err = parseJSON(r, &a); err != nil {
+			out(nil, err)
+			return
+		}
+		out(s.restoreStock(a.Revision))
 		return
 	case "/steam-mode":
 		out(steamLinkStatus(), nil)
@@ -556,6 +561,18 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 		s.note("Восстановлена предыдущая запись")
 	}
 	s.detect()
+	if session.lib.StockVersion < stockVersion {
+		updated, err := upgradeStock(session)
+		if err == nil && updated != session {
+			err = saveLibrary(s.file, updated.lib)
+			if err == nil {
+				session = updated
+			}
+		}
+		if err != nil {
+			s.issue.Store("Не удалось обновить стандартные паки. " + err.Error())
+		}
+	}
 	if runtime.GOOS == "linux" && !webOnly {
 		// Installation can set up login before the first library.json exists.
 		st, err := os.Lstat(filepath.Join(filepath.Dir(dir), "autostart", "io.gachiduo.WheelLab.desktop"))

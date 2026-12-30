@@ -295,7 +295,7 @@ func (m *model) update(v change) {
 			m.stage = "Загружаем зависимости · " + strings.TrimSpace(s[strings.LastIndex(s, ":")+1:]) + " пак."
 		case strings.Contains(s, "Проверяю приложение"):
 			m.stage = "Проверяем клиент и звук"
-		case strings.Contains(s, "Оба пака"):
+		case strings.Contains(s, "Стандартная библиотека"):
 			m.stage = "Добавляем ярлык в меню приложений"
 		case strings.Contains(s, "Настраиваю Steam"):
 			m.stage = "Настраиваем Steam и автозапуск"
@@ -355,7 +355,7 @@ func (m *model) update(v change) {
 func readable(s string) string {
 	switch {
 	case strings.HasPrefix(s, "PASS offline"):
-		return "Оба пака и шесть колёс прошли проверку."
+		return "Стандартная библиотека прошла проверку."
 	case strings.HasPrefix(s, "PASS "):
 		return ""
 	case strings.HasPrefix(s, "✓ "):
@@ -365,7 +365,7 @@ func readable(s string) string {
 	case strings.HasPrefix(s, "Убери -gamestateintegration"):
 		return "Убери параметр запуска из Steam, если он был нужен только для теста. Временные клавиши сбросятся после перезагрузки конфига Hyprland."
 	}
-	for _, k := range []string{"F8", "F10", "F11"} {
+	for _, k := range []string{"F7", "F8", "F10", "F11"} {
 		if !strings.HasPrefix(s, k+" ") {
 			continue
 		}

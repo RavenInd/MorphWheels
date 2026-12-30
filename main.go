@@ -309,6 +309,23 @@ func (a *app) test() error {
 			fmt.Printf("PASS %s channel %d: %d elements\n", pack.Role, k, n)
 		}
 	}
+	lib, err := defaults()
+	if err != nil {
+		return err
+	}
+	if _, err = compile(lib); err != nil {
+		return err
+	}
+	wheels, clips := 0, 0
+	for _, p := range lib.Packs {
+		wheels += len(p.Wheels)
+		for _, r := range p.Wheels {
+			if r.Kind == "sound" {
+				clips += len(r.Items)
+			}
+		}
+	}
+	fmt.Printf("PASS built-in library: %d packs, %d wheels, %d clips\n", len(lib.Packs), wheels, clips)
 	fmt.Println("PASS offline. No OS input or playback.")
 	return nil
 }

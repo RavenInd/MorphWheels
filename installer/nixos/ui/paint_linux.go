@@ -265,7 +265,7 @@ func (c canvas) paint(m *model) {
 	switch m.page {
 	case "welcome":
 		c.dial()
-		c.text(42, 123, -13, pink, "0.22.0   /   СБОРКА 26")
+		c.text(42, 123, -13, pink, "0.22.0   /   СБОРКА 27")
 		c.text(40, 175, -39, paper, "Колёса чата")
 		c.text(40, 222, -39, pink, "для Dota 2")
 		c.text(42, 265, 17, grey, "Настроим Dota 2 в Steam и запуск")
@@ -274,7 +274,7 @@ func (c canvas) paint(m *model) {
 		c.panel(61, 352, 8, 8, 4, pink, pink)
 		c.text(82, 361, 15, grey, "Закрой игры. Если нужно, мастер перезапустит Steam.")
 	case "upgrade":
-		c.text(42, 126, -13, pink, "NIXOS    /    0.22.0   ·   26")
+		c.text(42, 126, -13, pink, "NIXOS    /    0.22.0   ·   27")
 		c.text(41, 171, -30, paper, "Установлена другая сборка")
 		c.text(42, 213, 17, grey, "Закрой игры и заверши MorphWheels через меню.")
 		c.text(42, 240, 17, grey, "Мастер сохранит паки и настройки. При необходимости")
@@ -347,7 +347,7 @@ func (c canvas) paint(m *model) {
 		c.text(42, 331, 16, grey, "Закрой игры. Для настройки мастер может перезапустить Steam.")
 	case "tools":
 		c.text(42, 133, -30, paper, "Управление")
-		c.text(42, 355, 15, grey, "При открытом клиенте можно временно назначить F8, F10 и F11.")
+		c.text(42, 355, 15, grey, "При открытом клиенте можно назначить F8, F10, F11 и при наличии F7.")
 		c.text(42, 378, 15, grey, "Занятые клавиши и конфиг Hyprland останутся без изменений.")
 	case "remove":
 		c.text(42, 152, -30, paper, "Удалить MorphWheels?")

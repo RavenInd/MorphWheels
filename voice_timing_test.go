@@ -105,12 +105,16 @@ func TestMinimumDurationPTT(t *testing.T) {
 		})
 	}
 }
-func TestBothBuiltInPacksHold(t *testing.T) {
+func TestBuiltInPacksHold(t *testing.T) {
 	if testing.Short() {
 		t.Skip("real-time simulated playback")
 	}
-	for i, key := range []string{"MOUSE4", "MOUSE5"} {
-		t.Run(key, func(t *testing.T) {
+	for _, c := range []struct {
+		i        int
+		key, hot string
+	}{{0, "MOUSE4", "F11"}, {1, "MOUSE5", "F11"}, {2, "MOUSE4", "F11"}, {2, "MOUSE5", "F7"}, {3, "MOUSE4", "F11"}, {3, "MOUSE5", "F7"}} {
+		i, key := c.i, c.key
+		t.Run(key+"-"+c.hot, func(t *testing.T) {
 			t.Parallel()
 			s := studioFixture(t)
 			l, e := defaults()
@@ -147,10 +151,10 @@ func TestBothBuiltInPacksHold(t *testing.T) {
 				}
 				return errors.New("all zero")
 			}
-			if !a.begin("F11", wheel.Point{}) {
+			if !a.begin(c.hot, wheel.Point{}) {
 				t.Fatal(key)
 			}
-			a.finish("F11", wheel.Point{Y: -210}, true)
+			a.finish(c.hot, wheel.Point{Y: -210}, true)
 			select {
 			case result := <-a.done:
 				a.done <- result

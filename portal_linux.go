@@ -229,6 +229,9 @@ func portalBindings(s *session) ([][2]string, map[string]string) {
 			if mode == 1 {
 				id += "_random"
 			}
+			if id == "sound" && used[id] && key == "F7" {
+				id = "reactions"
+			}
 			if used[id] {
 				id = fmt.Sprintf("ring%d_%d", idx+1, mode)
 			}

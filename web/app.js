@@ -938,7 +938,7 @@ function wireQuad(o){
  paintQuad(statusInfo)
  hit('copyAudioReport',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels 0.22.0.26 · Windows x64',
+  const report=['MorphWheels 0.22.0.27 · Windows x64',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
    'Reconnect '+(result?.step||'idle')+' · Dota input '+(result?.savedDotaInput||'unknown')]
@@ -1108,7 +1108,7 @@ function settings(){
  <small>Крестик возвращает определение из конфига игры. Для PTT доступны Mouse4 и Mouse5.</small>
  ${k.Conflicts?.length?'<p class="callout alert">Возможные конфликты · '+esc(k.Conflicts.join(', '))+'</p>':''}
  </section>
-<section class="box"><h3>Восстановление</h3><p class="soft">Исходные паки добавятся как копии. Существующие колёса сохранятся.</p>${btn('restore','','Добавить исходные паки')}</section>
+<section class="box"><h3>Восстановление</h3><p class="soft">Добавятся недостающие стандартные паки. Твои колёса сохранятся.</p>${btn('restore','','Добавить исходные паки')}</section>
  </div>`
  const size=$('#WheelSize'),sample=$('#sampleWheel')
  let pendingFrame=0
@@ -1150,11 +1150,18 @@ function settings(){
  hit('reset'+id,()=>{o[id]='';changed=true;capture(id,o,id,'Автоматически');updateMode()})
  }
  hit('rescan',async()=>{if(!await switchable())return;statusInfo=await api('rescan');await render()})
- hit('restore',async()=>{if(!await switchable())return;let next=editableLibrary();for(const p of (await api('defaults')).Packs){while(next.Packs.some(x=>x.Name.trim().toLowerCase()===p.Name.toLowerCase()))p.Name+=' +';next.Packs.push(p)}await save(next)})
+ hit('restore',async()=>{
+  if(busy||!await switchable())return
+  busy=true
+  try{
+   lib=await api('restore-defaults',{Revision:lib.Revision})
+   changed=false;await render();toast('Стандартные паки доступны')
+  }finally{busy=false}
+ })
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0.27',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>
@@ -1169,12 +1176,12 @@ function help(){
 }
 function onboard(){
  show('Добро пожаловать в MorphWheels',`<p class="soft">Выбери стартовый пак. Можно переключаться между ними в любое время.</p>
- <div class="grid">${btn('black','team',lib.Packs[0].Name)+btn('white','sound',lib.Packs[1].Name)}</div>
+ <div class="grid">${lib.Packs.map((p,i)=>btn('starter'+i,i%2?'sound':'team',p.Name)).join('')}</div>
  <div class="callout">1. Проверь колесо в предпросмотре.<br>2. Назначь клавиши в редакторе.<br>3. Проверь микрофон в разделе «Звук».</div>
  <p class="soft">После выбора текст отправится в чат. При выборе клипа откроется командный микрофон. Режимы можно изменить в «Чат и PTT».</p>`,btn('begin','','Начать','primary'))
  let a=lib.Active
- function choose(i){a=i;$('#black').classList.toggle('activeKey',!i);$('#white').classList.toggle('activeKey',i===1)}
- choose(a);hit('black',()=>choose(0));hit('white',()=>choose(1));hit('begin',async()=>{await changeActive(a)})
+ function choose(i){a=i;lib.Packs.forEach((_,j)=>$('#starter'+j).classList.toggle('activeKey',i===j))}
+ choose(a);lib.Packs.forEach((_,i)=>hit('starter'+i,()=>choose(i)));hit('begin',async()=>{await changeActive(a)})
 }
 async function exitStudio(force){
  const result=await api(force?'exit-now':'exit')

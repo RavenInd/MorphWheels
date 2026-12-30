@@ -119,7 +119,7 @@ func (r libraryReader) profile(p *Profile) error {
 func (r libraryReader) library(l *Library) error {
 	return r.object(map[string]any{
 		"version": &l.Version, "revision": &l.Revision, "active": &l.Active,
-		"rolepacknames": &l.RolePackNames, "options": &l.Options,
+		"rolepacknames": &l.RolePackNames, "stockversion": &l.StockVersion, "options": &l.Options,
 		"packs": readList(r, &l.Packs, 32, r.profile),
 	})
 }
@@ -255,6 +255,8 @@ func writeLibraryJSON(dst io.Writer, l Library) error {
 	writeList(w, l.Packs, w.profile)
 	w.raw(`,"RolePackNames":`)
 	w.value(l.RolePackNames)
+	w.raw(`,"StockVersion":`)
+	w.value(l.StockVersion)
 	w.raw(`,"Options":`)
 	w.value(l.Options)
 	w.raw("}")

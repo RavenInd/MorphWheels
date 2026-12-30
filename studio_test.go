@@ -37,7 +37,11 @@ func TestStudioProfiles(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if len(p.Wheels) != 3 || len(v.shortcuts) != 5 || len(p.Wheels[1].Items) != 10 {
+		expected := 3
+		if i >= 2 {
+			expected = 4
+		}
+		if len(p.Wheels) != expected || len(v.shortcuts) != expected+2 || len(p.Wheels[1].Items) != 10 {
 			t.Fatal("incomplete preset")
 		}
 	}

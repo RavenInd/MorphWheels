@@ -29,7 +29,7 @@ bash ./MorphWheels-NixOS.run --check
 bash ./MorphWheels-NixOS.run --start
 ```
 
-Allow GlobalShortcuts and select the «Кор» pack. If the portal hasn't assigned the keys, run `bash ./MorphWheels-NixOS.run --keys` while the app is open. This requests session-only shortcuts for F10, F11 and F8 and skips keys already bound in Hyprland. Reloading the compositor configuration discards temporary bindings.
+Allow GlobalShortcuts and select the «Кор» pack. If the portal hasn't assigned the keys, run `bash ./MorphWheels-NixOS.run --keys` while the app is open. This requests session-only shortcuts for F10, F11, F8 and, if the second voice wheel is registered, F7 and skips keys already bound in Hyprland. Reloading the compositor configuration discards temporary bindings.
 
 Use `--status` to inspect both integrations and `--configure` to retry with Steam closed. For the in-game check, verify that Dota 2 has exactly one `-gamestateintegration` in Steam. Use a private lobby, pick a hero, and test both chats, center cancellation, loss of focus, and a voice clip heard by a second player. Check the physical microphone before and after the clip. A local preview cannot confirm the audio reaching teammates.
 

@@ -21,7 +21,7 @@ const version = "0.22.0"
 const maxLibrary = 96 << 20
 const maxWheels = 5
 
-//go:embed examples/*.md packs/*/audio/*.wav
+//go:embed examples/*.md packs/*/audio/*.wav packs/*/pack.json packs/*/reactions/*.wav
 var builtins embed.FS
 
 type Entry struct {
@@ -57,6 +57,7 @@ type Library struct {
 	Version, Revision, Active int
 	Packs                     []Profile
 	RolePackNames             bool
+	StockVersion              int
 	Options                   Preferences
 }
 type mapping struct {
@@ -168,7 +169,7 @@ func migrateRolePackNames(l *Library) {
 }
 
 func defaults() (Library, error) {
-	l := Library{Version: 1, Revision: 1, RolePackNames: true, Options: Preferences{WheelSize: render.DefaultDiameter, Volume: 80, Before: 250, After: 300, Interval: 1200}}
+	l := Library{Version: 1, Revision: 1, RolePackNames: true, StockVersion: stockVersion, Options: Preferences{WheelSize: render.DefaultDiameter, Volume: 80, Before: 250, After: 300, Interval: 1200}}
 	inputDefaults(&l.Options)
 	for _, id := range []string{"black", "white"} {
 		md, e := builtins.ReadFile("examples/" + id + ".md")
@@ -191,32 +192,24 @@ func defaults() (Library, error) {
 		all.Key = "F8"
 		all.Random = ""
 		voice := Ring{Name: "Голосовые фразы", Kind: "sound", Key: "F11", Random: "F12", Enabled: true}
-		path := "packs/" + id + "/audio/"
-		files, e := builtins.ReadDir(path[:len(path)-1])
+		for _, label := range team.Items {
+			title := label.Label
+			if title == "Варды" {
+				title = "Обзор"
+			}
+			voice.Items = append(voice.Items, Entry{Label: title, Gain: 100})
+		}
+		if e := fillStockAudio(id, "audio", &voice); e != nil {
+			return l, e
+		}
+		p.Wheels = []Ring{team, voice, all}
+		l.Packs = append(l.Packs, p)
+	}
+	for _, id := range []string{"helpdesk", "matchday"} {
+		p, e := readStockPack(id)
 		if e != nil {
 			return l, e
 		}
-		labels := []string{"Линия", "Отвод", "Стаки", "Обзор", "Смок", "Под вышку", "Спасение", "Выкуп", "Рошан", "GG"}
-		if id == "white" {
-			labels[0] = "Крип"
-			labels[6] = "Спасибо"
-		}
-		for i, file := range files {
-			b, e := builtins.ReadFile(path + file.Name())
-			if e != nil {
-				return l, e
-			}
-			raw, e := audio.Decode(b, ".wav")
-			if e != nil {
-				return l, e
-			}
-			title := file.Name()
-			if i < len(labels) {
-				title = labels[i]
-			}
-			voice.Items = append(voice.Items, Entry{Label: title, Sound: audio.Wave(raw), Gain: 100})
-		}
-		p.Wheels = []Ring{team, voice, all}
 		l.Packs = append(l.Packs, p)
 	}
 	return l, nil

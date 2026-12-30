@@ -104,7 +104,7 @@ case "$action" in
    "$current/bin/morphwheels-keys" --check || warn "Открой приложение и проверь горячие клавиши."
    exit 0;;
  --keys) installed || fail "Сначала установи MorphWheels."
-   printf 'Временные глобальные F8, F10 и F11. Перезагрузка конфигурации Hyprland удалит их.\n'
+   printf 'Временные глобальные F8, F10, F11 и F7 при наличии второго голосового колеса. Перезагрузка конфигурации Hyprland удалит их.\n'
    exec "$current/bin/morphwheels-keys" --apply;;
  --uninstall)
    installed || fail "Не найдена установка этого мастера."
@@ -152,7 +152,7 @@ if ! nix-build --out-link "$link" "${args[@]}" "$work/package.nix" 2>&1 | tee "$
 fi
 owned_root "$link" || fail "Неизвестный результат nix-build."
 "$link/bin/morphwheels" -selftest -data "$link/share/morphwheels" >/dev/null || fail "Проверка паков не пройдена."
-check "Оба пака и шесть колёс проверены"
+check "Стандартная библиотека проверена"
 check_upgrade
 if vacant "$bin";then ln -s -- "$app" "$bin";fi
 if vacant "$desktop";then ln -s -- "$entry" "$desktop";fi
