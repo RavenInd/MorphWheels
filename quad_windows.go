@@ -247,7 +247,7 @@ func quadMap(nonce string) (*quadBox, func()) {
 	// word. Read it as a pointer to the pointer-free IPC layout. Windows owns
 	// this view until UnmapViewOfFile, guarded by quadRun.mu.
 	release := func() { windows.UnmapViewOfFile(ptr) }
-	if ptr%unsafe.Alignof(quadBox{}) != 0 || unsafe.Sizeof(quadBox{}) != 960060 {
+	if ptr%unsafe.Alignof(quadBox{}) != 0 || unsafe.Sizeof(quadBox{}) != 960084 {
 		release()
 		return nil, nil
 	}

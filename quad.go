@@ -24,6 +24,7 @@ type quadBox = sessionipc.Box
 type probeReceipt = sessionipc.Receipt
 
 type quadRun struct {
+	armSeq             atomic.Uint32
 	resetWatch         atomic.Bool
 	retrySelection     atomic.Bool
 	input              atomic.Pointer[audio.Endpoint]

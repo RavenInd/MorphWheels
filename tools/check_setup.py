@@ -38,8 +38,8 @@ helper=(root/'dist/MorphSession.exe').read_bytes()
 # Windows Explorer uses VS_FIXEDFILEINFO even if the visible label is newer.
 for component, image in (("setup", blob), ("session", helper)):
     offset = image.find(struct.pack("<I", 0xFEEF04BD))
-    assert offset >= 0 and struct.unpack_from("<4I", image, offset+8) == (22, 31, 22, 31), component
-print("Checked Windows file and product versions 0.22.0.31")
+    assert offset >= 0 and struct.unpack_from("<4I", image, offset+8) == (22, 32, 22, 32), component
+print("Checked Windows file and product versions 0.22.0.32")
 assert hashlib.sha256(helper).hexdigest().encode() in (root/'dist/MorphWheels.exe').read_bytes()
 assert b'asInvoker' in helper
 dll=root/'voice/session/MorphWheelsCheck.dll'

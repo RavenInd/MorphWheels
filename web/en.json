@@ -1,4 +1,5 @@
 {
+  "Проверка потока не запустилась. Микрофон не переключали.": "Stream monitoring could not start. The input was left unchanged.",
   "В микшере перезапуска не было. Вернись в Dota и оставь игру в фокусе для автоматической проверки.": "The mixer did not restart capture. Keep Dota in focus for an automatic check.",
   "Переподключаем через Dota. Оставь игру в фокусе до окончания проверки.": "Reconnecting through Dota. Keep the game in focus until the check finishes.",
   "Команды отправлены. Игра не подтвердила перезапуск микрофона. Проверь вход Dota.": "Commands sent. No microphone restart detected. Check the input in Dota.",

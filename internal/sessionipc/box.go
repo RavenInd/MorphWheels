@@ -5,7 +5,7 @@ package sessionipc
 import "sync/atomic"
 
 // Mirror of voice/session/box.hpp. Only the helper sees the APO mapping.
-const Magic = 0x4d572004
+const Magic = 0x4d572005
 const (
 	Starting uint32 = iota + 1
 	Ready
@@ -18,6 +18,8 @@ type Box struct {
 	Magic, State, Stop, Pulse, Seq, Ack, Cancel, Size, Result, Blocks, Started, Probe atomic.Uint32
 	Discord, DiscordPhase, CaptureStats                                               atomic.Uint32
 	PCM                                                                               [960000]byte
+	Arm, Armed                                                                        atomic.Uint32
+	Observations, ObservedAt                                                          [2]atomic.Uint32
 }
 
 // ReadyToWrite checks only the wire slot, not focus or audio routing.

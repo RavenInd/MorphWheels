@@ -52,6 +52,15 @@ for (const lang of ['ru','en']){
  await paint()
  assert.equal($('#restartGuide').hidden,true)
  assert.match($('#autoCycle').textContent,lang==='ru'?/фокусе/:/focus/)
+ state.AutoCycle={step:'one_restart',method:'dota',first:true,taps:2,observer:[
+  {result:'accepted',lag:9,gap:2,checks:4},{result:'sample_gap',lag:3,gap:12,checks:1}]}
+ await paint()
+ assert.match(report,/Observer switch · accepted · lag 9 ms · max gap 2 ms · checks 4/)
+ assert.match(report,/Observer return · sample_gap · lag 3 ms · max gap 12 ms · checks 1/)
+ assert.match(report,/Live shared route · Ready 0/)
+ state.AutoCycle={step:'observer_unavailable'}
+ await paint()
+ assert.match($('#autoCycle').textContent,lang==='ru'?/не запустилась/:/could not start/)
  state.AutoCycle={step:'dota_conflict',method:'dota'}
  await paint()
  assert.match($('#autoCycle').textContent,/Insert/)

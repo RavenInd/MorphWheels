@@ -7,7 +7,8 @@ import (
 
 func TestLayout(t *testing.T) {
 	var b Box
-	if unsafe.Sizeof(b) != 960060 || unsafe.Offsetof(b.PCM) != 60 || unsafe.Offsetof(b.Started) != 40 || unsafe.Offsetof(b.CaptureStats) != 56 || Magic != 0x4d572004 || Ready != 2 {
+	if unsafe.Sizeof(b) != 960084 || unsafe.Offsetof(b.Arm) != 960060 || unsafe.Offsetof(b.Observations) != 960068 ||
+		unsafe.Offsetof(b.ObservedAt) != 960076 || unsafe.Offsetof(b.PCM) != 60 || unsafe.Offsetof(b.Started) != 40 || unsafe.Offsetof(b.CaptureStats) != 56 || Magic != 0x4d572005 || Ready != 2 {
 		t.Fatal("incompatible with voice/session/box.hpp")
 	}
 }

@@ -70,6 +70,23 @@ func TestPolicyFreshRoute(t *testing.T) {
 	}
 }
 
+func TestObserverUnavailableNeverLeavesAPendingWrite(t *testing.T) {
+	now := time.Unix(100, 0)
+	key := policyRoute{pid: 1, run: &quadRun{}}
+	p := policySchedule{route: key, attempts: 1}
+	p.done(now, policyReport{Step: "observer_unavailable", Attempt: 1})
+	if p.stopped || p.pending || p.start(now.Add(time.Second), key, discordRestartWatch, true) {
+		t.Fatal(p)
+	}
+	if p.start(now.Add(time.Minute), key, discordRestartWatch, true) || !p.start(now.Add(2*time.Minute), key, discordRestartWatch, true) {
+		t.Fatal("next slot blocked")
+	}
+	p.done(now, policyReport{Method: "dota", Step: "observer_unavailable", Attempt: 2})
+	if p.retryAllowed || p.pending {
+		t.Fatal("blind repeat")
+	}
+}
+
 func TestPolicyNoBlindRepeat(t *testing.T) {
 	now := time.Unix(100, 0)
 	key := policyRoute{pid: 1, run: &quadRun{}}

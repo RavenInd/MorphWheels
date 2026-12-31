@@ -127,7 +127,7 @@ func (p *policySchedule) done(now time.Time, r policyReport) {
 		p.rearm()
 	case "no_restart", "one_restart", "not_ready":
 		p.stopped = !r.Restored
-	case "input_unverified", "game_unavailable", "cancelled":
+	case "observer_unavailable", "input_unverified", "game_unavailable", "cancelled":
 		p.stopped = r.Writes != 0 && !r.Restored
 	default:
 		// Recovery, a user's choice, and unsupported configurations must
@@ -159,7 +159,7 @@ func (r policyReport) selectionRetry() bool {
 	switch r.Step {
 	case "one_restart", "no_restart", "not_ready":
 		return r.Restored
-	case "input_unverified", "game_unavailable", "cancelled":
+	case "observer_unavailable", "input_unverified", "game_unavailable", "cancelled":
 		return r.Writes == 0 || r.Restored
 	}
 	return false

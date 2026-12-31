@@ -31,19 +31,23 @@ func savedDotaInput(v voiceConfig, err error, id, name string) string {
 }
 
 type policyReport struct {
-	Method   string `json:"method,omitempty"`
-	Taps     int    `json:"taps,omitempty"`
-	Fallback bool   `json:"fallback,omitempty"`
-	Attempt  int    `json:"attempt,omitempty"`
-	Recovery bool   `json:"recovery,omitempty"`
-	Saved    string `json:"savedDotaInput,omitempty"`
-	Step     string `json:"step"`
-	HRESULT  uint32 `json:"hresult,omitempty"`
-	Writes   int    `json:"writes"`
-	Restored bool   `json:"restored"`
-	First    bool   `json:"first"`
-	Second   bool   `json:"second"`
-	Ready    bool   `json:"ready"`
+	// Only exchanged with the policy subprocess. Cleared before publishing.
+	Marks    [2]uint32         `json:"marks"`
+	Marked   int               `json:"marked,omitempty"`
+	Observer []edgeObservation `json:"observer,omitempty"`
+	Method   string            `json:"method,omitempty"`
+	Taps     int               `json:"taps,omitempty"`
+	Fallback bool              `json:"fallback,omitempty"`
+	Attempt  int               `json:"attempt,omitempty"`
+	Recovery bool              `json:"recovery,omitempty"`
+	Saved    string            `json:"savedDotaInput,omitempty"`
+	Step     string            `json:"step"`
+	HRESULT  uint32            `json:"hresult,omitempty"`
+	Writes   int               `json:"writes"`
+	Restored bool              `json:"restored"`
+	First    bool              `json:"first"`
+	Second   bool              `json:"second"`
+	Ready    bool              `json:"ready"`
 }
 
 type appPolicy interface {
@@ -60,6 +64,7 @@ func assignedCapture(v, id string) bool {
 }
 
 type policyCycle struct {
+	stamp  func() uint32
 	api    appPolicy
 	record string
 	report policyReport
@@ -120,6 +125,9 @@ func (p *policyCycle) restore(id string) {
 		if !assignedCapture(v, id) {
 			edited = true
 			continue
+		}
+		if p.report.Marked == 1 {
+			p.markSwitch(true)
 		}
 		if !p.set(role, "") {
 			failed = true
@@ -193,6 +201,9 @@ func (p *policyCycle) apply(id string) {
 		if v != "" || !p.allow() {
 			p.report.Step = "cancelled"
 			return
+		}
+		if !attempted {
+			p.markSwitch(false)
 		}
 		attempted = true
 		if !p.set(role, target) {

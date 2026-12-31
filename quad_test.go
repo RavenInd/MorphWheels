@@ -123,7 +123,7 @@ func TestQuadWheel(t *testing.T) {
 }
 func TestQuadFrame(t *testing.T) {
 	q, b := testQuad()
-	if unsafe.Sizeof(*b) != 960060 || unsafe.Offsetof(b.CaptureStats) != 56 || unsafe.Offsetof(b.PCM) != 60 || unsafe.Offsetof(b.Discord) != 48 || unsafe.Offsetof(b.DiscordPhase) != 52 {
+	if unsafe.Sizeof(*b) != 960084 || unsafe.Offsetof(b.CaptureStats) != 56 || unsafe.Offsetof(b.PCM) != 60 || unsafe.Offsetof(b.Discord) != 48 || unsafe.Offsetof(b.DiscordPhase) != 52 {
 		t.Fatal("ABI")
 	}
 	for _, n := range []int{0, 1, 960001, 960002} {

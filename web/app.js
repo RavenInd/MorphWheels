@@ -843,6 +843,7 @@ function paintQuad(s){
   restore_pending:'Возврат входа не подтверждён. Фразы заблокированы. Оставь Dota и MorphWheels открытыми. Если предупреждение осталось, проверь микшер Windows и перезапусти MorphWheels с запущенной игрой.',
   recovered:'Прежнее назначение в микшере Windows отменено.',
   input_unverified:'Вход Dota пока не подтверждён. Проверь микрофон в игре.',
+  observer_unavailable:'Проверка потока не запустилась. Микрофон не переключали.',
   game_unavailable:'Не удалось проверить процесс Dota.',
   cancelled:'Автопереподключение отменено.'
  }
@@ -965,7 +966,7 @@ function wireQuad(o){
  paintQuad(statusInfo)
  hit('copyAudioReport',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels 0.22.0.31 · Windows x64',
+  const report=['MorphWheels 0.22.0.32 · Windows x64',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
    'Live shared route · Ready '+Number(state.Quad===2&&state.DiscordPhase===18&&state.SharedRouteReady!==false&&result?.step!=='restore_pending')]
@@ -976,6 +977,9 @@ function wireQuad(o){
    if(method==='Dota')report.push('Insert taps '+(result.taps||0)+' / 2 · Return requested '+Number(result.taps===2))
    else report.push('Set '+(result.writes||0)+' · Restore '+Number(!!result.restored)+' · HRESULT 0x'+(result.hresult||0).toString(16).padStart(8,'0'))
    report.push('During attempt · D10 '+Number(!!result.first)+' / '+Number(!!result.second)+' · Ready then '+Number(!!result.ready))
+   for(const [i,edge] of (result.observer||[]).entries()){
+    report.push('Observer '+(i===0?'switch':'return')+' · '+edge.result+' · lag '+edge.lag+' ms · max gap '+edge.gap+' ms · checks '+edge.checks)
+   }
    if(result.fallback&&state.DiscordPhase===15)report.push('Next · Dota · waiting for focus and idle')
   }
   const blocked=state.VoiceResult?.match(/MW12 · .*? · (Route [0-9]+ · Sessions [0-9]+ · SFX [0-9]+ · Reconnect [a-z_]+ #[0-9]+)$/)
@@ -1201,7 +1205,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0.31',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0.32',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>

@@ -84,7 +84,7 @@ func (req policyRequest) work(cancel <-chan struct{}) policyReport {
 		return failure
 	}
 	win := winPolicy{pid: req.PID, process: h}
-	cycle := policyCycle{record: filepath.Join(dir, "GachiDuo", policyFile)}
+	cycle := policyCycle{stamp: func() uint32 { return uint32(windows.DurationSinceBoot() / time.Millisecond) }, record: filepath.Join(dir, "GachiDuo", policyFile)}
 	cycle.allow = func() bool {
 		select {
 		case <-cancel:
@@ -285,6 +285,7 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		}
 		s.policy.Store(&running)
 		var r policyReport
+		var ticket uint32
 		if recoverOnly {
 			r = recoverInputPolicy(route.pid)
 		} else if idle() {
@@ -297,7 +298,12 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 			default:
 				req := policyRequest{PID: route.pid, Input: input.ID, Account: account}
 				stillIdle := func() bool { return idle() && q.input.Load() == input && (account == "" || s.bridgeKeysFree()) }
-				r = runPolicyWorker(req, stillIdle, s.discordStatus)
+				ticket = q.armObserver(s.ctx, stillIdle)
+				if ticket == 0 {
+					r.Step = "observer_unavailable"
+				} else {
+					r = runPolicyWorker(req, stillIdle, s.discordStatus)
+				}
 			}
 		} else {
 			r.Step = "cancelled"
@@ -324,6 +330,10 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 			}
 			r.finish()
 		}
+		if ticket != 0 {
+			q.finishObserver(ticket, &r)
+		}
+		r.Marks, r.Marked = [2]uint32{}, 0
 		if policyPending(path) || (recoverOnly && !r.recoveryComplete()) {
 			r.Step = "restore_pending"
 		}

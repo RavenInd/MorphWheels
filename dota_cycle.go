@@ -96,7 +96,11 @@ func (c *policyCycle) gameSwitch(b inputBridge, plan dotaSwitch, guard func(bool
 		if exclusiveFile(b.commandPath(), data) != nil {
 			return
 		}
-		delivered := exactBridgeFile(b.commandPath(), data) && (back || c.allow()) && tap()
+		delivered := false
+		if exactBridgeFile(b.commandPath(), data) && (back || c.allow()) {
+			c.markSwitch(back)
+			delivered = tap()
+		}
 		if delivered {
 			r.Taps++
 			r.Step = "dota_check_input"

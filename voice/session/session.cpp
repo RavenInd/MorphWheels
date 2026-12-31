@@ -96,7 +96,7 @@ void run(Bridge& br,const Device& d){
  // Keep this handle across both observations and playback. Reopening a new
  // mapping with the same name and L1 would invalidate the observation.
  std::unique_ptr<StreamLink> pinned;
- RestartWatch restart;
+ RestartWatch restart(b);
  auto forget=[&](Phase why){
   restart.clear();pinned.reset();b.captureStats.store(0);tracker.reset(why);b.discordPhase.store(unsigned(why));
  };
@@ -105,7 +105,10 @@ void run(Bridge& br,const Device& d){
  auto poll=[&]{
   if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
   bool absent=false;
-  auto* l=pinned->current(&absent);
+  // StreamLink::current unmaps a zero-instance graph. During a monitored
+  // stop keep the view alive until the sampler has joined.
+  auto* l=restart.held();
+  if(!l)l=pinned->current(&absent);
   if(!l&&!absent){forget(Phase::Blocked);return;}
   SessionWatch watch(d);
   voice::Recorders owners;
@@ -138,7 +141,8 @@ void run(Bridge& br,const Device& d){
   if(!enabled&&tracker.status()!=Phase::Off)forget(Phase::Off);
   if(seq==last){
    bool urgent=false;
-   if(enabled&&!restart.advance(urgent)&&tracker.status()==Phase::RestartReady)forget(Phase::Blocked);
+   if(enabled&&!restart.advance(urgent)){forget(Phase::Blocked);nextPoll=0;}
+   if(enabled&&restart.pending()){restart.wait();continue;}
    if(enabled&&(urgent||GetTickCount64()>=nextPoll)){
     try{poll();}catch(...){forget(Phase::Blocked);}
     nextPoll=GetTickCount64()+tracker.pollMs();
@@ -157,7 +161,9 @@ void run(Bridge& br,const Device& d){
     if(foregroundPid()!=pid){result=1;break;}
     if(!pinned)pinned=std::make_unique<StreamLink>(endpoint(d));
     bool absent=false;
-    if(auto* link=pinned->current(&absent)){
+    auto* link=restart.held();
+    if(!link)link=pinned->current(&absent);
+    if(link){
      const bool shortRoute=tracker.status()==Phase::RestartReady;
      if(shortRoute&&!restart.safe())result=8;
      else if(restart.phase(tracker.status())!=tracker.status())result=12;

@@ -80,7 +80,7 @@ func openPanel(url string) error {
 		if base, e := os.UserCacheDir(); e == nil {
 			directory := filepath.Join(base, "MorphWheels")
 			_ = os.MkdirAll(directory, 0700)
-			_ = os.WriteFile(filepath.Join(directory, "client.log"), []byte("MorphWheels 0.22.0.31\n"+time.Now().Format("15:04:05.000")+" launch -view\n"), 0600)
+			_ = os.WriteFile(filepath.Join(directory, "client.log"), []byte("MorphWheels 0.22.0.32\n"+time.Now().Format("15:04:05.000")+" launch -view\n"), 0600)
 		}
 		cmd := exec.Command(exe, "-view")
 		if err = cmd.Start(); err != nil {

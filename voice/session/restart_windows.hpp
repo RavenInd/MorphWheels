@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include "restart.hpp"
-#include "topology.hpp"
+#include "restart_sampler.hpp"
 namespace mw {
 namespace restart {
 inline std::uint64_t ms() noexcept {
@@ -9,25 +8,16 @@ inline std::uint64_t ms() noexcept {
  if(!QueryPerformanceFrequency(&f)||!QueryPerformanceCounter(&t)||f.QuadPart<=0)return 0;
  return (t.QuadPart/f.QuadPart)*1000+(t.QuadPart%f.QuadPart)*1000/f.QuadPart;
 }
-// The callback only timestamps a bounded sequence and wakes the existing
-// helper. Session enumeration and all COM calls stay on the MTA helper.
-class Sink final:public IAudioSessionEvents{
+// Publication is bounded and nonblocking. No COM queries on callbacks.
+class Sink final:public IAudioSessionEvents,public voice::RestartEvents{
  std::atomic<ULONG> refs{1};
- std::atomic<unsigned> n{0};
- std::atomic<std::uint64_t> events[4]{};
  void post(unsigned type)noexcept{
-  unsigned i=n.fetch_add(1);
-  if(i<4)events[i].store((ms()<<3)|type);
+  push(type,ms);
   SetEvent(wake.h);
  }
 public:
  Handle wake;
  Sink(){wake.h=CreateEventW(nullptr,FALSE,FALSE,nullptr);}
- unsigned count()const{return n.load();}
- std::uint64_t at(unsigned i,unsigned kind)const{
-  if(i>=4)return 0;
-  auto v=events[i].load();return (v&7)==kind?v>>3:0;
- }
  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out)override{
   if(!out)return E_POINTER;
   *out=nullptr;
@@ -110,10 +100,11 @@ struct Monitor{
  bool unchanged()const{
   return !peerEvent()&&game.sink->count()==2*proof.edges();
  }
- bool valid()const{
+ bool valid()const{return matches(streams,proof.current());}
+ bool matches(const trial::StreamEdges& graph,unsigned current)const{
   return link->version.load()==trial::abi&&link->endpoint==endpoint&&!link->fail.load()&&
-         link->locks.load()==proof.current()&&
-         (streams.multi()?streams.valid(*link):(link->instances.load()==1&&
+         link->locks.load()==current&&
+         (graph.multi()?graph.valid(*link):(link->instances.load()==1&&
           link->ring.signature.load()==ma::magic&&link->ring.rate.load()==48000));
  }
  bool zero(unsigned gen,unsigned blocks)const{
@@ -122,90 +113,175 @@ struct Monitor{
          link->instances.load()==0&&link->locks.load()==gen&&
          !link->ring.signature.load()&&link->blocks.load()==blocks;
  }
- // Hold the original section during the two short stops. A longer gap
- // releases the probe and returns to ordinary Discord-first observation.
- bool burst(){
-  auto k=proof.edges()*2;
-  voice::RestartEdge edge{};edge.before=proof.current();
-  edge.down=game.sink->at(k,1);
-  if(k>=4||!edge.down||ms()-edge.down>8)return false;
-  Handle timer;
+ // Only the sampler uses the timer. Timer creation and MTA entry are
+ // complete before the first automatic command can be issued.
+ Handle timer;
+ bool enter(){
+  auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+  if(FAILED(hr))return false;
   timer.h=CreateWaitableTimerExW(nullptr,nullptr,2,TIMER_MODIFY_STATE|SYNCHRONIZE);
   if(!timer.h)timer.h=CreateWaitableTimerExW(nullptr,nullptr,0,TIMER_MODIFY_STATE|SYNCHRONIZE);
-  if(!timer.h)return false;
-  auto prev=edge.down;
+  if(!timer.h){CoUninitialize();return false;}
+  return true;
+ }
+ void leave(){CoUninitialize();}
+ unsigned uptime()const{return unsigned(GetTickCount64());}
+ std::uint64_t clock()const{return ms();}
+ void wait(){WaitForSingleObject(game.sink->wake.h,50);}
+ void wake(){SetEvent(game.sink->wake.h);}
+ bool tick(){
+  LARGE_INTEGER due{};due.QuadPart=-15000;
+  return SetWaitableTimer(timer.h,&due,0,nullptr,nullptr,FALSE)&&
+         WaitForSingleObject(timer.h,25)==WAIT_OBJECT_0;
+ }
+
+ Reason burst(Observation& result,unsigned k,const std::atomic<bool>& stop){
+  auto& edge=result.edge;
+  auto& graph=result.streams;
+  const auto start=ms();
+  auto raw=game.sink->read(k);
+  // count() includes a reserved slot. Do not consume it before publication,
+  // and never block a WASAPI callback waiting for a reader.
+  while(!raw){
+   if(stop.load()||ms()-start>=8)return Reason::Publication;
+   if(!tick())return Reason::Timer;
+   raw=game.sink->read(k);
+  }
+  if((raw&7)!=1||!(raw>>3))return Reason::Order;
+  edge.down=raw>>3;
+  auto prev=ms();
+  result.lag=prev-edge.down;
+  // Dispatch latency is distinct from a hole in the sampled transition.
+  // A late start is usable only while the entire ORIGINAL graph and
+  // inactive Dota session are still observable before the drop.
+  if(result.lag>16)return Reason::Late;
+  if(result.lag>8&&(!matches(graph,edge.before)||!game.is(AudioSessionStateInactive)||
+     !activePeers()||!matches(graph,edge.before)))return Reason::Late;
   unsigned frozen=0;
-  const auto total=streams.multi()?streams.full.count:1u;
-  while(true){
+  const auto total=graph.multi()?graph.full.count:1u;
+  while(!stop.load()){
    const auto now=ms();
-   if(now-edge.down>125||now-prev>8||peerEvent()||game.sink->count()>k+2||
-      link->version.load()!=trial::abi||link->endpoint!=endpoint||link->fail.load()||
-      link->ring.epoch.load()||link->ring.acknowledged.load())return false;
    edge.maxGap=std::max(edge.maxGap,now-prev);prev=now;
+   if(edge.maxGap>8)return Reason::Gap;
+   if(now-edge.down>125)return Reason::Timeout;
+   if(peerEvent())return Reason::Peer;
+   if(game.sink->count()>k+2)return Reason::Extra;
+   if(link->version.load()!=trial::abi||link->endpoint!=endpoint||link->fail.load())return Reason::Graph;
+   if(link->ring.epoch.load()||link->ring.acknowledged.load())return Reason::Busy;
    auto gen=link->locks.load(),count=link->instances.load(),blocks=link->blocks.load();
-   if(count>total||count+1<total||gen<edge.before||gen-edge.before>2)return false;
+   if(count>total||count+1<total||gen<edge.before||gen-edge.before>2)return Reason::Graph;
    if(count+1==total){
-    auto reduced=[&]{return streams.multi()?streams.reduced(*link,gen):zero(gen,blocks);};
-    if(gen!=edge.before+1||!reduced())return false;
+    auto reduced=[&]{return graph.multi()?graph.reduced(*link,gen):zero(gen,blocks);};
+    if(gen!=edge.before+1||!reduced())return Reason::Graph;
     if(!edge.mid){edge.mid=gen;frozen=blocks;}
-    if(!streams.multi()&&blocks!=frozen)return false;
+    if(!graph.multi()&&blocks!=frozen)return Reason::Graph;
     if(game.is(AudioSessionStateInactive)&&activePeers()&&activePeers()&&
        game.is(AudioSessionStateInactive)&&reduced()){
      if(!edge.first)edge.first=now;
      ++edge.checked;edge.last=now;
     }
-   }else if(gen==edge.before+2&&(streams.multi()||link->ring.signature.load()==ma::magic)){
-    if(!edge.first||(!streams.multi()&&link->ring.rate.load()!=48000))return false;
-    edge.up=game.sink->at(k+1,2);
-    if(edge.up){
+   }else if(gen==edge.before+2&&(graph.multi()||link->ring.signature.load()==ma::magic)){
+    if(!edge.checked)return Reason::MissingDrop;
+    if(edge.checked<2||edge.last<edge.first+2)return Reason::TooShort;
+    if(!graph.multi()&&link->ring.rate.load()!=48000)return Reason::Format;
+    const auto up=game.sink->read(k+1);
+    if(up){
+     if((up&7)!=2)return Reason::Order;
+     edge.up=up>>3;
+     if(!game.is(AudioSessionStateActive)||!activePeers())return Reason::State;
      edge.back=ms();edge.after=gen;
-     return game.is(AudioSessionStateActive)&&activePeers()&&
-            streams.back(*link,gen,edge.back)&&proof.transition(edge)&&unchanged()&&valid();
+     if(!graph.back(*link,gen,edge.back)||!matches(graph,gen))return Reason::Graph;
+     if(peerEvent())return Reason::Peer;
+     if(game.sink->count()!=k+2)return Reason::Extra;
+     return edge.valid(edge.before)?Reason::Accepted:Reason::Continuity;
     }
    }
-   LARGE_INTEGER due{};due.QuadPart=-15000;
-   if(!SetWaitableTimer(timer.h,&due,0,nullptr,nullptr,FALSE)||
-      WaitForSingleObject(timer.h,25)!=WAIT_OBJECT_0)return false;
+   if(!tick())return Reason::Timer;
   }
+  return Reason::Observer;
  }
 };
 }
 
 class RestartWatch {
  using Phase=voice::DiscordPhase;
+ using Reason=voice::EdgeResult;
+ Box& box;
  std::unique_ptr<restart::Monitor> m;
+ // Destroy the worker first, while subscriptions, mapping and box live.
+ std::unique_ptr<restart::Sampler<restart::Monitor>> sampler;
+ unsigned ticket=0;
+ void note(unsigned value,unsigned tick){restart::record(box,ticket,value,tick);}
+ bool reject(Reason reason){
+  note(voice::edgeReport(reason),unsigned(GetTickCount64()));clear();return false;
+ }
 public:
- void clear(){m.reset();}
- bool pending()const{return m&&!m->unchanged();}
- void wait()const{if(m)WaitForSingleObject(m->game.sink->wake.h,10);else Sleep(10);}
+ explicit RestartWatch(Box& b):box(b){}
+ void clear(){sampler.reset();m.reset();}
+ trial::Link* held()const{return m?m->link:nullptr;}
+ bool pending()const{return m&&(sampler->broken()||!m->unchanged());}
+ void wait()const{Sleep(pending()?2:10);}
  unsigned target()const{return m?m->streams.target:0;}
- bool safe()const{return m&&m->proof.edges()==2&&m->unchanged()&&m->valid()&&m->streams.progress(*m->link,restart::ms());}
+ bool safe()const{return m&&m->proof.edges()==2&&!pending()&&m->valid()&&m->streams.progress(*m->link,restart::ms());}
  Phase phase(Phase normal)const{
   if(!m||normal!=Phase::Ambiguous)return normal;
   return !m->proof.edges()?Phase::RestartWatch:
           m->proof.edges()==1?Phase::RestartReturn:Phase::RestartVerify;
  }
- // Called before opening or releasing the pinned StreamLink.
  bool advance(bool& poll){
-  if(!m||m->unchanged())return true;
+  auto request=box.arm.load();
+  if(ticket!=request){
+   ticket=request;
+   if(ticket)for(auto& slot:box.observations)slot.store(0);
+  }
+  if(!m)return true;
+  if(sampler->broken())return reject(Reason::Observer);
+  if(m->peerEvent())return reject(Reason::Peer);
+  if(m->unchanged()){
+   // Reset diagnostics before acknowledging a new attempt, never while
+   // the client is copying the previous receipt after disarming.
+   sampler->arm(ticket);
+   return true;
+  }
+  const auto index=m->proof.edges();
+  if(index>=2)return reject(Reason::Extra);
+  // A callback alone vetoes sending. Until the sampler publishes a
+  // complete edge, skip enumeration and keep the original view pinned.
+  const auto* result=sampler->read(index);
+  if(!result)return true;
   poll=true;
-  if(m->peerEvent()||!m->burst()){clear();return false;}
+  auto reason=result->reason;
+  if(reason==Reason::Accepted){
+   if(!m->proof.transition(result->edge))reason=Reason::Continuity;
+   else{
+    m->streams=result->streams;
+    if(!m->unchanged()||!m->valid())reason=Reason::Graph;
+   }
+  }
+  const auto& e=result->edge;
+  note(voice::edgeReport(reason,result->lag,e.maxGap,e.checked),result->tick);
+  if(reason!=Reason::Accepted){clear();return false;}
   return true;
  }
  bool observe(SessionWatch& watch,trial::Link& link,voice::DiscordTracker& tracker,
               const voice::State& s,const voice::Recorders& r,bool busy){
   if(tracker.status()==Phase::RestartReady)return m&&m->link==&link&&safe();
-  if(tracker.status()!=Phase::Ambiguous){clear();return true;}
+  if(tracker.status()!=Phase::Ambiguous){
+   if(m)return reject(Reason::Continuity);
+   return true;
+  }
   if(!m&&tracker.canWatchRestart()){
    auto fresh=std::make_unique<restart::Monitor>();
    if(!fresh->proof.begin(tracker,restart::ms(),s,r,busy))return false;
    fresh->attach(watch.input.Get(),r,link);
+   sampler=std::make_unique<restart::Sampler<restart::Monitor>>(*fresh,box,fresh->proof.current(),fresh->streams);
    m=std::move(fresh);
   }
   if(m){
    const auto now=restart::ms();
-   if(m->link!=&link||!m->unchanged()||!m->valid()||
-      !m->streams.progress(link,now)||!m->proof.observe(now,s,r,busy))return false;
+   if(!m->unchanged())return true; // a newer event supersedes this poll
+   if(m->link!=&link||!m->valid()||!m->streams.progress(link,now)||
+      !m->proof.observe(now,s,r,busy))return reject(Reason::Continuity);
    if(m->streams.confirmed(now))m->proof.confirm(tracker,m->streams.target);
   }
   return true;

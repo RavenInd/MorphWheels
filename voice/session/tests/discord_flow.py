@@ -69,7 +69,7 @@ unsigned foregroundPid(){return 11;}
 void Sleep(unsigned n){this_thread::sleep_for(chrono::milliseconds(n));}
 // Existing D5 routes with no restart notifications. The live observer
 // and its timer path are exercised separately by restart_flow.py.
-struct RestartWatch {unsigned target()const{return 0;}
+struct RestartWatch {explicit RestartWatch(Box&){} trial::Link* held()const{return nullptr;} unsigned target()const{return 0;}
  void clear(){}
  bool pending()const{return false;}
  bool safe()const{return false;}
