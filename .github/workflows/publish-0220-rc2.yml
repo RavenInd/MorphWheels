@@ -1,0 +1,98 @@
+name: Publish MorphWheels 0.22.0 RC2
+on:
+  push:
+    branches: [release/0.22.0]
+    paths: [.github/workflows/publish-0220-rc2.yml]
+
+permissions: {}
+concurrency: publish-0220-rc2
+
+jobs:
+  prerelease:
+    if: github.repository == 'RavenInd/MorphWheels' && github.event.before == 'fd46ed491d3f0965bc604eb30a3fdfb3e9a3f307'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET: fd46ed491d3f0965bc604eb30a3fdfb3e9a3f307
+      TAG: v0.22.0-rc.2
+    steps:
+      - name: Verify both suites and the exact tested source tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/commits/$TARGET" --jq .tree.sha)" = '03ebfb2aab058f301cee0558c81b09496ec57a85'
+          for run in 53018007105 53018007248; do
+            gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg commit "$TARGET" \
+              '.head_sha == $commit and .status == "completed" and .conclusion == "success"'
+          done
+          if gh release view "$TAG" >/dev/null 2>&1 || gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo 'RC2 already exists. Leaving the tag and assets untouched.'
+            exit 1
+          fi
+      - name: Check archives and publish as a prerelease
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fetch unreferenced Git blobs by object ID. Never execute either installer.
+          fetch_blob() {
+            gh api "repos/$GH_REPO/git/blobs/$1" --jq .content | base64 --decode > "$2"
+            test "$(git hash-object "$2")" = "$1"
+          }
+          win=MorphWheels-0.22.0-rc.2-Windows-x64.zip
+          nix=MorphWheels-0.22.0-rc.2-NixOS-x86_64.tar.gz
+          assemble() {
+            local name="$1"
+            shift
+            : > "$name"
+            for part in "$@"; do
+              fetch_blob "$part" "$part.chunk"
+              cat "$part.chunk" >> "$name"
+            done
+          }
+          assemble "$win" dee9ba5654f59b544519c39fc97c3313fb0369d4 3d38495a7e3dfe3e3d1c1f1a938409a099039316 4bfdfd3d59631e70c8be72d335eacff5c9b41bd9
+          assemble "$nix" f96d7ecf51b7130a2dab4a3a8b6fe2b66e3a87a9 c512195aefb2d109da7ebfb5a1744fa47036ad97 b3f4138278ed394c3040c79adbd70340de75cd40
+          printf '%s  %s\n' 'a279cb9d6bcc156c02660bb462bf0df42d0764ce4460b98f26fa1191bb58b625' "$win" 'e1a958cbbaedbf76971382267d94aa625507c53c361fd7daeef6655fd0b147c8' "$nix" > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          echo '433a0aaa70ff2c93bc5992ffbe4956e276f2559991959b7fe68683840651e734  SHA256SUMS' | sha256sum --check --strict
+          unzip -tq "$win"
+          tar -tvzf "$nix"
+          cat > notes.md <<'NOTES'
+          **RC2 · сборка 35** продолжает Build 34. Версии для Windows и NixOS готовы к проверке в закрытом лобби.
+
+          ### Изменения с RC1
+
+          - Обновили озвучку «Саппорта» и «Кора», добавили «Комментатора». Два дополнительных пака открываются настройкой «Добавить перца».
+          - При обновлении сохраняются личные паки и ранее назначенные клавиши. В новых стандартных паках F9 свободна.
+          - В Windows ускорили подготовку общего микрофона. Пока идёт проверка, появляется «Загрузка фраз…». Когда фразы готовы, нажмите клавишу заново. В отчёте теперь видно время каждого этапа.
+
+          ### Установка
+
+          **Windows x64** — закройте Dota 2, распакуйте ZIP и запустите `MorphWheels-0.22.0-Setup.exe`. Можно обновить RC1 или Build 34. Для проверки файлов после установки используйте `MorphWheels-RC2-SetupCheck.exe`. Ожидается «RC2 · 7/7 совпали». Цифровой подписи нет. Оставьте защиту Windows включённой. Переподключение через Dota резервирует Insert.
+
+          **NixOS x86_64 с Hyprland** — закройте клиент и игру, распакуйте tar.gz и запустите `./MorphWheels-Setup` без sudo. Нужны PipeWire, WirePlumber, GlobalShortcuts и nix-build.
+
+          Сохраните важные паки до обновления. В каждом архиве есть `TEST-RC2.txt`. Отдельно проверьте слышимость фразы в Dota и отсутствие её в Discord. Если фраза слышна в Discord, прекратите тест и сохраните отчёт.
+
+          [Изменения](https://github.com/RavenInd/MorphWheels/blob/v0.22.0-rc.2/CHANGELOG.md) · [Сценарии проверки](https://github.com/RavenInd/MorphWheels/blob/v0.22.0-rc.2/ALPHA.md)
+          NOTES
+          gh release create "$TAG" --target "$TARGET" --prerelease --latest=false \
+            --title 'MorphWheels 0.22.0 RC2' --notes-file notes.md "$win" "$nix" SHA256SUMS
+      - name: Verify the published tag, asset names, sizes and digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
+          gh api "repos/$GH_REPO/releases/tags/$TAG" > published.json
+          jq -e '.prerelease and (.draft | not) and (.assets | length == 3)' published.json
+          jq -r '.html_url, (.assets[] | [.name, .size, .digest] | @tsv)' published.json
+          for file in MorphWheels-0.22.0-rc.2-Windows-x64.zip MorphWheels-0.22.0-rc.2-NixOS-x86_64.tar.gz SHA256SUMS; do
+            jq -e --arg name "$file" --argjson size "$(stat -c %s "$file")" \
+              --arg digest "sha256:$(sha256sum "$file" | cut -d' ' -f1)" \
+              'any(.assets[]; .name == $name and .state == "uploaded" and .size == $size and .digest == $digest)' published.json
+          done
+          echo "Verified RC2 $TARGET"
