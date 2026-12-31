@@ -56,7 +56,7 @@ type result struct {
 
 func (a *app) init() {
 	a.last = wheel.Team
-	a.status = "Зажми, наведи и отпусти.   F9 / F12 — случайный текст / звук.   Esc — стоп."
+	a.status = "Зажми, наведи и отпусти.   F12 — случайный звук.   Esc — стоп."
 	a.dial = make(map[wheel.Key]*render.Dial)
 	for k := wheel.All; k <= wheel.Sound; k++ {
 		a.dial[k] = render.New(k, a.pack().Labels(k))
@@ -94,6 +94,8 @@ func (a *app) abort() { a.abortFor("stop") }
 func (a *app) abortFor(reason string) {
 	if a.st != nil {
 		a.trigger = ""
+		a.voiceHold = voiceAvailable
+		a.wheelMic = nil
 		a.quickMode = false
 		a.g = wheel.Gesture{}
 		a.dirty = true
@@ -129,6 +131,7 @@ func (a *app) move(p wheel.Point) {
 			a.trigger = ""
 			a.g = wheel.Gesture{}
 		}
+		a.wheelMic = nil
 		a.status = "Время вышло. Отпусти клавишу."
 		a.dirty = true
 	}
@@ -243,6 +246,7 @@ func (a *app) commit(k wheel.Key, sel int) {
 	}()
 }
 func (a *app) poll() {
+	a.refreshVoiceNotice(time.Now())
 	for {
 		select {
 		case r := <-a.done:
@@ -266,6 +270,11 @@ func (a *app) poll() {
 func (a *app) draw() *image.RGBA {
 	a.dirty = false
 	if a.overlay {
+		if a.voiceHold != voiceAvailable {
+			title, subtitle := a.voiceHold.caption(a.st.english())
+			a.overlayFrame = render.VoiceNotice(a.overlayFrame, a.diameter(), title, subtitle, a.voiceHold == voiceReadyAgain)
+			return a.overlayFrame
+		}
 		if a.g.Active == 0 {
 			return nil
 		}

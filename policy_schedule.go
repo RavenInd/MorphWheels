@@ -25,6 +25,7 @@ type policySchedule struct {
 	wasReady, recheck                 bool
 	fastAfter                         time.Time
 	bridgeAccount                     string
+	preparing                         bool
 	checkedBridge                     bool
 	route                             policyRoute
 	quietSince, emptySince, nextCycle time.Time
@@ -56,6 +57,7 @@ func (p *policySchedule) schedule(now time.Time, route policyRoute, phase uint32
 	if route.pid == 0 {
 		p.requested = false
 		p.quietSince, p.emptySince = time.Time{}, time.Time{}
+		p.preparing = false
 		return false
 	}
 	if route.pid != p.route.pid {
@@ -65,6 +67,7 @@ func (p *policySchedule) schedule(now time.Time, route policyRoute, phase uint32
 		p.route = route
 		p.wasReady, p.recheck = false, false
 		p.quietSince, p.emptySince = time.Time{}, time.Time{}
+		p.preparing = false
 		p.rearm()
 	}
 	if p.pending {
@@ -103,13 +106,25 @@ func (p *policySchedule) schedule(now time.Time, route policyRoute, phase uint32
 			p.nextCycle = now
 		}
 	}
-	if lookup != nil {
-		p.prepare(now, route, phase, lookup)
+	// Overlap the existing quiet period and Steam lookup with the
+	// baseline. No worker, command or PTT is allowed in Ambiguous.
+	prewarm := phase == discordAmbiguous && lookup != nil && route.run != nil &&
+		route.run.captureStats.Load()&255 >= 2 && p.attempts < policyMaxAttempts
+	if (phase == discordRestartWatch || prewarm) && lookup != nil && !p.stopped && !p.checkedBridge && !now.Before(p.nextCycle) {
+		p.checkedBridge = true
+		if account := lookup(); validSteamID.MatchString(account) {
+			p.bridgeAccount = account
+		}
 	}
-	if phase == discordRestartWatch && idle && p.bridgeAccount != "" && (focused == nil || !focused()) {
+	if (phase == discordRestartWatch || prewarm) && idle && p.bridgeAccount != "" && (focused == nil || !focused()) {
 		idle = false
 	}
-	if phase != discordRestartWatch || !idle || p.stopped || now.Before(p.nextCycle) {
+	if p.preparing && !prewarm && phase != discordRestartWatch {
+		p.checkedBridge = false
+		p.bridgeAccount = ""
+	}
+	p.preparing = prewarm
+	if (phase != discordRestartWatch && !prewarm) || !idle || p.stopped || now.Before(p.nextCycle) {
 		p.requested = false
 		p.quietSince = time.Time{}
 		return false
@@ -128,7 +143,7 @@ func (p *policySchedule) schedule(now time.Time, route policyRoute, phase uint32
 		p.quietSince = now
 		return false
 	}
-	if now.Sub(p.quietSince) < policyQuiet {
+	if prewarm || now.Sub(p.quietSince) < policyQuiet {
 		return false
 	}
 	p.quietSince = time.Time{}
@@ -171,22 +186,6 @@ func (p *policySchedule) done(now time.Time, r policyReport) {
 		// Recovery, a user's choice, and unsupported configurations must
 		// never cause repeated writes on an unchanged route.
 		p.stopped = true
-	}
-}
-
-// Select the route once per attempt, after processing the current PID,
-// USB generation and phase. The child revalidates the account, files,
-// game command line and capture device before either tap.
-func (p *policySchedule) prepare(now time.Time, route policyRoute, phase uint32, lookup func() string) {
-	if route.pid == 0 || p.pending {
-		return
-	}
-	if phase != discordRestartWatch || p.stopped || p.checkedBridge || now.Before(p.nextCycle) {
-		return
-	}
-	p.checkedBridge = true
-	if account := lookup(); validSteamID.MatchString(account) {
-		p.bridgeAccount = account
 	}
 }
 

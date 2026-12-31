@@ -59,10 +59,14 @@ for (const lang of ['ru','en']){
  assert.match(report,/Next · auto · cooldown · 12 s · recheck/)
  delete state.CycleWait
  state.LastClip={result:'cancelled',route:'microphone',clipMs:2163,pttHeldMs:2441,cancelReason:'focus_lost',stage:'tail'}
+ state.MatchStages={mic:0,pair:123,watch:790,cycle:845,first:1076,second:-1}
  state.MatchSharedMs=0
- state.AutoCycle={method:'dota',step:'ready',first:true,second:true,ready:true,elapsedMs:5998,recheck:true}
+ state.AutoCycle={method:'dota',step:'ready',first:true,second:true,ready:true,elapsedMs:5998,recheck:true,steps:{arm:32,toSwitch:260,between:2048,afterReturn:3690}}
  await paint()
  assert.match(report,/First shared ready after playable GSI · 0 ms/)
+ assert.match(report,/From playable GSI · mic 0 ms · shared 123 ms · watch 790 ms · cycle 845 ms · first 1076 ms · second —/)
+ assert.match(report,/Cycle steps · observer 32 ms · to switch 260 ms · between 2048 ms · after return 3690 ms/)
+ delete state.MatchStages
  assert.match(report,/Cycle · recheck · 5998 ms/)
  assert.match(report,/Stop · focus_lost · tail/)
  assert.doesNotMatch(report,/Next ·/)

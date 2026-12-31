@@ -52,6 +52,8 @@ func TestBoundMicUpgrade(t *testing.T) {
 		starts.Add(1)
 		q.box = box
 		q.phase.Store(quadReady)
+		q.discordPhase.Store(discordSolo)
+		q.captureStats.Store(1 | 1<<8)
 		close(ready)
 		<-done
 		return nil

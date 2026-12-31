@@ -182,7 +182,7 @@ func rolePack(id string, master bool) (Profile, error) {
 		p.Name = map[string]string{"black": "Чёрный Мастер", "white": "Белый Мастер"}[id]
 		path = "masters/" + id
 	}
-	team := Ring{Name: "Чат союзников", Kind: "team", Key: "F10", Random: "F9", Enabled: true}
+	team := Ring{Name: "Чат союзников", Kind: "team", Key: "F10", Enabled: true}
 	for _, v := range lines {
 		team.Items = append(team.Items, Entry{Text: v, Label: stockLabels[v], Gain: 100})
 	}

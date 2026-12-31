@@ -17,6 +17,8 @@ func testQuad() (*quadRun, *quadBox) {
 	b.State.Store(quadReady)
 	q := &quadRun{box: b}
 	q.phase.Store(quadReady)
+	q.discordPhase.Store(discordSolo)
+	q.captureStats.Store(1 | 1<<8)
 	return q, b
 }
 func awaitSeq(t *testing.T, b *quadBox) uint32 {
@@ -321,10 +323,16 @@ func TestMW12SelectionRequestsCheckOnly(t *testing.T) {
 	for _, phase := range []uint32{discordAmbiguous, discordRestartReturn, discordRestartWatch} {
 		b.DiscordPhase.Store(phase)
 		q.syncDiscord(b)
-		if !a.begin("F11", wheel.Point{}) {
-			t.Fatal("wheel")
+		s.voiceResult.Store("last clip")
+		if !a.begin("F11", wheel.Point{}) || a.voiceHold != voiceChecking {
+			t.Fatal("loading hint")
 		}
 		a.finish("F11", wheel.Point{Y: -210}, true)
+		if s.voiceResult.Load() != "last clip" || q.retrySelection.Swap(false) != (phase == discordRestartWatch) || s.lastClip.Load() != nil || b.Seq.Load() != 0 {
+			t.Fatal("loading overwrote diagnostics or played audio")
+		}
+		// A route change just before commit must still report a real MW12.
+		a.perform(wheel.Sound, 1)
 		if q.retrySelection.Swap(false) != (phase == discordRestartWatch) || s.lastClip.Load() != nil || !a.lastCommit[1].IsZero() || b.Seq.Load() != 0 || s.playing.Load() {
 			t.Fatal("selection at", phase)
 		}

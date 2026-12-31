@@ -206,12 +206,8 @@ func native(ctx context.Context, a *app) error {
 					a.swap()
 					return 1
 				}
-				if v == 0xffc6 || v == 0xffc9 {
-					if v == 0xffc6 {
-						a.quick(wheel.Team, down)
-					} else {
-						a.quick(wheel.Sound, down)
-					}
+				if v == 0xffc9 {
+					a.quick(wheel.Sound, down)
 					return 1
 				}
 				k := gtkKey(v)

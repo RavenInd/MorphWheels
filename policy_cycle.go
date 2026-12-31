@@ -39,6 +39,7 @@ type policyReport struct {
 	Taps      int               `json:"taps,omitempty"`
 	Recheck   bool              `json:"recheck,omitempty"`
 	ElapsedMS int64             `json:"elapsedMs,omitempty"`
+	Steps     *cycleSteps       `json:"steps,omitempty"`
 	Attempt   int               `json:"attempt,omitempty"`
 	Recovery  bool              `json:"recovery,omitempty"`
 	Saved     string            `json:"savedDotaInput,omitempty"`

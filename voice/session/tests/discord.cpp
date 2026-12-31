@@ -30,6 +30,13 @@ struct Fixture {
  Status check(){return route.check(t+10,s,clients,12,12,7,true);}
 };
 int main(){
+ // A burst of blocks or too few fresh readings cannot arm the fast observer.
+ Fixture sparse;sparse.join();sparse.sample(9,90);assert(!sparse.route.canWatchRestart());
+ Fixture gap;gap.join();gap.sample(9,70);gap.sample(1,130);gap.sample(2,70);
+ assert(!gap.route.canWatchRestart());gap.sample(18);assert(gap.route.canWatchRestart());
+ Fixture jump;jump.join();jump.sample(1);jump.s.blocks+=1000;
+ for(int j=0;j<12;j++){jump.t+=60;if(j%3==0)++jump.s.blocks;jump.route.observe(jump.t,jump.s,jump.clients);}
+ assert(!jump.route.canWatchRestart()&&!jump.route.ready(12));
  Fixture a;a.join();a.sample(40);assert(a.route.status()==P::Ambiguous&&a.route.pinned()&&!a.route.ready(12));
  Fixture b;b.sample(18);b.join();b.sample(25);assert(!b.route.ready(12));
  Fixture c;c.solo();c.join();c.sample(18);assert(!c.route.ready(12));

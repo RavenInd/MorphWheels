@@ -50,6 +50,8 @@ func TestQuadProcess(t *testing.T) {
 	}
 	q := &quadRun{box: b}
 	q.phase.Store(quadReady)
+	q.discordPhase.Store(discordSolo)
+	q.captureStats.Store(1 | 1<<8)
 	s.quad.Store(q)
 	heard := make(chan int, 1)
 	a.listen = func(ctx context.Context, r audio.Route, b []byte) error {

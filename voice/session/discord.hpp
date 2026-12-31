@@ -72,12 +72,18 @@ class DiscordTracker {
  Recorders clients;
  Tick last=0,motion=0,start=0;
  unsigned generation=0,blocks=0,first=0,samples=0,streams=0,verifiedTag=0;
+ // A faster baseline only starts the observer. It cannot grant a route.
+ unsigned advances=0;
+ bool regular=true;
  Phase phase=Phase::Waiting;
  void begin(Phase next,Tick now){
   phase=next;first=blocks;start=now;samples=0;
  }
  bool stable(Tick now)const{
-  return samples>=10&&now-start>=1800&&blocks-first>=65;
+  if(samples<10||blocks<first||blocks-first<65||now<start)return false;
+  if(phase==Phase::Ambiguous&&regular&&advances>=9&&now>=motion&&now-motion<=100)
+   return now-start>=650;
+  return now-start>=1800;
  }
 public:
  Phase status()const{return phase;}
@@ -142,6 +148,10 @@ public:
    motion=now;begin(shared?Phase::Ambiguous:Phase::Solo,now);
   }
   if(now-motion>460){reset(Phase::Blocked);return;}
+  if(phase==Phase::Ambiguous&&samples){
+   if(now<last||now-last>100||now-motion>150)regular=false;
+   if(blocks!=s.blocks)++advances;
+  }
   if(blocks!=s.blocks)motion=now;
   blocks=s.blocks;last=now;
   if(phase==Phase::Solo||phase==Phase::Ambiguous)++samples;

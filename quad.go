@@ -87,6 +87,8 @@ func (q *quadRun) syncDiscord(b *quadBox) {
 // The helper independently validates every real transfer.
 const (
 	discordWaiting        uint32 = 1
+	discordSolo           uint32 = 2
+	discordChatSolo       uint32 = 9
 	discordJoin           uint32 = 3
 	discordPair           uint32 = 4
 	discordReady          uint32 = 5

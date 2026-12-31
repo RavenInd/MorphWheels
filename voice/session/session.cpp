@@ -145,7 +145,9 @@ void run(Bridge& br,const Device& d){
    if(enabled&&restart.pending()){restart.wait();continue;}
    if(enabled&&(urgent||GetTickCount64()>=nextPoll)){
     try{poll();}catch(...){forget(Phase::Blocked);}
-    nextPoll=GetTickCount64()+tracker.pollMs();
+    // Sample the final verification at 40 ms only while settling. No
+    // faster polling for idle, blocked or already confirmed routes.
+    nextPoll=GetTickCount64()+(restart.phase(tracker.status())==Phase::RestartVerify?40:tracker.pollMs());
    }
    restart.wait();continue;
   }

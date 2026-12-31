@@ -14,6 +14,8 @@ import (
 
 // Only the platform event loop mutates this state.
 type live struct {
+	voiceHold    voiceNotice
+	wheelMic     *quadRun
 	listen       func(context.Context, audio.Route, []byte) error // injectable for isolated tests
 	monitor      *atomic.Pointer[string]
 	directTarget string
@@ -108,6 +110,13 @@ func (a *app) begin(hot string, p wheel.Point) bool {
 	a.selected = m.index
 	a.trigger = hot
 	a.quickMode = m.random
+	if k == wheel.Sound {
+		a.wheelMic = a.st.quad.Load()
+		if reason := a.voiceBlocked(); reason != voiceAvailable {
+			a.showVoiceNotice(reason)
+			return true
+		}
+	}
 	if m.random {
 		a.quickAt = time.Now()
 		return true
@@ -165,6 +174,18 @@ func (a *app) finish(hot string, p wheel.Point, ok bool) {
 	if hot == "" || hot != a.trigger {
 		return
 	}
+	// Never turn a press that began on the loading card into a selection.
+	if a.voiceHold != voiceAvailable {
+		a.dismissNotice()
+		return
+	}
+	if a.active.wheels()[a.selected].channel() == wheel.Sound {
+		if a.voiceBlocked() != voiceAvailable {
+			a.dismissNotice()
+			return
+		}
+		a.wheelMic = nil
+	}
 	a.trigger = ""
 	valid := ok && a.st.matchAllowed() && !a.st.leaving() && !a.st.paused.Load() && a.st.current.Load() == a.active
 	r := a.active.wheels()[a.selected]
@@ -218,11 +239,7 @@ func (a *app) perform(k wheel.Key, n int) {
 			q.discordSkips.Add(1)
 			msg := "Ошибка звука · " + err.Error()
 			if failure, ok := err.(*routeFailure); ok && failure.code == "MW12" {
-				r := a.st.policy.Load()
-				if phase == discordRestartWatch && o.AutoPTT && q.active() && r != nil && r.selectionRetry() {
-					// This bit requests a fresh route check. Never retain the clip or PTT.
-					q.retrySelection.Store(true)
-				}
+				r := a.requestRouteCheck(q, phase)
 				msg += blockedRouteStatus(phase, stats, r)
 			}
 			report(msg)

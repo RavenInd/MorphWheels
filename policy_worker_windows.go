@@ -276,7 +276,7 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		phase := s.discordStatus()
 		idle := func() bool { return s.cycleBlock(route) == "" }
 		block := ""
-		if phase == discordRestartWatch && !p.pending {
+		if (phase == discordRestartWatch || phase == discordAmbiguous) && !p.pending {
 			block = s.cycleBlock(route)
 		}
 		front := func() bool {
@@ -292,6 +292,8 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		}
 		s.publishWait(policyWait{})
 		s.policyBusy.Store(true)
+		bootStart := uint32(windows.DurationSinceBoot() / time.Millisecond)
+		var armMS int64
 		// A previous client may have left a record since startup.
 		recoverOnly := p.pending || policyPending(path)
 		running := policyReport{Step: "running", Attempt: p.attempts, Recovery: recoverOnly, Recheck: p.recheck && !recoverOnly}
@@ -315,7 +317,9 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 			default:
 				req := policyRequest{PID: route.pid, Input: input.ID, Account: account}
 				stillIdle := func() bool { return idle() && q.input.Load() == input && (account == "" || s.bridgeKeysFree()) }
+				armStart := time.Now()
 				ticket = q.armObserver(s.ctx, stillIdle)
+				armMS = time.Since(armStart).Milliseconds()
 				if ticket == 0 {
 					r.Step = "observer_unavailable"
 				} else {
@@ -350,7 +354,6 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		if ticket != 0 {
 			q.finishObserver(ticket, &r)
 		}
-		r.Marks, r.Marked = [2]uint32{}, 0
 		if policyPending(path) || (recoverOnly && !r.recoveryComplete()) {
 			r.Step = "restore_pending"
 		}
@@ -360,6 +363,7 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		}
 		now := time.Now()
 		r.ElapsedMS = now.Sub(started).Milliseconds()
+		r.recordSteps(bootStart, armMS)
 		p.done(now, r)
 		s.policyBusy.Store(p.pending)
 		s.policy.Store(&r)

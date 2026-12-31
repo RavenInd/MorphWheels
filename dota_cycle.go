@@ -9,7 +9,7 @@ import (
 
 // RestartProof requires 1.5 s between the observed return and next stop.
 // Leave room for the first command and the WASAPI notification burst.
-const dotaSwitchInterval = 2200 * time.Millisecond
+const dotaSwitchInterval = 1750 * time.Millisecond
 const commandLifetime = 650 * time.Millisecond
 
 const osMic = "#OS_Default_Device"

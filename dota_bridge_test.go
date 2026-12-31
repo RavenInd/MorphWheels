@@ -193,7 +193,7 @@ func TestDotaSwitchCycle(t *testing.T) {
 				if data, err := os.ReadFile(b.commandPath()); err != nil || !bytes.Equal(data, want) {
 					t.Fatalf("%q %v", data, err)
 				}
-				if c.report.Taps == 1 && delta != 2200*time.Millisecond {
+				if c.report.Taps == 1 && delta != 1750*time.Millisecond {
 					t.Fatal(delta)
 				}
 				if test.mode == "cancel after first" {

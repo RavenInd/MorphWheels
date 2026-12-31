@@ -26,6 +26,8 @@ class RestartProof {
  Recorders owners;
  unsigned generation=0,blocks=0,count=0,initial=0,samples=0,streams=0;
  Tick last=0,moved=0,returned=0;
+ unsigned advances=0;
+ bool regular=true;
  bool abort(){*this=RestartProof{};return false;}
  bool same(const State& s,const Recorders& r,bool busy)const{
   return !busy&&!s.fail&&!s.muted&&s.active>1&&s.usable()&&s.instances==streams&&
@@ -53,6 +55,10 @@ public:
   if(!started()||!same(s,r,busy)||s.locks!=generation||s.blocks<blocks||
      t<last||t-last>175||t<moved||t-moved>220||
      (count==1&&t-returned>90000))return abort();
+  if(count==2){
+   if(t-last>100||(samples&&t-moved>100))regular=false;
+   if(s.blocks>blocks&&samples)++advances;
+  }
   if(s.blocks>blocks)moved=t;
   last=t;blocks=s.blocks;
   if(count==2&&++samples==1)initial=blocks;
@@ -60,7 +66,10 @@ public:
  }
  bool confirm(DiscordTracker& tr,unsigned tag=0)const{
   if(streams!=tr.streams||tag!=(streams>1?generation:0u))return false;
-  if(count!=2||samples<30||last-returned<3600||blocks-initial<180||
+  // Two independently witnessed edges and 180 new blocks stay mandatory.
+  // A large jump in a single sample cannot shorten the stability window.
+  const Tick minimum=regular&&advances>=29?1800:3600;
+  if(count!=2||samples<30||last-returned<minimum||blocks<initial||blocks-initial<180||
      last-moved>100||tr.phase!=Phase::Ambiguous||tr.generation!=generation||
      !(tr.clients.game==owners.game)||!(tr.clients.samePeers(owners))||
      tr.blocks!=blocks)return false;

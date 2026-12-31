@@ -981,10 +981,13 @@ function wireQuad(o){
  paintQuad(statusInfo)
  hit('copyAudioReport',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels 0.22.0.33 · Windows x64',
+  const report=['MorphWheels 0.22.0.34 · Windows x64',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
    'Live shared route · Ready '+Number(state.Quad===2&&state.DiscordPhase===18&&state.SharedRouteReady!==false&&result?.step!=='restore_pending')]
+  const ms=n=>Number.isSafeInteger(n)&&n>=0?n+' ms':'—'
+  const stages=state.MatchStages
+  if(stages)report.push('From playable GSI · mic '+ms(stages.mic)+' · shared '+ms(stages.pair)+' · watch '+ms(stages.watch)+' · cycle '+ms(stages.cycle)+' · first '+ms(stages.first)+' · second '+ms(stages.second))
   if(Number.isSafeInteger(state.MatchSharedMs))report.push('First shared ready after playable GSI · '+state.MatchSharedMs+' ms')
   if(result){
    const method=result.method==='dota'?'Dota':'Windows'
@@ -996,6 +999,8 @@ function wireQuad(o){
    for(const [i,edge] of (result.observer||[]).entries()){
     report.push('Observer '+(i===0?'switch':'return')+' · '+edge.result+' · lag '+edge.lag+' ms · max gap '+edge.gap+' ms · checks '+edge.checks)
    }
+   const steps=result.steps
+   if(steps)report.push('Cycle steps · observer '+ms(steps.arm)+' · to switch '+ms(steps.toSwitch)+' · between '+ms(steps.between)+' · after return '+ms(steps.afterReturn))
    if(result.elapsedMs)report.push('Cycle · '+(result.recheck?'recheck':'initial')+' · '+result.elapsedMs+' ms')
   }
   const next=state.CycleWait
@@ -1224,8 +1229,8 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0.33',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
- <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0.34',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Для случайной фразы союзникам назначь клавишу в настройках колеса. F12 может также делать снимок экрана в Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>
  <details><summary>Как отправить сообщение?</summary><p>По умолчанию включена отправка в чат. Изменить режим можно в «Дополнительно → Чат и PTT». Выбор при отпускании открывает нужный чат, вставляет фразу и нажимает Enter. В режиме копирования вставляй текст вручную.</p></details>

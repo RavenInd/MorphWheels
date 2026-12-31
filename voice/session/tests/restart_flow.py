@@ -131,7 +131,8 @@ void replay(Fault test,int latency=0){
   tr.observe(t,s,r);
   return watch.observe(sessions,l,tr,s,r,false);
  };
- for(int i=0;i<32;i++)assert(poll());
+ for(int i=0;i<11;i++){assert(poll());assert(watch.phase(tr.status())!=P::RestartWatch);}
+ assert(poll()); // 660 ms and 66 blocks
  assert(watch.phase(tr.status())==P::RestartWatch&&!watch.safe());
  box.arm=9;
  bool urgent=false;
@@ -177,13 +178,18 @@ void replay(Fault test,int latency=0){
    if(test==Swapped)(many?r.extra[0]:r.chat).id=L"other";
    if(test==Reset)l.locks.fetch_add(2);
    if(test==Swapped||test==Reset){assert(!poll()&&!tr.ready(11));return;}
-   // Cover the faster Dota pair (~2.2 s), mixer fallback (~5 s) and an early return.
-   const int polls=test==Early?3:(latency?82:36);
+   // Cover the faster Dota pair (~1.75 s), mixer fallback (~5 s) and an early return.
+   const int polls=test==Early?3:(latency?82:27);
    for(int i=0;i<polls;i++)assert(poll()&&!tr.ready(11));
   }
  }
- for(int i=0;i<58;i++)assert(poll()&&!tr.ready(11));
+ // After the first observation require 180 more fresh blocks.
+ for(int i=0;i<29;i++)assert(poll()&&!tr.ready(11));
  assert(poll()&&tr.ready(11)&&watch.safe());
+ if(!latency&&test==None){
+  assert(t-1000<4700);
+  printf("Replay: %u SFX, shared to verified %llu ms (simulated clock, no process startup)\n",many?2:1,(unsigned long long)(t-1000));
+ }
  assert(watch.target()==(many?9u:0u));
  box.arm=0;
  assert(watch.advance(urgent)&&box.observations[1].load());

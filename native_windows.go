@@ -262,16 +262,12 @@ func native(ctx context.Context, a *app) error {
 			a.abortFor("escape")
 			return
 		}
-		if !a.overlay && (v == 0x78 || v == 0x7b) {
+		if !a.overlay && v == 0x7b {
 			if !eligible() {
 				a.abortFor("focus_lost")
 				return
 			}
-			if v == 0x78 {
-				a.quick(wheel.Team, down)
-			} else {
-				a.quick(wheel.Sound, down)
-			}
+			a.quick(wheel.Sound, down)
 			return
 		}
 		if !a.overlay && down && v == 9 {
@@ -380,7 +376,7 @@ func native(ctx context.Context, a *app) error {
 			user("EndPaint", h, uintptr(unsafe.Pointer(&ps)))
 			return 0
 		case 0x100, 0x104, 0x101, 0x105:
-			if !a.overlay && (winKey(w) != 0 || w == 9 || w == 27 || w == 0x78 || w == 0x7b) {
+			if !a.overlay && (winKey(w) != 0 || w == 9 || w == 27 || w == 0x7b) {
 				down := msg == 0x100 || msg == 0x104
 				if !down || l&(1<<30) == 0 {
 					handle(w, down)

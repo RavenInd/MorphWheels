@@ -15,7 +15,8 @@ struct Fixture {
  Fixture(){
   for(;now<=12730;now+=50){
    tr.observe(now,s,pair);s.blocks+=5;
-   if(now<12530)assert(!tr.canWatchRestart());
+   if(now<11380)assert(!tr.canWatchRestart());
+   if(now==11380)assert(tr.canWatchRestart()&&!tr.ready(11));
   }
   now-=50;assert(proof.begin(tr,now,s,pair,false));
  }
@@ -32,13 +33,33 @@ struct Fixture {
  }
  void accept(){
   edge(first);until(20450);assert(!proof.confirm(tr));edge(second);
-  until(now+3599);assert(!proof.confirm(tr));until(now+1);
+  until(now+1799);assert(!proof.confirm(tr));until(now+1);
   assert(proof.confirm(tr)&&tr.ready(11)&&!tr.ready(25));
   assert(tr.status()==DiscordPhase::RestartReady);
   assert(tr.check(now+1,s,pair,11,11,9,true)==Status::Ready);
  }
 };
 int main(){
+ // Delay, too few blocks and a single counter jump cannot unlock fast mode.
+ for(int fault=0;fault<3;fault++){
+  Fixture f;f.edge(first);f.until(20450);f.edge(second);
+  for(int i=1;i<=30;i++){
+   f.now+=60;
+   if(fault==0&&i==3)f.now+=70;
+   if(fault==0)f.s.blocks+=6;
+   if(fault==1)f.s.blocks+=5;
+   if(fault==2&&!(i%2))f.s.blocks+=12;
+   f.tr.observe(f.now,f.s,f.pair);assert(f.proof.observe(f.now,f.s,f.pair,false));
+  }
+  assert(!f.proof.confirm(f.tr)&&!f.tr.ready(11));
+  f.until(second.back+3599);
+  if(fault!=1)assert(!f.proof.confirm(f.tr));
+  f.until(second.back+3600);assert(f.proof.confirm(f.tr));
+ }
+ // Invalidate rather than extending the check if the peer changes mid-window.
+ {Fixture f;f.edge(first);f.until(20450);f.edge(second);f.until(second.back+1750);
+  f.pair.chat.id=L"replacement";assert(!f.proof.observe(f.now+50,f.s,f.pair,false));
+  assert(!f.proof.confirm(f.tr)&&!f.tr.ready(11));}
  for(int i=0;i<10;i++){
   Fixture f;auto e=first;
   switch(i){
