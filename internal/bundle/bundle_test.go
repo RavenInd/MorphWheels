@@ -36,6 +36,9 @@ func TestHistory(t *testing.T) {
 	if Previous(28) != "c8f0363d0a355308db2119fdbe7afb06dea12baa9070fc0b808bbb4563af77e3" {
 		t.Fatal("shipped Build 28")
 	}
+	if Previous(30) != "923f443f3a139fd7ebb8ded5447785c80f3129d2faf613b1da5b4febaeb75bb4" {
+		t.Fatal("shipped Build 30")
+	}
 	if Previous(29) != "896e669a161a36de5b6cc5145a27b580f12693961a7226268ff990a89ee084ba" {
 		t.Fatal("shipped Build 29")
 	}

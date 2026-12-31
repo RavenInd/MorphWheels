@@ -29,6 +29,7 @@ func lockInputPolicy() (func(), error) {
 }
 
 type policyRequest struct {
+	Account string
 	PID     uint32
 	Input   string
 	Recover bool
@@ -135,6 +136,8 @@ func (req policyRequest) work(cancel <-chan struct{}) policyReport {
 		cycle.api = api
 		if req.Recover {
 			cycle.recover()
+		} else if req.Account != "" {
+			cycle.viaDota(win, req)
 		} else {
 			cycle.apply(req.Input)
 		}
@@ -263,7 +266,11 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 			return s.gate.problem == "" && s.gamePID.Load() == route.pid &&
 				s.cycleIdle(q) && q.recovery.Load() == route.usb && q.input.Load() != nil
 		}
-		if !p.start(time.Now(), route, phase, !p.pending && phase == discordRestartWatch && idle()) {
+		canRun := !p.pending && phase == discordRestartWatch && idle()
+		if canRun && p.bridgeAccount != "" && route == p.route {
+			canRun = gameFront(route.pid)
+		}
+		if !p.start(time.Now(), route, phase, canRun) {
 			continue
 		}
 
@@ -271,18 +278,38 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		// A previous client may have left a record since startup.
 		recoverOnly := p.pending || policyPending(path)
 		running := policyReport{Step: "running", Attempt: p.attempts, Recovery: recoverOnly}
+		account := p.bridgeAccount
+		p.bridgeAccount = ""
+		if account != "" && !recoverOnly {
+			running.Method = "dota"
+		}
 		s.policy.Store(&running)
 		var r policyReport
 		if recoverOnly {
 			r = recoverInputPolicy(route.pid)
 		} else if idle() {
-			req := policyRequest{PID: route.pid, Input: q.input.Load().ID}
-			r = runPolicyWorker(req, idle, s.discordStatus)
+			input := q.input.Load()
+			switch {
+			case input == nil:
+				r.Step = "input_unverified"
+			case account != "" && !s.bridgeKeysFree():
+				r.Step = "dota_conflict"
+			default:
+				req := policyRequest{PID: route.pid, Input: input.ID, Account: account}
+				stillIdle := func() bool { return idle() && q.input.Load() == input && (account == "" || s.bridgeKeysFree()) }
+				r = runPolicyWorker(req, stillIdle, s.discordStatus)
+			}
 		} else {
 			r.Step = "cancelled"
 		}
 		r.Attempt, r.Recovery = running.Attempt, recoverOnly
-		if r.Step == "applied" && r.Restored {
+		if running.Method == "dota" {
+			r.Method = "dota"
+			if r.Step == "worker_failed" || r.Step == "restore_pending" && !policyPending(path) {
+				r.Step = "dota_check_input"
+			}
+		}
+		if r.verifyRoute() {
 			// Check readiness again after rollback. The worker may have
 			// observed a ready route that disappeared before it returned.
 			r.Ready = false
@@ -300,12 +327,16 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		if policyPending(path) || (recoverOnly && !r.recoveryComplete()) {
 			r.Step = "restore_pending"
 		}
-		if q != nil && s.quad.Load() == q && s.discordStatus() == discordRestartReturn && !r.Ready && (r.Writes > 0 || recoverOnly) {
+		if q != nil && s.quad.Load() == q && s.discordStatus() == discordRestartReturn && !r.Ready && (r.Writes > 0 || r.Taps > 0 || recoverOnly) {
 			// Do not combine one automatic edge with a later manual attempt.
 			q.resetWatch.Store(true)
 		}
-		p.done(time.Now(), r)
-		s.policy.Store(&r)
+		now := time.Now()
+		p.done(now, r)
+		if r.Step == "no_restart" && r.Restored && r.Attempt == 1 && s.discordStatus() == discordRestartWatch {
+			r.Fallback = p.handoff(now, r, bridgeRequested(filepath.Dir(path)))
+		}
 		s.policyBusy.Store(p.pending)
+		s.policy.Store(&r)
 	}
 }

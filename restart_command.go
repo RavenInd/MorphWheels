@@ -8,12 +8,12 @@ import (
 	"example.com/gachiduo/internal/audio"
 )
 
-// Read-only. Only the user can paste or run a command in Dota.
+// Shared endpoint check for the manual command and the opt-in Dota bridge.
 var restartDefaults func(string) bool
 
 func restartText(target audio.Endpoint, list []audio.Endpoint) string {
 	n := target.Name
-	if target.ID == "" || n == "" || !utf8.ValidString(n) || utf8.RuneCountInString(n) > 200 || strings.TrimSpace(n) != n || strings.HasPrefix(n, "#") || strings.ContainsAny(n, "\"\\;/\r\n`$%") {
+	if target.ID == "" || n == "" || !utf8.ValidString(n) || utf8.RuneCountInString(n) > 200 || strings.TrimSpace(n) != n || strings.HasPrefix(n, "#") || strings.ContainsAny(n, "\"\\;/\r\n`$%|") {
 		return ""
 	}
 	for _, r := range n {

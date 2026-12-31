@@ -23,7 +23,7 @@ func alert(s string, flags uint32) bool {
 	if e != nil {
 		return false
 	}
-	title, _ := windows.UTF16PtrFromString("MorphWheels · Build30 · Проверка установки")
+	title, _ := windows.UTF16PtrFromString("MorphWheels · Build31 · Проверка установки")
 	result, e := windows.MessageBox(0, msg, title, flags)
 	return e == nil && result == 1 // IDOK
 }
@@ -132,7 +132,7 @@ func run() error {
 	dest := filepath.Join(base, "0.22.0")
 	pack := filepath.Join(roam, "GachiDuo", "library.json")
 	var log strings.Builder
-	log.WriteString("MorphWheels · Build30 Setup Check · Windows x64\r\nПроверка файлов и регистрации. Работа звука и содержимое паков не проверялись.\r\n")
+	log.WriteString("MorphWheels · Build31 Setup Check · Windows x64\r\nПроверка файлов и регистрации. Работа звука и содержимое паков не проверялись.\r\n")
 	if err := micguard.SelfTest(); err != nil {
 		fmt.Fprintf(&log, "Проверка блокировки на временном файле · не подтверждена · %s\r\n", err)
 	} else {
@@ -168,7 +168,7 @@ func run() error {
 	if e = os.MkdirAll(dir, 0700); e != nil {
 		return e
 	}
-	f, e := os.CreateTemp(dir, "Build30-Setup-*.txt")
+	f, e := os.CreateTemp(dir, "Build31-Setup-*.txt")
 	if e != nil {
 		return e
 	}

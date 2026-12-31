@@ -40,11 +40,11 @@ func payload(dest string) string {
 	if digest == "" {
 		return fmt.Sprintf("неполный комплект %d/%d", count, len(bundle.Files()))
 	}
-	label := "Build 30"
+	label := "Build 31"
 	switch digest {
 	case expected:
 	case previous:
-		label = "Build 29"
+		label = "Build 30"
 	default:
 		return "другая сборка или изменённые файлы"
 	}

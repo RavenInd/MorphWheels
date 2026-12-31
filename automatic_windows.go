@@ -119,7 +119,7 @@ func steamClosed() bool {
 	return known && pid == 0 && dotaClosed()
 }
 
-func configureSteam(dir string, mode steamLaunchMode) error {
+func configureSteam(dir string, mode steamLaunchMode, bridge ...bool) error {
 	if !dotaClosed() {
 		return errors.New("Сначала закрой Dota 2")
 	}
@@ -162,7 +162,12 @@ func configureSteam(dir string, mode steamLaunchMode) error {
 	if err != nil {
 		return err
 	}
-	if _, pendingErr := os.Lstat(record + ".pending"); os.IsNotExist(pendingErr) && bytes.Equal(b, planned) {
+	var changeBridge bool
+	if len(bridge) > 0 {
+		_, err := os.Lstat(record + ".mw31")
+		changeBridge = bridge[0] || !os.IsNotExist(err)
+	}
+	if _, pendingErr := os.Lstat(record + ".pending"); !changeBridge && os.IsNotExist(pendingErr) && bytes.Equal(b, planned) {
 		return cfgErr
 	}
 	action := "добавить " + gsiFlag
@@ -172,9 +177,30 @@ func configureSteam(dir string, mode steamLaunchMode) error {
 	if mode == steamDetach {
 		action = "отключить автоматический выбор микрофона"
 	}
+	if changeBridge {
+		action += " и настроить переподключение через Dota (Insert)"
+	}
 	return whileSteamClosed(t, action, t.id, func() error {
 		if e := applySteamMode(t.file, record, t.id, mode, steamClosed); e != nil {
 			return e
+		}
+		if changeBridge {
+			link, e := resolveBridge(dotakeys.SteamRoots(), t.file, record, t.id)
+			if e != nil {
+				return e
+			}
+			if bridge[0] {
+				local, _, e := dotakeys.ProfileConfig(t.id)
+				if e != nil || !link.keysFree(local) {
+					if err := link.configure(false, steamClosed); err != nil {
+						return err
+					}
+					return insertConflict
+				}
+			}
+			if e = link.configure(bridge[0], steamClosed); e != nil {
+				return e
+			}
 		}
 		return cfgErr
 	})

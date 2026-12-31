@@ -23,17 +23,18 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   Build 30   •   Windows x64"
-VIProductVersion "${VER}.30"
+BrandingText "MorphWheels  ${VER}   •   Build 31   •   Windows x64"
+VIProductVersion "${VER}.31"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
 VIAddVersionKey "LegalCopyright" "MorphWheels"
-VIAddVersionKey "FileVersion" "${VER}.30"
+VIAddVersionKey "FileVersion" "${VER}.31"
 VIAddVersionKey "ProductVersion" "${VER}"
 Var Mic
 Var Startup
 Var Steam
+Var Rejoin
 Var ReadyMs
 Var Link
 Var ResultText
@@ -95,6 +96,7 @@ Function .onInit
   StrCpy $Mic ""
   StrCpy $Startup 0
   StrCpy $Steam 0
+  StrCpy $Rejoin ""
   StrCpy $Link ""
 FunctionEnd
 
@@ -228,6 +230,11 @@ SectionEnd
 Section "Параметры запуска в Steam" GAME
   StrCpy $Steam 1
 SectionEnd
+Section "Переподключение через Dota (Insert)" REJOIN
+  StrCmp $Steam 1 0 +3
+  StrCmp $Mic "" +2
+  StrCpy $Rejoin "dota"
+SectionEnd
 Section "Ярлык на рабочем столе" DESK
   StrCpy $Link "desk"
 SectionEnd
@@ -287,7 +294,7 @@ Section "-Setup"
     WriteRegDWORD HKCU "${ARP}" "SetupProcessToPageMs" $ReadyMs
   ${EndIf}
   ClearErrors
-  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Link$Mic$Startup$Steam' $0
+  ExecWait '"$PLUGINSDIR\bundle\MorphWheels.exe" -wizard=$Link$Mic$Rejoin$Startup$Steam' $0
   IfErrors cannotRun
   StrCpy $InstallResult $0
   StrCpy $ResultText "Клиент установлен. Параметры чата и PTT доступны в разделе «Дополнительно». Для настройки микрофона открой меню «Пуск»."
@@ -326,6 +333,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${MICROPHONE} "Микрофон подключается при запуске. При обновлении эффекта подтверди запрос Windows и проверь выбранный вход. Звук ненадолго прервётся."
   !insertmacro MUI_DESCRIPTION_TEXT ${RECHECK} "Повторно выбрать вход при обновлении. Если микрофон занят, мастер покажет приложения и дождётся освобождения. Нужны права администратора."
   !insertmacro MUI_DESCRIPTION_TEXT ${AUTO} "Запускает фоновый процесс при входе в Windows. Колёса активируются в матче."
+  !insertmacro MUI_DESCRIPTION_TEXT ${REJOIN} "Требует микрофон и настройку Steam. Добавляет +exec и резервирует Insert в Dota. Сними флажок, если используешь эту клавишу. При сбое микшера клиент дважды меняет выбор того же входа в игре."
   !insertmacro MUI_DESCRIPTION_TEXT ${GAME} "Добавляет -gamestateintegration для определения матча. Перезапуск Steam требует подтверждения."
   !insertmacro MUI_DESCRIPTION_TEXT ${DESK} "Добавляет ярлык для запуска MorphWheels."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END

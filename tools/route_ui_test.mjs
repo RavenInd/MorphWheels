@@ -1,0 +1,65 @@
+// Run the client status renderer and clipboard handler without an audio device.
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import vm from 'node:vm'
+const read = file => readFileSync(new URL('../web/'+file,import.meta.url),'utf8')
+const raw=read('app.js')
+const catalog=JSON.parse(read('en.json'))
+const literal=/[А-ЯЁа-яё](?:[А-ЯЁа-яёA-Za-z0-9 ,.?!:;%·—–…()«»→ /+_‑-]*[А-ЯЁа-яёA-Za-z0-9…!?».)%])?/g
+for (const lang of ['ru','en']){
+ const code=lang==='ru'?raw:raw.replace(literal,k=>catalog[k]||k)
+ const nodes=new Map()
+ const $=key=>{
+  if(!nodes.has(key))nodes.set(key,{dataset:{},setAttribute(){},hasAttribute(){return false},classList:{toggle(){}}})
+  return nodes.get(key)
+ }
+ let copy,report
+ const state={Game:true,Quad:2,QuadRunning:true,SessionInput:'Private name',DiscordPhase:15,
+  CaptureRoute:{sessions:2,effects:1,targeted:0},AutoCycle:{step:'no_restart',attempt:3,writes:2,restored:true},
+  VoiceResult:'MW12 · Private test · Route 15 · Sessions 2 · SFX 1 · Reconnect no_restart #3'}
+ const env=vm.createContext({$,state,lib:{Options:{AutoPTT:true}},hit:(_,f)=>{copy=f},toast(){},
+  api:async()=>state,navigator:{clipboard:{writeText:async text=>{report=text}}}})
+ const section=(start,end)=>{const a=code.indexOf(start),b=code.indexOf(end,a)
+  assert.ok(a>=0&&b>a)
+  return code.slice(a,b)}
+ vm.runInContext(section('function paintQuad(','function usbDialog(')+
+  section(" hit('copyAudioReport',"," hit('copyRestart',"),env)
+ async function paint(){
+  env.paintQuad(state)
+  await copy()
+  assert.doesNotMatch(report,/Private|undefined|NaN/)
+ }
+ await paint()
+ assert.match(report,/Live shared route · Ready 0/)
+ assert.match(report,/Last MW12 · Route 15/)
+ state.DiscordPhase=18
+ state.LastClip={result:'complete',route:'microphone',clipMs:2163,pttHeldMs:3047}
+ await paint()
+ assert.equal($('#autoCycle').hidden,true)
+ assert.equal($('#discordPhase').hidden,false)
+ assert.match(report,/Live shared route · Ready 1/)
+ assert.match(report,/Last automatic attempt · Windows · no_restart/)
+ assert.doesNotMatch(report,/Last MW12|· Ready 0/)
+ assert.match(report,/Last clip complete · microphone · — · 2163 ms · PTT 3047 ms/)
+ state.AutoCycle={step:'ready',method:'dota',taps:2,first:true,second:true,ready:true}
+ await paint()
+ assert.match(report,/Insert taps 2 \/ 2 · Return requested 1/)
+ assert.doesNotMatch(report,/Restore 0/)
+ state.DiscordPhase=15
+ await paint()
+ assert.equal($('#autoCycle').hidden,true)
+ state.AutoCycle={step:'no_restart',fallback:true,attempt:1,restored:true,writes:2}
+ await paint()
+ assert.equal($('#restartGuide').hidden,true)
+ assert.match($('#autoCycle').textContent,lang==='ru'?/фокусе/:/focus/)
+ state.AutoCycle={step:'dota_conflict',method:'dota'}
+ await paint()
+ assert.match($('#autoCycle').textContent,/Insert/)
+ state.DiscordPhase=18
+ state.AutoCycle={step:'restore_pending',writes:1}
+ await paint()
+ assert.equal($('#autoCycle').hidden,false)
+ assert.equal($('#discordPhase').hidden,true)
+ assert.match(report,/Live shared route · Ready 0/)
+ console.log(lang,'PASS Route 15 → 18, historical attempt, fallback, conflict, restore')
+}

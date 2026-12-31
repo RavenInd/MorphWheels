@@ -121,7 +121,7 @@ func copyAsset(src, dst string) error {
 
 // Only fixed, positional switches from the wizard are accepted. Neither
 // installation paths nor command names come from command-line arguments.
-type setupChoices struct{ startup, steam bool }
+type setupChoices struct{ startup, steam, dota bool }
 
 func parseChoices(flags string) (setupChoices, error) {
 	if len(flags) != 2 {
@@ -132,7 +132,7 @@ func parseChoices(flags string) (setupChoices, error) {
 			return setupChoices{}, fmt.Errorf("Неверный параметр установки")
 		}
 	}
-	return setupChoices{flags[0] == '1', flags[1] == '1'}, nil
+	return setupChoices{startup: flags[0] == '1', steam: flags[1] == '1'}, nil
 }
 
 func wizardOptions(flags string) (desktop, mic, force bool, choices setupChoices, err error) {
@@ -141,7 +141,12 @@ func wizardOptions(flags string) (desktop, mic, force bool, choices setupChoices
 	if mic {
 		flags, force = strings.CutPrefix(flags, "force")
 	}
+	flags, dota := strings.CutPrefix(flags, "dota")
 	choices, err = parseChoices(flags)
+	if dota && (!mic || !choices.steam) {
+		err = fmt.Errorf("Для переподключения нужны микрофон и настройка Steam")
+	}
+	choices.dota = dota
 	return
 }
 

@@ -14,7 +14,7 @@ import (
 
 // Windows stores per-account launch changes in the application's config
 // directory. Never infer ownership from the user currently logged in to Steam.
-var launchJournalName = regexp.MustCompile(`^steam-([1-9][0-9]{0,9})\.json(\.pending|\.voice)?$`)
+var launchJournalName = regexp.MustCompile(`^steam-([1-9][0-9]{0,9})\.json(\.pending|\.voice|\.mw31)?$`)
 
 func steamRemovalIDs(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
@@ -200,8 +200,16 @@ func restoreSteamProfiles(dir string, roots, ids []string, closed func() bool) e
 	var failures []error
 	for _, id := range ids {
 		path, err := steamRestorePath(roots, id)
+		record := steamRecord(dir, id)
+		if _, e := os.Lstat(record + ".mw31"); err == nil && !os.IsNotExist(e) {
+			var b inputBridge
+			b, err = resolveBridge(roots, path, record, id)
+			if err == nil {
+				err = b.configure(false, closed)
+			}
+		}
 		if err == nil {
-			err = restoreSteamLaunch(path, steamRecord(dir, id), id, closed)
+			err = restoreSteamLaunch(path, record, id, closed)
 		}
 		if err != nil {
 			failures = append(failures, fmt.Errorf("Steam %s — %w", id, err))

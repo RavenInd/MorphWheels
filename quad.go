@@ -141,6 +141,14 @@ func (s *Studio) routeCounters() map[string]uint32 {
 	return nil
 }
 
+// Keep the displayed shared-route state subject to the same vetoes as
+// clip selection. A historical worker result cannot grant readiness.
+func (s *Studio) sharedRouteReady() bool {
+	q := s.quad.Load()
+	return !s.policyBusy.Load() && q != nil && q.active() && q.discordPhase.Load() == discordRestartReady &&
+		checkCaptureRoute(discordRestartReady, q.captureStats.Load()) == nil
+}
+
 func (s *Studio) discordStatus() uint32 {
 	if q := s.quad.Load(); q != nil && q.active() {
 		return q.discordPhase.Load()

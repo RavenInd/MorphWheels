@@ -1,4 +1,12 @@
 {
+  "В микшере перезапуска не было. Вернись в Dota и оставь игру в фокусе для автоматической проверки.": "The mixer did not restart capture. Keep Dota in focus for an automatic check.",
+  "Переподключаем через Dota. Оставь игру в фокусе до окончания проверки.": "Reconnecting through Dota. Keep the game in focus until the check finishes.",
+  "Команды отправлены. Игра не подтвердила перезапуск микрофона. Проверь вход Dota.": "Commands sent. No microphone restart detected. Check the input in Dota.",
+  "Замечен один перезапуск. Проверь, вернулся ли исходный вход в Dota.": "One restart detected. Check that Dota returned to the original input.",
+  "Два перезапуска замечены. Ждём подтверждения маршрута.": "Two restarts detected. Waiting for route verification.",
+  "Доступ к командам Dota не подтверждён. Проверь параметр переподключения в установщике и перезапусти игру.": "Dota commands unavailable. Check the reconnect option in setup and restart the game.",
+  "Клавиша Insert уже используется. Проверь клавиши в игре и в MorphWheels.": "Insert is already in use. Check your Dota and MorphWheels bindings.",
+  "Возврат входа не подтверждён. Проверь микрофон в настройках Dota.": "Input restore unconfirmed. Check the microphone in Dota settings.",
   "Возможна ещё одна проверка. Через 30 секунд выбери фразу заново. Пропущенная фраза не отправится.": "One more check is available. Select a clip again after 30 seconds. The skipped clip will not be sent.",
   "Профиль QuadCast S совпал. Отдельный драйвер здесь не используется. Состояние эффекта смотри в разделе «Микрофон игры».": "QuadCast S profile matched. The separate driver is not in use. Check the installed effect under Game microphone.",
   "Вход Dota пока не подтверждён. Проверь микрофон в игре.": "Dota input is not confirmed yet. Check the microphone in the game.",

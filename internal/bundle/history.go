@@ -2,7 +2,7 @@ package bundle
 
 // Windows previews share one installation directory. Pin only exact builds
 // that shipped. The current build is compared directly with the source.
-const Current = 30
+const Current = 31
 
 var previews = [...]string{
 	11: "fc0af15c1cca897a53f250e9f0c5caba20c4cf8c19725c562f75913d3f312fde",
@@ -24,6 +24,7 @@ var previews = [...]string{
 	27: "dc2ccfee5f6989898d741b523d4919ea516b47eb0b81ef6b1e2a16c3643667a2",
 	28: "c8f0363d0a355308db2119fdbe7afb06dea12baa9070fc0b808bbb4563af77e3",
 	29: "896e669a161a36de5b6cc5145a27b580f12693961a7226268ff990a89ee084ba",
+	30: "923f443f3a139fd7ebb8ded5447785c80f3129d2faf613b1da5b4febaeb75bb4",
 }
 
 // Previous returns the seven-file digest of a published preview or "".

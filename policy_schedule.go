@@ -20,6 +20,7 @@ type policyRoute struct {
 }
 
 type policySchedule struct {
+	bridgeAccount                     string
 	route                             policyRoute
 	quietSince, emptySince, nextCycle time.Time
 	attempts                          int
@@ -35,6 +36,7 @@ func (p *policySchedule) rearm() {
 	p.retryAllowed, p.requested = false, false
 	p.stopped = false
 	p.attempts = 0
+	p.bridgeAccount = ""
 }
 
 // A true result reserves exactly one worker until done. A recovery only
@@ -134,11 +136,24 @@ func (p *policySchedule) done(now time.Time, r policyReport) {
 	}
 }
 
+// Only a restored mixer attempt without a single observed restart may
+// hand off to Dota. This is the second slot, never an extra mixer retry.
+func (p *policySchedule) handoff(now time.Time, r policyReport, account string) bool {
+	if p.pending || p.stopped || p.bridgeAccount != "" || p.attempts != 1 || r.Attempt != 1 || r.Method == "dota" ||
+		r.Step != "no_restart" || !r.Restored || r.Recovery || r.First || r.Second || r.Ready ||
+		!validSteamID.MatchString(account) {
+		return false
+	}
+	p.bridgeAccount = account
+	p.nextCycle = now.Add(time.Second)
+	return true
+}
+
 // An unavailable game or a failed capture probe made no writes. After a
 // real switch require evidence of rollback. Never retry user preferences,
 // failed restores or unknown worker outcomes.
 func (r policyReport) selectionRetry() bool {
-	if r.Recovery || r.Attempt != policyMaxAttempts {
+	if r.Recovery || r.Method == "dota" || r.Attempt != policyMaxAttempts {
 		return false
 	}
 	switch r.Step {

@@ -31,6 +31,9 @@ func savedDotaInput(v voiceConfig, err error, id, name string) string {
 }
 
 type policyReport struct {
+	Method   string `json:"method,omitempty"`
+	Taps     int    `json:"taps,omitempty"`
+	Fallback bool   `json:"fallback,omitempty"`
 	Attempt  int    `json:"attempt,omitempty"`
 	Recovery bool   `json:"recovery,omitempty"`
 	Saved    string `json:"savedDotaInput,omitempty"`
@@ -232,8 +235,14 @@ func (r *policyReport) observe(phase uint32) {
 		r.Second = true
 	}
 }
+func (r policyReport) verifyRoute() bool {
+	if r.Method == "dota" {
+		return r.Step == "applied" && r.Taps == 2
+	}
+	return r.Step == "applied" && r.Restored
+}
 func (r *policyReport) finish() {
-	if r.Step != "applied" || !r.Restored {
+	if !r.verifyRoute() {
 		return
 	}
 	switch {

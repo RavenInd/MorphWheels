@@ -28,7 +28,7 @@ while pos < len(blob)-4:
     blocks.append(data)
 assert pos == len(blob)-4 and len(blocks[0]) == header_len
 header = blocks[0].decode('utf-16-le',errors='ignore')
-for text in ['Настроить микрофон заново','micforce','MorphWheels.exe,-101','0.22.0','-background','Мастер запустил MorphWheels','MorphWheels.Updating.0.22.0','мастер закроет его и запустит снова','Эффект микрофона (нужны права администратора)','Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
+for text in ['Настроить микрофон заново','Переподключение через Dota (Insert)','micforce','MorphWheels.exe,-101','0.22.0','-background','Мастер запустил MorphWheels','MorphWheels.Updating.0.22.0','мастер закроет его и запустит снова','Эффект микрофона (нужны права администратора)','Автозапуск с Dota 2','Параметры запуска в Steam','Ярлык на рабочем столе','SetupProcessToPageMs']:
     assert text in header,text
 for text in ['D25','Alpha Preview','VB-CABLE','Использовать имеющийся','MorphAudioExtension.inf','MorphAudioCapture.cat','pnputil']:
     assert text.lower() not in header.lower(),text
@@ -38,8 +38,8 @@ helper=(root/'dist/MorphSession.exe').read_bytes()
 # Windows Explorer uses VS_FIXEDFILEINFO even if the visible label is newer.
 for component, image in (("setup", blob), ("session", helper)):
     offset = image.find(struct.pack("<I", 0xFEEF04BD))
-    assert offset >= 0 and struct.unpack_from("<4I", image, offset+8) == (22, 30, 22, 30), component
-print("Checked Windows file and product versions 0.22.0.30")
+    assert offset >= 0 and struct.unpack_from("<4I", image, offset+8) == (22, 31, 22, 31), component
+print("Checked Windows file and product versions 0.22.0.31")
 assert hashlib.sha256(helper).hexdigest().encode() in (root/'dist/MorphWheels.exe').read_bytes()
 assert b'asInvoker' in helper
 dll=root/'voice/session/MorphWheelsCheck.dll'

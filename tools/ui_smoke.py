@@ -33,7 +33,7 @@ def check(page,url):
     page.route('**/usb-test',usb_test)
     def status(route):
         reply=route.fetch().json()
-        route.fulfill(json={**reply, 'AutoCycle':q.get('report'),'VoiceResult':'01:02:03 · MW12 · Private test · Route 15 · Sessions 2 · SFX 1 · Reconnect one_restart #2','CaptureRoute':dict(sessions=3,effects=2,targeted=1),'LastClip':dict(result='complete',route='session',clipMs=1050,pttHeldMs=1450), 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
+        route.fulfill(json={**reply, 'SharedRouteReady':q.get('phase',0)==18,'DiscordPhase':q.get('phase',0),'AutoCycle':q.get('report'),'VoiceResult':'01:02:03 · MW12 · Private test · Route 15 · Sessions 2 · SFX 1 · Reconnect one_restart #2','CaptureRoute':dict(sessions=3,effects=2,targeted=1),'LastClip':dict(result='complete',route='session',clipMs=1050,pttHeldMs=1450), 'OS':'windows','Game':False,'TeamVoice':'MOUSE4','SessionInput':'Microphone USB','Quad':q['state'],'QuadRunning':q['state']!=0})
     page.route('**/status',status)
     mic='{0.0.1.00000000}.{10000000-1111-2222-3333-444444444444}'
     output='{0.0.0.00000000}.{20000000-1111-2222-3333-444444444444}'
@@ -58,7 +58,7 @@ def check(page,url):
     page.wait_for_selector('#wheel')
     assert page.locator('.brand img').evaluate('el => el.complete && el.naturalWidth > 0 && el.src.endsWith("/mark.svg")')
     expect(page.locator('link[rel=icon]')).to_have_attribute('href', '/icon.svg')
-    expect(page.locator('#buildTag')).to_have_text('v0.22.0.30')
+    expect(page.locator('#buildTag')).to_have_text('v0.22.0.31')
     assert page.locator('#packList option').all_text_contents()==['Саппорт','Кор','Комментатор']
     original=page.evaluate("lib.Packs.map(p=>[p.Name,...p.Wheels.map(w=>[w.Name,w.Key,w.Items.map(i=>i.Text||i.Label)])])")
     sizes=[(640,540),(695,525),(820,520),(900,690),(1024,600),(1150,764),(1200,800),(1280,720),(1366,768),(1536,864),(1680,900),(1920,1080)]
@@ -140,7 +140,7 @@ def check(page,url):
         expect(page.locator('#discordMic')).to_have_count(0)
         for phase, en, ru in [(10,'Other apps connected','Другие приложения подключены'),(11,'Route unconfirmed','Маршрут не подтверждён'),(5,'Route unconfirmed','Маршрут не подтверждён'),(6,'Checking whether','Проверяем, можно ли'),(12,'Rechecking','Повторно'),(13,'paused','приостановлена'),(14,'Route unconfirmed','Маршрут не подтверждён'),(15,'two Dota','два переподключения'),(16,'First restart','Первое переподключение'),(17,'Both restarts','Оба переподключения'),(18,'reconnected','переподключён')]:
             value, button = page.evaluate('''phase=>{
-                paintQuad({...statusInfo,Quad:2,DiscordPhase:phase})
+                paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,SharedRouteReady:phase===18})
                 return [$('#discordPhase').textContent,!!$('#copyRestart').offsetWidth]
             }''',phase)
             assert (ru if lang=='ru' else en) in value, value
@@ -155,8 +155,20 @@ def check(page,url):
         assert 'Attempt 2 · Recovery 0' in page.evaluate('window.copiedAudioReport')
         assert 'Last MW12 · Route 15 · Sessions 2 · SFX 1 · Reconnect one_restart #2' in page.evaluate('window.copiedAudioReport')
         assert 'Private test' not in page.evaluate('window.copiedAudioReport')
-        assert 'MorphWheels 0.22.0.30' in page.evaluate('window.copiedAudioReport')
+        assert 'MorphWheels 0.22.0.31' in page.evaluate('window.copiedAudioReport')
         assert 'Microphone USB' not in page.evaluate('window.copiedAudioReport')
+        q['phase']=18
+        q['report']=dict(step='no_restart',attempt=3,writes=2,restored=True)
+        page.evaluate('window.copiedAudioReport=""')
+        click('copyAudioReport')
+        page.wait_for_function("window.copiedAudioReport.includes('Live shared route · Ready 1')")
+        live=page.evaluate("window.copiedAudioReport")
+        assert 'Last automatic attempt · Windows · no_restart' in live and 'Last MW12' not in live and '· Ready 0' not in live,live
+        q['report']=dict(step='ready',attempt=2,method='dota',taps=2,first=True,second=True,ready=True)
+        click('copyAudioReport')
+        page.wait_for_function("window.copiedAudioReport.includes('Insert taps 2 / 2 · Return requested 1')")
+        assert 'Restore 0' not in page.evaluate("window.copiedAudioReport")
+        del q['phase'],q['report']
         page.evaluate("delete navigator.clipboard")
         states=page.evaluate('''()=>{
             const paint=(step,phase)=>paintQuad({...statusInfo,Quad:2,DiscordPhase:phase,AutoCycle:{step,savedDotaInput:'explicit'}})
@@ -164,6 +176,14 @@ def check(page,url):
             const running=$('#autoCycle').textContent, hidden=$('#discordPhase').hidden
             paint('no_restart',15)
             const failed=$('#autoCycle').textContent, visible=$('#copyRestart').hidden&&!!$('#explicitGuide').offsetWidth
+            paint('no_restart',18)
+            if(!$('#autoCycle').hidden||$('#discordPhase').hidden)throw Error('Stale mixer failure')
+            paint('ready',15)
+            if(!$('#autoCycle').hidden)throw Error('Stale success')
+            paintQuad({...statusInfo,Quad:2,DiscordPhase:15,AutoCycle:{step:'no_restart',attempt:1,restored:true,fallback:true}})
+            if(!$('#restartGuide').hidden||!$('#autoCycle').textContent.includes('Dota'))throw Error('Pending game switch')
+            paintQuad({...statusInfo,Quad:2,DiscordPhase:15,AutoCycle:{step:'dota_conflict',method:'dota'}})
+            if(!$('#autoCycle').textContent.includes('Insert'))throw Error('Missing conflict')
             paint('restore_pending',15)
             const blocked=$('#restartGuide').hidden&&$('#discordPhase').hidden
             paintQuad({...statusInfo,Quad:2,DiscordPhase:15,AutoCycle:{step:'no_restart',attempt:1,restored:true}})

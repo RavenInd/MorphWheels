@@ -235,8 +235,12 @@ func installation(remove bool, flags string) error {
 		fatalNotice("Не удалось настроить определение матча. " + err.Error())
 	}
 	if choices.steam {
-		if err := configureSteam(config, steamBasic); err != nil {
-			steamSetupNotice(err.Error() + "\n\nПриложение установлено. Повтори настройку Steam через «Дополнительно → Настройки». Если стояла 0.9.7, сохрани её до проверки параметров запуска Dota.")
+		if choices.dota && prior != nil && prior.lib.insertUsed() {
+			choices.dota = false
+			steamSetupNotice(insertConflict.Error())
+		}
+		if err := configureSteam(config, steamBasic, choices.dota); err != nil {
+			steamSetupNotice(err.Error() + "\n\nПриложение установлено. Для переподключения через Dota повтори установку с настройкой Steam и свободной Insert. Если стояла 0.9.7, сохрани её до проверки параметров запуска Dota.")
 		}
 	}
 	micFailed := false
