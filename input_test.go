@@ -72,7 +72,7 @@ func TestGlobalChatRelease(t *testing.T) {
 	}
 }
 func TestVoiceStopsOnce(t *testing.T) {
-	for _, mode := range []string{"cancel", "pause", "timeout", "failed", "end", "lost match", "key changed"} {
+	for _, mode := range []string{"cancel", "focus_lost", "escape", "pause", "timeout", "failed", "end", "lost match", "key changed"} {
 		t.Run(mode, func(t *testing.T) {
 			s, a := enabledFixture(t)
 			down, up := 0, 0
@@ -117,6 +117,8 @@ func TestVoiceStopsOnce(t *testing.T) {
 			switch mode {
 			case "cancel":
 				a.abort()
+			case "focus_lost", "escape":
+				a.abortFor(mode)
 			case "pause":
 				s.pause(true)
 				a.syncLibrary()
@@ -143,6 +145,10 @@ func TestVoiceStopsOnce(t *testing.T) {
 			}
 			a.abort()
 			a.poll()
+			want := map[string]string{"cancel": "stop", "focus_lost": "focus_lost", "escape": "escape", "pause": "paused", "timeout": "timeout", "lost match": "match_unconfirmed", "key changed": "settings_changed"}[mode]
+			if r := s.lastClip.Load(); want != "" && (r == nil || r.Result != "cancelled" || r.CancelReason != want || r.Stage != "transfer") {
+				t.Fatal(r)
+			}
 			if up != 1 {
 				t.Fatal("released twice")
 			}

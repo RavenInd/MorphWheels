@@ -25,10 +25,11 @@ type matchGate struct {
 	latest         atomic.Pointer[matchSample]
 }
 type matchSample struct {
-	at       time.Time
-	playable bool
-	stamp    int64 // provider time, with one-second precision
-	cycle    uint64
+	playableSince time.Time // local receipt time, diagnostics only
+	at            time.Time
+	playable      bool
+	stamp         int64 // provider time, with one-second precision
+	cycle         uint64
 }
 
 func (g *matchGate) cycle() uint64 {
@@ -60,6 +61,12 @@ func (g *matchGate) record(cycle uint64, stamp int64, playable bool, now time.Ti
 			// refresh the deadline or undo a newer denial.
 			if prev.cycle != cycle || prev.stamp > stamp || (prev.stamp == stamp && (!prev.playable || playable)) {
 				return
+			}
+		}
+		if playable {
+			next.playableSince = now
+			if prev != nil && prev.playable && !prev.playableSince.IsZero() && now.Sub(prev.at) < gsiTTL {
+				next.playableSince = prev.playableSince
 			}
 		}
 		if g.latest.CompareAndSwap(prev, next) {

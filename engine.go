@@ -27,6 +27,7 @@ type live struct {
 	deadline     time.Time
 	pttDown      time.Time
 	clip         clipReport
+	progress     *atomic.Uint32
 	play         func(context.Context, audio.Route, []byte) error
 	release      func() error
 	trigger      string
@@ -41,31 +42,48 @@ func (a *app) syncLibrary() bool {
 		return false
 	}
 	s := a.st.current.Load()
-	if a.st.stopping.Swap(false) || (a.st.paused.Load() || !a.st.matchAllowed()) && (a.g.Active != 0 || a.trigger != "" || a.cancel != nil) {
-		a.abort()
+	if a.st.stopping.Swap(false) {
+		reason := "stop"
+		switch {
+		case a.st.leaving():
+			reason = "client_exit"
+		case a.st.paused.Load():
+			reason = "paused"
+		case a.active != s:
+			reason = "settings_changed"
+		case a.clip.Route == "microphone" && !a.st.micAvailable():
+			reason = "mic_disconnected"
+		}
+		a.abortFor(reason)
+	} else if a.g.Active != 0 || a.trigger != "" || a.cancel != nil {
+		if a.st.paused.Load() {
+			a.abortFor("paused")
+		} else if !a.st.matchAllowed() {
+			a.abortFor("match_unconfirmed")
+		}
 	}
 	// Include both the pre-roll and the PTT tail in disconnect handling.
 	if a.release != nil && a.clip.Route == "microphone" {
-		if q := a.st.quad.Load(); q == nil || !q.active() {
-			a.stop()
+		if !a.st.micAvailable() {
+			a.stopFor("mic_disconnected")
 		}
 	}
 	if a.release != nil && a.st.cableWarning.Load() {
-		a.stop()
+		a.stopFor("output_warning")
 		a.st.note("Выбери наушники для звука Windows")
 	}
 	if a.cancel != nil && !a.deadline.IsZero() && time.Now().After(a.deadline) {
-		a.abort()
+		a.abortFor("timeout")
 		a.st.note("Достигнут предел воспроизведения")
 	}
 	if a.quickMode && time.Since(a.quickAt) >= wheel.Timeout {
-		a.abort()
+		a.abortFor("wheel_timeout")
 	}
 	bindings := a.st.effective(s.lib.Options)
 	if a.active == s && a.bindings.TeamPTT == bindings.TeamPTT && a.bindings.PartyPTT == bindings.PartyPTT && a.bindings.TeamChat == bindings.TeamChat && a.bindings.AllChat == bindings.AllChat {
 		return false
 	}
-	a.abort()
+	a.abortFor("settings_changed")
 	a.g = wheel.Gesture{}
 	a.active = s
 	a.lastSlot = make(map[int]int)
@@ -81,7 +99,7 @@ func (a *app) begin(hot string, p wheel.Point) bool {
 		return false
 	}
 	if a.trigger != "" {
-		a.abort()
+		a.abortFor("second_shortcut")
 		return false
 	}
 	a.st.stopTest()
@@ -292,7 +310,7 @@ func (a *app) perform(k wheel.Key, n int) {
 		o.Before = max(150, o.Before)
 		o.After = max(150, o.After)
 	}
-	a.stop()
+	a.stopFor("new_clip")
 	route := audio.Route{Output: o.Output, Mic: o.Mic}
 	if o.Virtual {
 		route.Output = a.st.virtual
@@ -406,6 +424,10 @@ func (a *app) perform(k wheel.Key, n int) {
 	} else if route.Output != "" && !localOnly {
 		a.clip.Route = "output"
 	}
+	// Keep progress local to the clip. An old worker cannot change a
+	// newer clip after the event loop cancels its context and releases PTT.
+	progress := new(atomic.Uint32)
+	a.progress = progress
 	snapshot := a.clip
 	a.st.lastClip.Store(&snapshot)
 	a.wg.Add(1)
@@ -426,10 +448,12 @@ func (a *app) perform(k wheel.Key, n int) {
 				go func() { defer a.wg.Done(); done <- audio.Play(ctx, audio.Route{Output: o.Monitor}, raw) }()
 			}
 			started := time.Now()
+			progress.Store(1)
 			err = play(ctx, route, raw)
 			if err == nil && o.AutoPTT {
 				// A backend may only have queued the PCM. Never release before the
 				// final sample, or before an actual drain that took longer.
+				progress.Store(2)
 				remaining := duration - time.Since(started)
 				err = waitFor(ctx, max(remaining, 0)+time.Duration(o.After)*time.Millisecond)
 			}
@@ -478,6 +502,8 @@ func waitFor(ctx context.Context, d time.Duration) error {
 // Only the platform event loop owns these timings. Persist no user strings,
 // file paths, device identifiers, or shortcut names in exported diagnostics.
 type clipReport struct {
+	CancelReason  string `json:"cancelReason,omitempty"`
+	Stage         string `json:"stage,omitempty"`
 	ReleaseFailed bool   `json:"pttReleaseFailed,omitempty"`
 	Monitor       string `json:"monitor,omitempty"`
 	Code          string `json:"code,omitempty"`
@@ -505,6 +531,12 @@ func (a *app) releaseVoice(state string, err error) {
 		return
 	}
 	report := a.clip
+	if a.progress != nil {
+		if state == "cancelled" || err != nil {
+			report.Stage = []string{"lead", "transfer", "tail"}[a.progress.Load()]
+		}
+		a.progress = nil
+	}
 	if a.monitor != nil {
 		if result := a.monitor.Load(); result != nil {
 			report.Monitor = *result
@@ -546,6 +578,9 @@ func (a *app) releaseVoice(state string, err error) {
 		} else {
 			held += " · Отпускание PTT не подтверждено. Отпусти кнопку вручную"
 		}
+	}
+	if report.CancelReason != "" {
+		stage = englishOrLocalStop(a.st.english(), report.CancelReason)
 	}
 	a.st.lastClip.Store(&report)
 	if a.st.english() {

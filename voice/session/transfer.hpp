@@ -147,13 +147,25 @@ unsigned guardedTransfer(Box& b,const Device& device,trial::Link& link,unsigned 
   if(valid()&&intact()&&focused()==pid)
    b.started.store(seq);
  });
- if(route&&!rc){
-  // The final audio callback acknowledges epoch=0 after publish returns.
-  // Do not confuse this bounded handoff with a second writer (D2.1).
-  const auto deadline=GetTickCount64()+160;
-  while(!queue->epoch.load()&&queue->acknowledged.load()&&GetTickCount64()<deadline&&live())Sleep(2);
+ if(route){
+  // The final callback acknowledges epoch=0 after publish returns. After
+  // cancellation, live() rightly refuses further PCM. For one shared SFX
+  // we can still observe our own reset before the idle poll tests busy().
+  // Never write an ACK, extend PTT or turn an interruption into success.
+  const auto deadline=GetTickCount64()+(rc?60:160);
+  while(!queue->epoch.load()&&queue->acknowledged.load()&&GetTickCount64()<deadline){
+   if(rc||!live()){
+    if(!paired||target||!intact()||b.discord.load()!=1||
+       (reason!=S::Ready&&reason!=S::NoFocus))break;
+   }
+   Sleep(2);
+  }
+  if(paired&&!target&&(busy()||!intact()||b.discord.load()!=1))return 8;
   next=0;
-  if(reason==S::Ready&&(!live()||busy()))reason=S::Stale;
+  if(!rc&&reason==S::Ready){
+   const bool current=live(); // Preserve a specific failure from the last check (e.g. NoFocus).
+   if(reason==S::Ready&&(!current||busy()))reason=S::Stale;
+  }
  }
  auto delta=blocks()-initial;b.blocks.store(delta);
  if(!valid())return 9;

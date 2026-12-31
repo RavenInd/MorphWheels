@@ -23,13 +23,13 @@ SetDateSave off
 CRCCheck force
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-BrandingText "MorphWheels  ${VER}   •   Build 32   •   Windows x64"
-VIProductVersion "${VER}.32"
+BrandingText "MorphWheels  ${VER}   •   Build 33   •   Windows x64"
+VIProductVersion "${VER}.33"
 VIAddVersionKey "ProductName" "MorphWheels"
 VIAddVersionKey "CompanyName" "MorphWheels"
 VIAddVersionKey "FileDescription" "MorphWheels Setup"
 VIAddVersionKey "LegalCopyright" "MorphWheels"
-VIAddVersionKey "FileVersion" "${VER}.32"
+VIAddVersionKey "FileVersion" "${VER}.33"
 VIAddVersionKey "ProductVersion" "${VER}"
 Var Mic
 Var Startup
@@ -333,7 +333,7 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${MICROPHONE} "Микрофон подключается при запуске. При обновлении эффекта подтверди запрос Windows и проверь выбранный вход. Звук ненадолго прервётся."
   !insertmacro MUI_DESCRIPTION_TEXT ${RECHECK} "Повторно выбрать вход при обновлении. Если микрофон занят, мастер покажет приложения и дождётся освобождения. Нужны права администратора."
   !insertmacro MUI_DESCRIPTION_TEXT ${AUTO} "Запускает фоновый процесс при входе в Windows. Колёса активируются в матче."
-  !insertmacro MUI_DESCRIPTION_TEXT ${REJOIN} "Требует микрофон и настройку Steam. Добавляет +exec и резервирует Insert в Dota. Сними флажок, если используешь эту клавишу. При сбое микшера клиент дважды меняет выбор того же входа в игре."
+  !insertmacro MUI_DESCRIPTION_TEXT ${REJOIN} "Требует микрофон и настройку Steam. Добавляет +exec и резервирует Insert в Dota. Сними флажок, если используешь эту клавишу. При общем микрофоне клиент проверяет вход через игру и запрашивает возврат прежнего выбора."
   !insertmacro MUI_DESCRIPTION_TEXT ${GAME} "Добавляет -gamestateintegration для определения матча. Перезапуск Steam требует подтверждения."
   !insertmacro MUI_DESCRIPTION_TEXT ${DESK} "Добавляет ярлык для запуска MorphWheels."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END

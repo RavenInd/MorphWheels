@@ -150,23 +150,35 @@ func (req policyRequest) work(cancel <-chan struct{}) policyReport {
 	return cycle.report
 }
 
-func (s *Studio) cycleIdle(q *quadRun) bool {
-	if !s.game.Load() || s.leaving() || s.ctx.Err() != nil || s.paused.Load() || s.playing.Load() || s.configuring.Load() ||
-		q == nil || s.quad.Load() != q || !q.active() {
-		return false
+// This gate intentionally does not depend on matchAllowed. A verified
+// capture pair in a lobby may warm up, but still cannot send a clip.
+func (s *Studio) cycleBlock(route policyRoute) string {
+	q := route.run
+	switch {
+	case s.gate.problem != "":
+		return "setup"
+	case !s.game.Load() || s.gamePID.Load() != route.pid || s.leaving() || s.ctx.Err() != nil:
+		return "game"
+	case s.paused.Load():
+		return "paused"
+	case s.playing.Load():
+		return "playing"
+	case s.configuring.Load() || s.usbBusy():
+		return "configuration"
+	case q == nil || s.quad.Load() != q || !q.active() || q.recovery.Load() != route.usb || q.input.Load() == nil:
+		return "input"
 	}
-	lib := s.current.Load()
-	keys := s.bindings.Load()
+	lib, keys := s.current.Load(), s.bindings.Load()
 	if lib == nil || keys == nil || !micAutoEnabled(lib.lib.Options) {
-		return false
+		return "auto_ptt_off"
 	}
-	k := s.effective(lib.lib.Options)
+	k := withDefaults(*keys, lib.lib.Options)
 	for _, key := range []string{k.TeamPTT, k.PartyPTT} {
 		if vk := baseVK(key); vk != 0 && pressed(vk) {
-			return false
+			return "ptt"
 		}
 	}
-	return true
+	return ""
 }
 
 // The control process is separate from the audio callback, heartbeat and UI.
@@ -262,22 +274,27 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 			route.usb = q.recovery.Load()
 		}
 		phase := s.discordStatus()
-		idle := func() bool {
-			return s.gate.problem == "" && s.gamePID.Load() == route.pid &&
-				s.cycleIdle(q) && q.recovery.Load() == route.usb && q.input.Load() != nil
+		idle := func() bool { return s.cycleBlock(route) == "" }
+		block := ""
+		if phase == discordRestartWatch && !p.pending {
+			block = s.cycleBlock(route)
 		}
-		canRun := !p.pending && phase == discordRestartWatch && idle()
-		if canRun && p.bridgeAccount != "" && route == p.route {
-			canRun = gameFront(route.pid)
+		front := func() bool {
+			if block == "" {
+				block = gameBlock(route.pid)
+			}
+			return block == ""
 		}
-		if !p.start(time.Now(), route, phase, canRun) {
+		started := time.Now()
+		if !p.schedule(started, route, phase, block == "", func() string { return bridgeRequested(filepath.Dir(path)) }, front) {
+			s.publishWait(p.waiting(started, phase, block))
 			continue
 		}
-
+		s.publishWait(policyWait{})
 		s.policyBusy.Store(true)
 		// A previous client may have left a record since startup.
 		recoverOnly := p.pending || policyPending(path)
-		running := policyReport{Step: "running", Attempt: p.attempts, Recovery: recoverOnly}
+		running := policyReport{Step: "running", Attempt: p.attempts, Recovery: recoverOnly, Recheck: p.recheck && !recoverOnly}
 		account := p.bridgeAccount
 		p.bridgeAccount = ""
 		if account != "" && !recoverOnly {
@@ -308,7 +325,7 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 		} else {
 			r.Step = "cancelled"
 		}
-		r.Attempt, r.Recovery = running.Attempt, recoverOnly
+		r.Attempt, r.Recovery, r.Recheck = running.Attempt, recoverOnly, running.Recheck
 		if running.Method == "dota" {
 			r.Method = "dota"
 			if r.Step == "worker_failed" || r.Step == "restore_pending" && !policyPending(path) {
@@ -342,10 +359,8 @@ func (s *Studio) watchPolicy(path string, p policySchedule) {
 			q.resetWatch.Store(true)
 		}
 		now := time.Now()
+		r.ElapsedMS = now.Sub(started).Milliseconds()
 		p.done(now, r)
-		if r.Step == "no_restart" && r.Restored && r.Attempt == 1 && s.discordStatus() == discordRestartWatch {
-			r.Fallback = p.handoff(now, r, bridgeRequested(filepath.Dir(path)))
-		}
 		s.policyBusy.Store(p.pending)
 		s.policy.Store(&r)
 	}

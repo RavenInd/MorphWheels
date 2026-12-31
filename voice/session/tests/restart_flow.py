@@ -177,7 +177,9 @@ void replay(Fault test,int latency=0){
    if(test==Swapped)(many?r.extra[0]:r.chat).id=L"other";
    if(test==Reset)l.locks.fetch_add(2);
    if(test==Swapped||test==Reset){assert(!poll()&&!tr.ready(11));return;}
-   for(int i=0;i<(test==Early?3:82);i++)assert(poll()&&!tr.ready(11));
+   // Cover the faster Dota pair (~2.2 s), mixer fallback (~5 s) and an early return.
+   const int polls=test==Early?3:(latency?82:36);
+   for(int i=0;i<polls;i++)assert(poll()&&!tr.ready(11));
   }
  }
  for(int i=0;i<58;i++)assert(poll()&&!tr.ready(11));

@@ -32,22 +32,23 @@ func savedDotaInput(v voiceConfig, err error, id, name string) string {
 
 type policyReport struct {
 	// Only exchanged with the policy subprocess. Cleared before publishing.
-	Marks    [2]uint32         `json:"marks"`
-	Marked   int               `json:"marked,omitempty"`
-	Observer []edgeObservation `json:"observer,omitempty"`
-	Method   string            `json:"method,omitempty"`
-	Taps     int               `json:"taps,omitempty"`
-	Fallback bool              `json:"fallback,omitempty"`
-	Attempt  int               `json:"attempt,omitempty"`
-	Recovery bool              `json:"recovery,omitempty"`
-	Saved    string            `json:"savedDotaInput,omitempty"`
-	Step     string            `json:"step"`
-	HRESULT  uint32            `json:"hresult,omitempty"`
-	Writes   int               `json:"writes"`
-	Restored bool              `json:"restored"`
-	First    bool              `json:"first"`
-	Second   bool              `json:"second"`
-	Ready    bool              `json:"ready"`
+	Marks     [2]uint32         `json:"marks"`
+	Marked    int               `json:"marked,omitempty"`
+	Observer  []edgeObservation `json:"observer,omitempty"`
+	Method    string            `json:"method,omitempty"`
+	Taps      int               `json:"taps,omitempty"`
+	Recheck   bool              `json:"recheck,omitempty"`
+	ElapsedMS int64             `json:"elapsedMs,omitempty"`
+	Attempt   int               `json:"attempt,omitempty"`
+	Recovery  bool              `json:"recovery,omitempty"`
+	Saved     string            `json:"savedDotaInput,omitempty"`
+	Step      string            `json:"step"`
+	HRESULT   uint32            `json:"hresult,omitempty"`
+	Writes    int               `json:"writes"`
+	Restored  bool              `json:"restored"`
+	First     bool              `json:"first"`
+	Second    bool              `json:"second"`
+	Ready     bool              `json:"ready"`
 }
 
 type appPolicy interface {

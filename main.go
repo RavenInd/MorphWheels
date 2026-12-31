@@ -76,7 +76,11 @@ func (a *app) swap() {
 		a.init()
 	}
 }
-func (a *app) stop() {
+func (a *app) stop() { a.stopFor("stop") }
+func (a *app) stopFor(reason string) {
+	if a.clip.Route != "" {
+		a.clip.CancelReason = reason
+	}
 	a.releaseVoice("cancelled", nil)
 	if a.cancel != nil {
 		a.cancel()
@@ -86,7 +90,8 @@ func (a *app) stop() {
 		a.dirty = true
 	}
 }
-func (a *app) abort() {
+func (a *app) abort() { a.abortFor("stop") }
+func (a *app) abortFor(reason string) {
 	if a.st != nil {
 		a.trigger = ""
 		a.quickMode = false
@@ -103,7 +108,7 @@ func (a *app) abort() {
 		a.status = "Отменено"
 		a.dirty = true
 	}
-	a.stop()
+	a.stopFor(reason)
 }
 func (a *app) down(k wheel.Key, p wheel.Point) {
 	a.pending = 0

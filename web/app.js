@@ -848,7 +848,7 @@ function paintQuad(s){
   cancelled:'Автопереподключение отменено.'
  }
  const viaGame=auto.method==='dota', pending=auto.step==='restore_pending'||auto.step==='dota_check_input'
- const fallback=auto.fallback&&s.DiscordPhase===15
+ const wait=active&&!pending&&!cycling&&s.DiscordPhase===15&&s.CycleWait
  if(viaGame)Object.assign(outcomes,{
   running:'Переподключаем через Dota. Оставь игру в фокусе до окончания проверки.',
   no_restart:'Команды отправлены. Игра не подтвердила перезапуск микрофона. Проверь вход Dota.',
@@ -858,15 +858,30 @@ function paintQuad(s){
   dota_conflict:'Клавиша Insert уже используется. Проверь клавиши в игре и в MorphWheels.',
   dota_check_input:'Возврат входа не подтверждён. Проверь микрофон в настройках Dota.'
  })
- if(fallback)outcomes.no_restart='В микшере перезапуска не было. Вернись в Dota и оставь игру в фокусе для автоматической проверки.'
  $('#copyAudioReport').disabled=cycling
  note.hidden=!auto.step||auto.step==='clean'||auto.step==='ready'||(!pending&&!cycling&&s.DiscordPhase!==15)||(!active&&!pending&&!(cycling&&auto.recovery))
- note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&!viaGame&&!fallback&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
- if(!note.hidden&&!fallback&&s.DiscordPhase===15&&auto.attempt===1&&auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))note.textContent+=' '+'Возможен один повтор не раньше чем через 30 секунд.'
+ note.textContent=note.hidden?'':(outcomes[auto.step]||'Автопереподключение не выполнено. Подробности в диагностике.')+(explicit&&!viaGame&&!wait&&auto.step!=='ready'?' '+ 'В Dota сохранён конкретный микрофон. Игра может игнорировать микшер Windows.':'')
+ if(!note.hidden&&!wait&&s.DiscordPhase===15&&auto.attempt===1&&auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))note.textContent+=' '+'Возможен один повтор не раньше чем через 30 секунд.'
  if(!note.hidden&&s.DiscordPhase===15&&!viaGame&&auto.attempt===2&&!auto.recovery&&
   ((auto.restored&&['no_restart','one_restart','not_ready'].includes(auto.step))||
    ((!auto.writes||auto.restored)&&['input_unverified','game_unavailable','cancelled'].includes(auto.step))))note.textContent+=' '+'Возможна ещё одна проверка. Через 30 секунд выбери фразу заново. Пропущенная фраза не отправится.'
- $('#restartGuide').hidden=!(active&&s.DiscordPhase===15&&!cycling&&!fallback&&auto.step!=='restore_pending')
+ if(wait){
+  const messages={
+   focus:'Вернись в Dota и оставь игру в фокусе для проверки микрофона.',
+   ptt:'Отпусти кнопку голосового чата для проверки микрофона.',
+   modifier:'Отпусти клавиши Ctrl, Alt, Shift и Win.',
+   insert:'Отпусти Insert для проверки микрофона.',
+   paused:'Сними паузу в MorphWheels.',
+   auto_ptt_off:'Включи автоматическое нажатие кнопки голосового чата.',
+   cooldown:'До следующей проверки осталось',
+   playing:'Ждём окончания фразы.',
+   configuration:'Ждём окончания настройки.',
+   input:'Ждём готовности микрофона.'
+  }
+  note.hidden=false
+  note.textContent=(messages[wait.reason]||'Готовимся к проверке микрофона…')+(wait.seconds?' '+wait.seconds+' s':'')
+ }
+ $('#restartGuide').hidden=!(active&&s.DiscordPhase===15&&!cycling&&!wait&&auto.step!=='restore_pending')
  $('#copyRestart').hidden=explicit||['defaults_differ','different_input','custom_input'].includes(auto.step)
  $('#defaultGuide').hidden=$('#copyRestart').hidden
  $('#explicitGuide').hidden=!$('#copyRestart').hidden
@@ -966,10 +981,11 @@ function wireQuad(o){
  paintQuad(statusInfo)
  hit('copyAudioReport',async()=>{
   const state=await api('status'), result=state.AutoCycle
-  const report=['MorphWheels 0.22.0.32 · Windows x64',
+  const report=['MorphWheels 0.22.0.33 · Windows x64',
    'Dota '+Number(!!state.Game)+' · Mic '+(state.Quad||0)+' · Route '+(state.DiscordPhase||0),
    'Active sessions '+(state.CaptureRoute?.sessions??0)+' · SFX '+(state.CaptureRoute?.effects??0)+' · Targeted '+(state.CaptureRoute?.targeted??0),
    'Live shared route · Ready '+Number(state.Quad===2&&state.DiscordPhase===18&&state.SharedRouteReady!==false&&result?.step!=='restore_pending')]
+  if(Number.isSafeInteger(state.MatchSharedMs))report.push('First shared ready after playable GSI · '+state.MatchSharedMs+' ms')
   if(result){
    const method=result.method==='dota'?'Dota':'Windows'
    report.push('Last automatic attempt · '+method+' · '+result.step+' · Saved input '+(result.savedDotaInput||'unknown'),
@@ -980,12 +996,15 @@ function wireQuad(o){
    for(const [i,edge] of (result.observer||[]).entries()){
     report.push('Observer '+(i===0?'switch':'return')+' · '+edge.result+' · lag '+edge.lag+' ms · max gap '+edge.gap+' ms · checks '+edge.checks)
    }
-   if(result.fallback&&state.DiscordPhase===15)report.push('Next · Dota · waiting for focus and idle')
+   if(result.elapsedMs)report.push('Cycle · '+(result.recheck?'recheck':'initial')+' · '+result.elapsedMs+' ms')
   }
+  const next=state.CycleWait
+  if(next&&state.DiscordPhase===15&&result?.step!=='running')report.push('Next · '+next.method+' · '+next.reason+(next.seconds?' · '+next.seconds+' s':'')+(next.recheck?' · recheck':''))
   const blocked=state.VoiceResult?.match(/MW12 · .*? · (Route [0-9]+ · Sessions [0-9]+ · SFX [0-9]+ · Reconnect [a-z_]+ #[0-9]+)$/)
   if(blocked&&state.DiscordPhase!==18)report.push('Last MW12 · '+blocked[1])
   const last=state.LastClip
   if(last)report.push('Last clip '+last.result+' · '+last.route+' · '+(last.code||'—')+' · '+last.clipMs+' ms · PTT '+last.pttHeldMs+' ms')
+  if(last?.cancelReason||last?.stage)report.push('Stop · '+(last.cancelReason||last.code||'error')+' · '+(last.stage||'unknown'))
   try{await navigator.clipboard.writeText(report.join('\n'))}
   catch{throw Error('Скопировать не удалось. Открой «Помощь → Диагностика».')}
   toast('Отчёт скопирован')
@@ -1205,7 +1224,7 @@ function settings(){
  wire(o)
 }
 function help(){
- page.innerHTML=heading('Помощь','MorphWheels 0.22.0.32',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
+ page.innerHTML=heading('Помощь','MorphWheels 0.22.0.33',btn('diagnostic','export','Диагностика'))+`<div class="form"><section class="box">
  <h3>Первый запуск</h3><p>Выбери пак слева. Удерживай клавишу выбранного колеса, наведи на сектор и отпусти. Центр, внешняя область и Esc отменяют выбор. В предпросмотре клип звучит только в приложении. Клавиши F9 и F12 могут пересекаться с паузой Dota и снимком экрана Steam.</p>
  <p>${statusInfo.OS==='windows'?'Колёса работают в активной Dota на карте с выбранным героем. Если на карте остаётся надпись «Ожидание матча», перезапусти игру через «Dota 2 + MorphWheels». Окно настроек поверх матча игра может не сообщать.':'Запусти MorphWheels перед игрой. Для определения матча добавь -gamestateintegration в параметры запуска Dota 2.'} Программа не блокирует игровые бинды и движение камеры. Используй оконный режим без рамки. Настройки можно закрыть и вернуться двойным кликом по приложению.</p>
  <details><summary>Колёса и паки</summary><p>Добавить колесо → тип → файл .md или папка WAV/MP3 → клавиша → Сохранить. Для звуков до 10 секунд, для фраз от 1 до 10 строк UTF-8. Черновик сохранится только после подтверждения. Меню рядом с названием пака открывает экспорт, удаление и переименование.</p></details>

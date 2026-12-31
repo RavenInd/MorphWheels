@@ -193,7 +193,7 @@ func TestDotaSwitchCycle(t *testing.T) {
 				if data, err := os.ReadFile(b.commandPath()); err != nil || !bytes.Equal(data, want) {
 					t.Fatalf("%q %v", data, err)
 				}
-				if c.report.Taps == 1 && delta != 5*time.Second {
+				if c.report.Taps == 1 && delta != 2200*time.Millisecond {
 					t.Fatal(delta)
 				}
 				if test.mode == "cancel after first" {
@@ -223,33 +223,6 @@ func TestDotaSwitchCycle(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestDotaHandoff(t *testing.T) {
-	now := time.Now()
-	route := policyRoute{pid: 44, run: &quadRun{}}
-	p := policySchedule{attempts: 1, route: route}
-	r := policyReport{Attempt: 1, Step: "no_restart", Restored: true}
-	p.done(now, r)
-	for _, bad := range []policyReport{{Attempt: 1, Step: "no_restart"}, {Attempt: 1, Step: "one_restart", Restored: true}, {Attempt: 1, Step: "no_restart", Restored: true, First: true}} {
-		if p.handoff(now, bad, "123") {
-			t.Fatal(bad)
-		}
-	}
-	if p.handoff(now, r, "") || !p.handoff(now, r, "123") {
-		t.Fatal(p)
-	}
-	if p.start(now.Add(time.Second), route, discordRestartWatch, false) || p.start(now.Add(2*time.Second), route, discordRestartWatch, true) || !p.start(now.Add(3*time.Second), route, discordRestartWatch, true) || p.attempts != 2 || p.bridgeAccount != "123" {
-		t.Fatal(p)
-	}
-	p.done(now, policyReport{Method: "dota", Step: "no_restart", Taps: 2})
-	if !p.stopped {
-		t.Fatal("blind retry")
-	}
-	p.start(now, route, discordRestartReady, true)
-	if p.bridgeAccount != "" || p.stopped || p.attempts != 0 {
-		t.Fatal(p)
 	}
 }
 

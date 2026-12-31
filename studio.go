@@ -33,6 +33,8 @@ var ui embed.FS
 type Studio struct {
 	policy        atomic.Pointer[policyReport]
 	policyBusy    atomic.Bool
+	firstShared   atomic.Pointer[sharedTiming]
+	policyWait    atomic.Pointer[policyWait]
 	gamePID       atomic.Uint32
 	lastPlacement atomic.Pointer[placementReport]
 	quad          atomic.Pointer[quadRun]
@@ -123,7 +125,7 @@ func (s *Studio) status() any {
 	if active.lib.Options.Language == "en" {
 		match = englishStatus(match)
 	}
-	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "SharedRouteReady": s.sharedRouteReady(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version + ".32", "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
+	return map[string]any{"SessionInput": s.sessionInput(), "Quad": s.quadStatus(), "DiscordPhase": s.discordStatus(), "CaptureRoute": s.routeCounters(), "SharedRouteReady": s.sharedRouteReady(), "LastClip": s.lastClip.Load(), "AutoCycle": s.policy.Load(), "CycleWait": s.policyWait.Load(), "MatchSharedMs": s.matchSharedMS(), "QuadRunning": s.quad.Load() != nil, "QuadMessage": s.quadMessage.Load(), "TeamVoice": s.effective(active.lib.Options).TeamPTT, "CableWarning": s.cableWarning.Load(), "Match": match, "Waiting": s.waiting(), "ManagedVoice": s.pendingVoice(), "Relay": s.relay.Load() != nil, "Suggested": recommend(active, *keys), "OS": runtime.GOOS, "Version": version + ".33", "ChatResult": s.chatResult.Load(), "VoiceResult": s.voiceResult.Load(), "Ready": s.ready.Load(), "Game": s.game.Load(), "Paused": s.paused.Load(), "Playing": s.playing.Load(), "Note": s.message.Load(), "Problem": s.issue.Load(), "Keys": keys, "Revision": active.lib.Revision, "Virtual": s.virtual != ""}
 }
 func (s *Studio) store(l Library) error {
 	s.save.Lock()
@@ -658,7 +660,7 @@ func runStudio(parent context.Context, background, webOnly bool, keyPath string,
 		a := &app{live: live{st: s}, overlay: true, done: make(chan result, 16), dial: map[wheel.Key]*render.Dial{}}
 		a.syncLibrary()
 		err := native(ctx, a)
-		a.abort()
+		a.abortFor("client_exit")
 		a.wg.Wait()
 		s.ready.Store(false)
 		if s.gate == nil {

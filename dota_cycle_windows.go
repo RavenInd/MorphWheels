@@ -14,14 +14,24 @@ import (
 
 const bridgeKey = 45
 
-func gameFront(pid uint32) bool {
+func gameFront(pid uint32) bool { return gameBlock(pid) == "" }
+
+func gameBlock(pid uint32) string {
 	var owner uint32
 	h := user("GetForegroundWindow")
 	if h == 0 || pid == 0 {
-		return false
+		return "focus"
 	}
 	_, err := windows.GetWindowThreadProcessId(windows.HWND(h), &owner)
-	return err == nil && owner == pid && !pressed(bridgeKey) && modifiersFree() && user("GetForegroundWindow") == h
+	switch {
+	case err != nil || owner != pid || user("GetForegroundWindow") != h:
+		return "focus"
+	case pressed(bridgeKey):
+		return "insert"
+	case !modifiersFree():
+		return "modifier"
+	}
+	return ""
 }
 
 // Query only the pinned game's launch arguments. Never persist or display them.

@@ -48,10 +48,24 @@ for (const lang of ['ru','en']){
  state.DiscordPhase=15
  await paint()
  assert.equal($('#autoCycle').hidden,true)
- state.AutoCycle={step:'no_restart',fallback:true,attempt:1,restored:true,writes:2}
+ state.AutoCycle=null
+ state.CycleWait={method:'dota',reason:'focus'}
  await paint()
  assert.equal($('#restartGuide').hidden,true)
  assert.match($('#autoCycle').textContent,lang==='ru'?/фокусе/:/focus/)
+ assert.match(report,/Next · dota · focus/)
+ state.CycleWait={method:'auto',reason:'cooldown',seconds:12,recheck:true}
+ await paint()
+ assert.match(report,/Next · auto · cooldown · 12 s · recheck/)
+ delete state.CycleWait
+ state.LastClip={result:'cancelled',route:'microphone',clipMs:2163,pttHeldMs:2441,cancelReason:'focus_lost',stage:'tail'}
+ state.MatchSharedMs=0
+ state.AutoCycle={method:'dota',step:'ready',first:true,second:true,ready:true,elapsedMs:5998,recheck:true}
+ await paint()
+ assert.match(report,/First shared ready after playable GSI · 0 ms/)
+ assert.match(report,/Cycle · recheck · 5998 ms/)
+ assert.match(report,/Stop · focus_lost · tail/)
+ assert.doesNotMatch(report,/Next ·/)
  state.AutoCycle={step:'one_restart',method:'dota',first:true,taps:2,observer:[
   {result:'accepted',lag:9,gap:2,checks:4},{result:'sample_gap',lag:3,gap:12,checks:1}]}
  await paint()
@@ -70,5 +84,5 @@ for (const lang of ['ru','en']){
  assert.equal($('#autoCycle').hidden,false)
  assert.equal($('#discordPhase').hidden,true)
  assert.match(report,/Live shared route · Ready 0/)
- console.log(lang,'PASS Route 15 → 18, historical attempt, fallback, conflict, restore')
+ console.log(lang,'PASS Route 15 → 18, historical attempt, cancellation and recheck, conflict, restore')
 }

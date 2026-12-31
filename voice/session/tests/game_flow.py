@@ -21,12 +21,12 @@ using ULONGLONG=unsigned long long;
 sig::PCM phrase(144000,1800);
 atomic_bool cancel{false};
 unsigned pid=12;
-enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,PairOK,PairEarly,PairNoSolo,PairThird,PairReopen,PairRevoke,PairLeave,PairSecondFx,PairDelay,PairMuted,PairGap,PairBusy,PairWrongFocus,PairShort,PairLateStart,ChatFirst,ChatChanged,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
+enum Case{OK,WrongOwner,NoGame,OtherWindow,Muted,Shared,Closed,Changing,Fault,Switched,Stop,Steam,Inactive,Delayed,Silent,SecondRecorder,MidMute,LostFocus,DiscordShared,DiscordSole,PairOK,PairEarly,PairNoSolo,PairThird,PairReopen,PairRevoke,PairLeave,PairSecondFx,PairDelay,PairMuted,PairGap,PairBusy,PairWrongFocus,PairShort,PairLateStart,PairCancel,PairAltTab,PairMissingReset,PairNewWriter,PairChangedPeer,ChatFirst,ChatChanged,Local,LocalWrongUI,LocalOtherOwner,LocalStale,LocalShared,LocalFocus,LocalDiscord,Total};
 int scenario;
 bool namedProcess(unsigned id,const wchar_t* name){
  return (scenario<Local&&id==pid&&scenario!=NoGame&&wstring(name)==L"dota2.exe")||(scenario==Steam&&id==87&&wstring(name)==L"steam.exe");
 }
-bool sending=false, lost=false;
+bool sending=false, lost=false,bumped=false;
 struct Device{};
 // Drive the simulated capture clock from waits and liveness polls, like
 // targeted_flow. The real publisher, mixer and guard remain unmodified.
@@ -50,6 +50,7 @@ struct SessionWatch{
    st.active=2;st.locks=l.locks.load();
    if(recorders){
     *recorders={{pid,L"g"},{87,L"d"},false};
+    if(scenario==PairChangedPeer&&bumped)recorders->chat.id=L"new";
     if(scenario==PairShort&&calls==3)recorders->chat.id=L"changed";
     if(l.ring.consumed.load()>=3000){
      if(scenario==PairWrongFocus)lost=true;
@@ -133,6 +134,8 @@ int main(){
   mw::Box b{};
   if(pair||scenario==LocalDiscord)b.discord.store(1);
   if(scenario==PairBusy)l.ring.epoch.store(1);
+  bool interrupt=scenario>=PairCancel&&scenario<=PairChangedPeer;
+  bumped=false;
   int count=0;
   ma::Mixer engine;
   // A late paired device cannot supply ten blocks within the 130 ms
@@ -147,6 +150,11 @@ int main(){
      nextBlock+=80;
      continue;
     }
+    if(interrupt && count>=96000 && !l.ring.epoch.load()){
+     if(scenario==PairMissingReset){nextBlock+=200;continue;}
+     bumped=true;
+     if(scenario==PairNewWriter){l.ring.epoch=2;nextBlock+=200;continue;}
+    }
     nextBlock+=10; // 480 frames at 48 kHz
     float output[960]{};
     bool added=false;
@@ -155,6 +163,11 @@ int main(){
     if(added)for(unsigned i=0;i<480;i++){
      if(output[i*2]>0)++count;
      assert(output[i*2]==output[i*2+1]);
+    }
+    if(interrupt&&count>=96000&&!bumped){
+     if(scenario==PairAltTab)lost=true;
+     else b.cancel=1;
+     nextBlock=clockMs+20;
     }
     if(scenario==PairRevoke&&count>3000)b.discord.store(0);
     if(scenario==PairDelay&&added&&count==144000){
@@ -170,6 +183,28 @@ int main(){
   auto rc=send(br,Device{},l,1,pid,b.probe.load(),b.discord.load()?&route:nullptr);
   if(scenario==PairNoSolo)assert(rc==12);
   if(scenario==PairEarly)assert(rc==12);
+  if(interrupt){
+   assert(rc!=0&&count==96000&&b.started.load()==1);
+   const bool clean=scenario==PairCancel||scenario==PairAltTab;
+   if(clean)assert(!l.ring.epoch.load()&&!l.ring.acknowledged.load());
+   if(scenario==PairNewWriter)assert(l.ring.epoch.load()==2);
+   if(scenario==PairMissingReset)assert(l.ring.acknowledged.load());
+   SessionWatch session(Device{});
+   voice::Recorders clients;
+   auto state=session.read(l,&clients);
+   route.observe(clockMs,state,clients,l.ring.epoch.load()||l.ring.acknowledged.load());
+   assert(route.ready(pid)==clean);
+   if(clean){
+    const int interruptCase=scenario;
+    // After a dry callback, the same verified route can take a fresh clip.
+    interrupt=false;lost=false;scenario=PairOK;b.sequence=2;b.cancel=0;b.started=0;count=0;
+    assert(!send(br,Device{},l,2,pid,0,&route));
+    assert(count==144000&&b.started==2&&route.ready(pid));
+    scenario=interruptCase;
+   }
+   advanceAudio=nullptr;
+   continue;
+  }
   advanceAudio=nullptr;
   if(scenario==PairDelay)assert(delayedReset&&!l.ring.acknowledged.load());
   if(scenario==PairLateStart)assert(rc==8&&!b.started.load()&&!l.ring.written.load());

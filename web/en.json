@@ -1,6 +1,16 @@
 {
+  "Вернись в Dota и оставь игру в фокусе для проверки микрофона.": "Return to Dota and keep it in focus for the microphone check.",
+  "Отпусти кнопку голосового чата для проверки микрофона.": "Release push-to-talk for the microphone check.",
+  "Отпусти клавиши Ctrl, Alt, Shift и Win.": "Release Ctrl, Alt, Shift and Win.",
+  "Отпусти Insert для проверки микрофона.": "Release Insert for the microphone check.",
+  "Сними паузу в MorphWheels.": "Resume MorphWheels.",
+  "Включи автоматическое нажатие кнопки голосового чата.": "Enable automatic push-to-talk.",
+  "До следующей проверки осталось": "Next check in",
+  "Ждём окончания фразы.": "Waiting for playback to finish.",
+  "Ждём окончания настройки.": "Waiting for setup to finish.",
+  "Ждём готовности микрофона.": "Waiting for the microphone.",
+  "Готовимся к проверке микрофона…": "Preparing the microphone check…",
   "Проверка потока не запустилась. Микрофон не переключали.": "Stream monitoring could not start. The input was left unchanged.",
-  "В микшере перезапуска не было. Вернись в Dota и оставь игру в фокусе для автоматической проверки.": "The mixer did not restart capture. Keep Dota in focus for an automatic check.",
   "Переподключаем через Dota. Оставь игру в фокусе до окончания проверки.": "Reconnecting through Dota. Keep the game in focus until the check finishes.",
   "Команды отправлены. Игра не подтвердила перезапуск микрофона. Проверь вход Dota.": "Commands sent. No microphone restart detected. Check the input in Dota.",
   "Замечен один перезапуск. Проверь, вернулся ли исходный вход в Dota.": "One restart detected. Check that Dota returned to the original input.",
@@ -13,7 +23,7 @@
   "Вход Dota пока не подтверждён. Проверь микрофон в игре.": "Dota input is not confirmed yet. Check the microphone in the game.",
   "Не удалось проверить процесс Dota.": "Could not verify the Dota process.",
   "Дождись окончания фразы": "Wait for the current clip to finish",
-  "Дождись подключения микрофона в разделе «Звук»": "Wait for the microphone to connect in Audio",
+  "Дождись подключения микрофона в разделе «Звук»": "Wait for the microphone to connect under Audio",
   "Ошибка звука · Микрофон занят": "Audio error · The microphone is busy",
   "Ошибка звука · Сеанс микрофона завершён": "Audio error · The microphone session has ended",
   "Ошибка звука · Микрофон ещё завершает предыдущую фразу": "Audio error · The microphone is still finishing the previous clip",
@@ -556,7 +566,6 @@
   "Проверяем ещё одну фразу в том же сеансе.": "Checking one more clip in the same session.",
   "Закрой Dota 2 и другие приложения с микрофоном. Оставь это окно активным. Микрофон откроется только для проверки фраз. Говорить не нужно. Звука в наушниках не будет. Сохраняется только текстовый отчёт.": "Close Dota 2 and other microphone apps. Keep this window in focus. The mic opens only for each clip test. No speech or headphone playback. Only the text report is saved.",
   "Текст отчёта": "Test report",
-  "Скопировать отчёт": "Copy report",
   "Остановить": "Stop",
   "Запустить тест": "Start test",
   "Микрофон не подключён": "Microphone disconnected",
@@ -566,7 +575,5 @@
   "Три фразы через микрофон": "Three clips through the microphone",
   "Дождись подсказки об отключении USB. Программа проверит одну фразу до отключения и две после.": "Wait for the unplug prompt. The app checks one clip before disconnecting and two after reconnecting.",
   "Нажми Ctrl+C, чтобы скопировать отчёт": "Press Ctrl+C to copy the report",
-  "Отчёт скопирован": "Report copied",
-  "Закрой Dota 2 и останови воспроизведение": "Close Dota 2 and stop playback",
-  "Дождись подключения микрофона в разделе «Звук»": "Wait for the microphone to connect under Audio"
+  "Закрой Dota 2 и останови воспроизведение": "Close Dota 2 and stop playback"
 }

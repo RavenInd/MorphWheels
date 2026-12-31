@@ -20,7 +20,12 @@ type policyRoute struct {
 }
 
 type policySchedule struct {
+	// A verified route can disappear even though the USB endpoint and
+	// game process are unchanged. Never use this bit to grant audio.
+	wasReady, recheck                 bool
+	fastAfter                         time.Time
 	bridgeAccount                     string
+	checkedBridge                     bool
 	route                             policyRoute
 	quietSince, emptySince, nextCycle time.Time
 	attempts                          int
@@ -37,11 +42,16 @@ func (p *policySchedule) rearm() {
 	p.stopped = false
 	p.attempts = 0
 	p.bridgeAccount = ""
+	p.checkedBridge = false
 }
 
 // A true result reserves exactly one worker until done. A recovery only
 // needs a live Dota PID. It cannot be turned into an ordinary cycle.
 func (p *policySchedule) start(now time.Time, route policyRoute, phase uint32, idle bool) bool {
+	return p.schedule(now, route, phase, idle, nil, nil)
+}
+
+func (p *policySchedule) schedule(now time.Time, route policyRoute, phase uint32, idle bool, lookup func() string, focused func() bool) bool {
 	selected := route.run != nil && route.run.retrySelection.Swap(false)
 	if route.pid == 0 {
 		p.requested = false
@@ -53,6 +63,7 @@ func (p *policySchedule) start(now time.Time, route policyRoute, phase uint32, i
 	}
 	if route != p.route {
 		p.route = route
+		p.wasReady, p.recheck = false, false
 		p.quietSince, p.emptySince = time.Time{}, time.Time{}
 		p.rearm()
 	}
@@ -74,9 +85,29 @@ func (p *policySchedule) start(now time.Time, route policyRoute, phase uint32, i
 		} else if now.Sub(p.emptySince) >= 1800*time.Millisecond {
 			p.rearm()
 		}
-	case discordJoin, discordChatFirst, discordRestartReady:
+	case discordRestartReady:
+		p.wasReady = true
+		p.recheck = false
+		p.rearm()
+	case discordJoin, discordChatFirst:
 		// The helper has validated a solo or paired route since the last cycle.
 		p.rearm()
+	}
+	// A new Watch is issued only after the helper has observed a stable
+	// shared capture. Consume the accelerated slot once, then rate-limit
+	// another ready/lost loop even if the helper repeatedly re-arms.
+	if phase == discordRestartWatch && p.wasReady && !p.stopped {
+		p.wasReady = false
+		p.recheck = true
+		if !now.Before(p.fastAfter) {
+			p.nextCycle = now
+		}
+	}
+	if lookup != nil {
+		p.prepare(now, route, phase, lookup)
+	}
+	if phase == discordRestartWatch && idle && p.bridgeAccount != "" && (focused == nil || !focused()) {
+		idle = false
 	}
 	if phase != discordRestartWatch || !idle || p.stopped || now.Before(p.nextCycle) {
 		p.requested = false
@@ -103,11 +134,17 @@ func (p *policySchedule) start(now time.Time, route policyRoute, phase uint32, i
 	p.quietSince = time.Time{}
 	p.retryAllowed, p.requested = false, false
 	p.attempts++
+	if p.recheck {
+		p.fastAfter = now.Add(policyCooldown)
+	}
 	return true
 }
 
 func (p *policySchedule) done(now time.Time, r policyReport) {
 	p.nextCycle = now.Add(policyCooldown)
+	p.bridgeAccount = ""
+	p.checkedBridge = false
+	p.recheck = false
 	p.retryAllowed, p.requested = r.selectionRetry(), false
 	p.pending = r.Step == "restore_pending"
 	if p.pending {
@@ -124,6 +161,7 @@ func (p *policySchedule) done(now time.Time, r policyReport) {
 	p.recoveries = 0
 	switch r.Step {
 	case "ready":
+		p.wasReady = r.First && r.Second && r.Ready
 		p.rearm()
 	case "no_restart", "one_restart", "not_ready":
 		p.stopped = !r.Restored
@@ -136,17 +174,20 @@ func (p *policySchedule) done(now time.Time, r policyReport) {
 	}
 }
 
-// Only a restored mixer attempt without a single observed restart may
-// hand off to Dota. This is the second slot, never an extra mixer retry.
-func (p *policySchedule) handoff(now time.Time, r policyReport, account string) bool {
-	if p.pending || p.stopped || p.bridgeAccount != "" || p.attempts != 1 || r.Attempt != 1 || r.Method == "dota" ||
-		r.Step != "no_restart" || !r.Restored || r.Recovery || r.First || r.Second || r.Ready ||
-		!validSteamID.MatchString(account) {
-		return false
+// Select the route once per attempt, after processing the current PID,
+// USB generation and phase. The child revalidates the account, files,
+// game command line and capture device before either tap.
+func (p *policySchedule) prepare(now time.Time, route policyRoute, phase uint32, lookup func() string) {
+	if route.pid == 0 || p.pending {
+		return
 	}
-	p.bridgeAccount = account
-	p.nextCycle = now.Add(time.Second)
-	return true
+	if phase != discordRestartWatch || p.stopped || p.checkedBridge || now.Before(p.nextCycle) {
+		return
+	}
+	p.checkedBridge = true
+	if account := lookup(); validSteamID.MatchString(account) {
+		p.bridgeAccount = account
+	}
 }
 
 // An unavailable game or a failed capture probe made no writes. After a
@@ -171,4 +212,42 @@ func blockedRouteStatus(phase, stats uint32, r *policyReport) string {
 		step, attempt = r.Step, r.Attempt
 	}
 	return fmt.Sprintf(" · Route %d · Sessions %d · SFX %d · Reconnect %s #%d", phase, stats&255, (stats>>8)&255, step, attempt)
+}
+
+// Keep live scheduling separate from the immutable previous attempt.
+// Never include the account, endpoint, process ID or foreground app.
+type policyWait struct {
+	Method  string `json:"method"`
+	Reason  string `json:"reason"`
+	Seconds int    `json:"seconds,omitempty"`
+	Recheck bool   `json:"recheck,omitempty"`
+}
+
+func (p *policySchedule) waiting(now time.Time, phase uint32, block string) policyWait {
+	if p.pending || p.stopped || p.route.pid == 0 || phase != discordRestartWatch || p.attempts >= policyMaxAttempts && !p.requested {
+		return policyWait{}
+	}
+	w := policyWait{Method: "auto", Reason: block, Recheck: p.recheck}
+	if now.Before(p.nextCycle) {
+		w.Reason = "cooldown"
+		w.Seconds = int((p.nextCycle.Sub(now) + time.Second - 1) / time.Second)
+		return w
+	}
+	if p.bridgeAccount != "" {
+		w.Method = "dota"
+	} else if p.checkedBridge {
+		w.Method = "windows"
+	}
+	if w.Reason == "" {
+		w.Reason = "idle"
+	}
+	return w
+}
+
+func (s *Studio) publishWait(w policyWait) {
+	if w.Reason == "" {
+		s.policyWait.Store(nil)
+	} else if last := s.policyWait.Load(); last == nil || *last != w {
+		s.policyWait.Store(&w)
+	}
 }

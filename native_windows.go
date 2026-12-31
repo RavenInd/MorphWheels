@@ -173,20 +173,32 @@ func native(ctx context.Context, a *app) error {
 		}
 		return a.point(int(p.X)*width/int(r.R), int(p.Y)*height/int(r.B))
 	}
-	eligible := func() bool {
+	// Use the same sample for denial and diagnostics. A later foreground
+	// query may already have switched back and would mislabel the stop.
+	ineligible := func() string {
 		front := user("GetForegroundWindow")
 		if !a.overlay {
-			return hwnd != 0 && front == hwnd
-		}
-		if a.st != nil && !a.st.matchAllowed() {
-			return false
+			if hwnd == 0 || front != hwnd {
+				return "focus_lost"
+			}
+			return ""
 		}
 		if front == 0 || front != target {
-			return false
+			return "focus_lost"
+		}
+		if a.st != nil && !a.st.matchAllowed() {
+			return "match_unconfirmed"
 		}
 		r, ok := surfaceForGame(front)
-		return ok && r == bounds
+		if !ok {
+			return "surface_unavailable"
+		}
+		if r != bounds {
+			return "bounds_changed"
+		}
+		return ""
 	}
+	eligible := func() bool { return ineligible() == "" }
 	handle := func(v uintptr, down bool) {
 		if a.st != nil {
 			if v >= 256 {
@@ -195,7 +207,7 @@ func native(ctx context.Context, a *app) error {
 			if v == 27 {
 				if down {
 					manual.end()
-					a.abort()
+					a.abortFor("escape")
 				}
 				return
 			}
@@ -221,7 +233,7 @@ func native(ctx context.Context, a *app) error {
 				return
 			}
 			if a.trigger != "" {
-				a.abort()
+				a.abortFor("second_shortcut")
 				return
 			}
 			front := user("GetForegroundWindow")
@@ -247,12 +259,12 @@ func native(ctx context.Context, a *app) error {
 			return
 		}
 		if v == 27 && down {
-			a.abort()
+			a.abortFor("escape")
 			return
 		}
 		if !a.overlay && (v == 0x78 || v == 0x7b) {
 			if !eligible() {
-				a.abort()
+				a.abortFor("focus_lost")
 				return
 			}
 			if v == 0x78 {
@@ -306,7 +318,7 @@ func native(ctx context.Context, a *app) error {
 			if a.overlay {
 				fmt.Println("[FOCUS_CHANGED] Press again in Dota.")
 			}
-			a.abort()
+			a.abortFor("focus_lost")
 		}
 	}
 	currentHandler = func(h uintptr, msg uint32, w, l uintptr) uintptr {
@@ -346,7 +358,11 @@ func native(ctx context.Context, a *app) error {
 			if msg == 5 && a.overlay {
 				break
 			}
-			a.abort()
+			reason := "display_changed"
+			if msg == 8 {
+				reason = "focus_lost"
+			}
+			a.abortFor(reason)
 			if !a.overlay && msg == 8 {
 				a.g = wheel.Gesture{}
 			}
@@ -533,11 +549,11 @@ func native(ctx context.Context, a *app) error {
 			user("DispatchMessageW", uintptr(unsafe.Pointer(&msg)))
 		}
 		if a.g.Active != 0 || a.cancel != nil || a.trigger != "" {
-			if !eligible() {
+			if reason := ineligible(); reason != "" {
 				if a.overlay {
 					fmt.Println("[FOCUS_CHANGED] Overlay cancelled.")
 				}
-				a.abort()
+				a.abortFor(reason)
 			} else if a.g.Active != 0 {
 				// A DPI transition can move the overlay between two paints, even if
 				// the cursor has not changed sectors. Recheck before accepting input.
@@ -579,7 +595,7 @@ func native(ctx context.Context, a *app) error {
 					if !painted {
 						user("ShowWindow", hwnd, 0)
 						visible = false
-						a.abort()
+						a.abortFor("overlay_unavailable")
 						if !ok && a.st != nil {
 							a.st.note("Не удалось показать оверлей. Выбор отменён")
 						}

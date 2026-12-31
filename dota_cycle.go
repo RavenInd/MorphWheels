@@ -7,6 +7,11 @@ import (
 	"example.com/gachiduo/internal/audio"
 )
 
+// RestartProof requires 1.5 s between the observed return and next stop.
+// Leave room for the first command and the WASAPI notification burst.
+const dotaSwitchInterval = 2200 * time.Millisecond
+const commandLifetime = 650 * time.Millisecond
+
 const osMic = "#OS_Default_Device"
 
 type dotaSwitch struct {
@@ -105,13 +110,13 @@ func (c *policyCycle) gameSwitch(b inputBridge, plan dotaSwitch, guard func(bool
 			r.Taps++
 			r.Step = "dota_check_input"
 			// Give the foreground game time to load the small script before removal.
-			wait(650 * time.Millisecond)
+			wait(commandLifetime)
 		}
 		if cleanupVoiceCFG(b.commandPath(), data) != nil || !delivered {
 			return
 		}
 		if !back {
-			wait(4350 * time.Millisecond)
+			wait(dotaSwitchInterval - commandLifetime)
 		}
 	}
 	r.Step = "applied"

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -240,6 +241,11 @@ func (s *Studio) setQuad(action string) error {
 	return nil
 }
 
+func (s *Studio) micAvailable() bool {
+	q := s.quad.Load()
+	return q != nil && q.active()
+}
+
 func (q *quadRun) active() bool {
 	return !q.stopping.Load() && q.status() == quadReady
 }
@@ -357,5 +363,5 @@ func quadProblem(code uint32) error {
 	if code >= uint32(len(reasons)) {
 		code = 0
 	}
-	return errors.New(reasons[code])
+	return routeFail(fmt.Sprintf("MW%02d", code), reasons[code], false)
 }
