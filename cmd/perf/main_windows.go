@@ -217,8 +217,8 @@ func run() error {
 		s.report(&out, phases[i])
 		if i == open {
 			initialLog = panelLog()
-			if strings.HasPrefix(initialLog, "MorphWheels 0.22.0.34\n") {
-				fmt.Fprintln(&out, "Версия окна · 0.22.0.34")
+			if strings.HasPrefix(initialLog, "MorphWheels 0.22.0.35\n") {
+				fmt.Fprintln(&out, "Версия окна · 0.22.0.35")
 			} else if strings.HasPrefix(initialLog, "MorphWheels 0.22.0.28\n") {
 				fmt.Fprintln(&out, "Версия окна · 0.22.0.28")
 			} else if strings.HasPrefix(initialLog, "MorphWheels 0.22.0.27\n") {

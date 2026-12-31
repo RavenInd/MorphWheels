@@ -13,7 +13,7 @@ check(){ printf '  ✓ %s\n' "$*"; }
 warn(){ printf '  ! %s\n' "$*" >&2; }
 [[ $(uname -m) == x86_64 && $(uname -s) == Linux ]] || fail "Нужен Linux x86_64."
 [[ $HOME == /* && ${XDG_DATA_HOME:-/} == /* && ${XDG_STATE_HOME:-/} == /* ]] || fail "Нужны абсолютные пути профиля."
-printf '\nMorphWheels   0.22.0    /    NixOS  ·  Hyprland\n\n'
+printf '\nMorphWheels   0.22.0 RC2    /    NixOS  ·  Hyprland\n\n'
 pin='@SHA256@'
 state="${XDG_STATE_HOME:-$HOME/.local/state}/morphwheels-nixos"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"

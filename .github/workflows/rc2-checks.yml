@@ -1,0 +1,74 @@
+name: RC2 compatibility checks
+on:
+  push:
+    branches: [release/0.22.0]
+    paths:
+      - .github/workflows/rc2-checks.yml
+      - flake.lock
+      - flake.nix
+      - default.nix
+      - stock*.go
+      - library*.go
+      - packs/**
+
+permissions:
+  contents: read
+
+jobs:
+  saved-packs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Load the original RC1 and Build 27 libraries
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          export MW_LIBRARY_RC1="$RUNNER_TEMP/rc1.json" MW_LIBRARY_27="$RUNNER_TEMP/27.json"
+          generate() (
+            mkdir "$RUNNER_TEMP/$1"
+            git archive "$1" | tar -xf - -C "$RUNNER_TEMP/$1"
+            cd "$RUNNER_TEMP/$1"
+            cat > export_fixture_test.go <<'GO'
+          package main
+          import ("testing"; "os")
+          func TestExportPreviewSnapshot(t *testing.T) {
+            l, err := defaults()
+            if err != nil { t.Fatal(err) }
+            if len(l.Packs) == 0 { t.Fatal("empty stock") }
+            if err := saveLibrary(os.Getenv("MW_FIXTURE"), l); err != nil { t.Fatal(err) }
+          }
+          GO
+            MW_FIXTURE="$2" go test -mod=vendor -buildvcs=false -count=1 -run '^TestExportPreviewSnapshot$' .
+            test -s "$2"
+          )
+          generate 1d47e246fefcf306909cf0361db708e5b08e3566 "$MW_LIBRARY_RC1"
+          generate 2989635a318817b6d411c7a1cb224632b9ffacc0 "$MW_LIBRARY_27"
+          go test -mod=vendor -buildvcs=false -count=1 -v -run '^Test(StockRC1|RetirementNeedsExactBuild27Content)$' . | tee "$RUNNER_TEMP/legacy.log"
+          for name in StockRC1 RetirementNeedsExactBuild27Content; do
+            grep -Fq -- "--- PASS: Test$name " "$RUNNER_TEMP/legacy.log"
+          done
+
+  nixos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+        with:
+          enable_kvm: false
+      - name: Check the locked flake and build the Linux desktop client
+        shell: bash
+        run: |
+          set -euo pipefail
+          nix flake check --no-update-lock-file --print-build-logs
+          nix build --no-link --no-update-lock-file --print-out-paths .#default
+          git diff --exit-code -- flake.lock
